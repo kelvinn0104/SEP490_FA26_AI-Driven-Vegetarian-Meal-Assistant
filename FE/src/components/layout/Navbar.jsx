@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useVeggieNutrition } from '../../context/VeggieNutritionContext';
-import { notificationService } from '../../api';
+import { notificationService, normalizeRole } from '../../api';
 
 export default function Navbar({ activeTab, setActiveTab, onNavigate }) {
   const { user, logout } = useAuth();
@@ -67,8 +67,8 @@ export default function Navbar({ activeTab, setActiveTab, onNavigate }) {
   // Bỏ qua với Admin/Moderator vì /api/notifications chưa được cấp quyền cho role này
   useEffect(() => {
     if (!user) return;
-    const role = (user.role || '').toLowerCase();
-    if (role === 'admin' || role === 'moderator' || role === 'mod') return;
+    const normalized = normalizeRole(user.role);
+    if (normalized === 'SuperAdmin' || normalized === 'Mod') return;
 
     notificationService.getUnreadCount()
       .then(cnt => {
@@ -123,10 +123,10 @@ export default function Navbar({ activeTab, setActiveTab, onNavigate }) {
 
   const currentNavLinks = (() => {
     if (!user) return guestNavLinks;
-    const role = String(user.role || '').toLowerCase();
-    if (role === 'moderator' || role === 'mod') {
+    const normalized = normalizeRole(user.role);
+    if (normalized === 'Mod') {
       return [
-        { id: 'content-moderation', label: '🛡️ Kiểm duyệt Mod' },
+        { id: 'dashboard', label: '🛡️ Quản trị Mod' },
         { id: 'home', label: 'Trang chủ' },
         { id: 'planner', label: 'Thực đơn tuần' },
         { id: 'chatbot', label: 'Hỏi AI' },
@@ -134,7 +134,7 @@ export default function Navbar({ activeTab, setActiveTab, onNavigate }) {
         { id: 'videos', label: 'Video nấu ăn' },
       ];
     }
-    if (role === 'admin') {
+    if (normalized === 'SuperAdmin') {
       return [
         { id: 'dashboard', label: '👑 Quản trị Admin' },
         { id: 'home', label: 'Trang chủ' },
@@ -174,8 +174,8 @@ export default function Navbar({ activeTab, setActiveTab, onNavigate }) {
         <div 
           className="brand-logo" 
           onClick={() => {
-            const r = String(user?.role || '').toLowerCase();
-            handleNavClick(r === 'admin' ? 'dashboard' : (r === 'moderator' || r === 'mod') ? 'content-moderation' : 'home');
+            const normalized = normalizeRole(user?.role);
+            handleNavClick(normalized === 'SuperAdmin' || normalized === 'Mod' ? 'dashboard' : 'home');
           }}
           style={{ cursor: 'pointer' }}
         >
@@ -411,7 +411,7 @@ export default function Navbar({ activeTab, setActiveTab, onNavigate }) {
                       minHeight: '30px',
                       flexShrink: 0,
                       borderRadius: '50%',
-                      background: user.role === 'Admin' ? '#dc2626' : user.role === 'Moderator' ? '#d97706' : '#059669',
+                      background: normalizeRole(user.role) === 'SuperAdmin' ? '#dc2626' : normalizeRole(user.role) === 'Mod' ? '#d97706' : '#059669',
                       color: '#ffffff',
                       display: 'flex',
                       alignItems: 'center',
@@ -421,7 +421,7 @@ export default function Navbar({ activeTab, setActiveTab, onNavigate }) {
                       boxShadow: '0 1px 3px rgba(0,0,0,0.1)'
                     }}
                   >
-                    {user.role === 'Admin' ? 'AD' : user.role === 'Moderator' ? 'MD' : (user.name ? user.name.charAt(0).toUpperCase() : 'U')}
+                    {normalizeRole(user.role) === 'SuperAdmin' ? 'AD' : normalizeRole(user.role) === 'Mod' ? 'MD' : (user.name ? user.name.charAt(0).toUpperCase() : 'U')}
                   </div>
 
                   {/* TÊN HIỂN THỊ 1 DÒNG DUY NHẤT GỌN GÀNG */}
@@ -450,8 +450,8 @@ export default function Navbar({ activeTab, setActiveTab, onNavigate }) {
                         <span 
                           className="dropdown-user-role"
                           style={{
-                            background: user.role === 'Admin' ? '#fee2e2' : user.role === 'Moderator' ? '#fef3c7' : '#ecfdf5',
-                            color: user.role === 'Admin' ? '#b91c1c' : user.role === 'Moderator' ? '#b45309' : '#047857',
+                            background: normalizeRole(user.role) === 'SuperAdmin' ? '#fee2e2' : normalizeRole(user.role) === 'Mod' ? '#fef3c7' : '#ecfdf5',
+                            color: normalizeRole(user.role) === 'SuperAdmin' ? '#b91c1c' : normalizeRole(user.role) === 'Mod' ? '#b45309' : '#047857',
                             fontSize: '0.7rem',
                             fontWeight: 700,
                             padding: '2px 8px',
@@ -459,7 +459,7 @@ export default function Navbar({ activeTab, setActiveTab, onNavigate }) {
                             flexShrink: 0
                           }}
                         >
-                          {user.role === 'Admin' ? 'Admin' : user.role === 'Moderator' ? 'Moderator' : (profile?.diet || 'Thành viên')}
+                          {normalizeRole(user.role) === 'SuperAdmin' ? 'Admin' : normalizeRole(user.role) === 'Mod' ? 'Moderator' : (profile?.diet || 'Thành viên')}
                         </span>
                       </div>
                       <small style={{ color: '#64748b', display: 'block', marginTop: '0.15rem', fontSize: '0.78rem' }}>{user.email}</small>
@@ -536,7 +536,7 @@ export default function Navbar({ activeTab, setActiveTab, onNavigate }) {
                     </button>
 
                     {/* NÚT BẢNG ĐIỀU KHIỂN CHỈ DÀNH CHO ADMIN / MOD */}
-                    {String(user.role || '').toLowerCase() === 'admin' && (
+                    {normalizeRole(user.role) === 'SuperAdmin' && (
                       <button 
                         className="dropdown-item"
                         onClick={() => handleNavClick('dashboard')}
@@ -545,7 +545,7 @@ export default function Navbar({ activeTab, setActiveTab, onNavigate }) {
                       </button>
                     )}
 
-                    {(String(user.role || '').toLowerCase() === 'admin' || String(user.role || '').toLowerCase() === 'moderator' || String(user.role || '').toLowerCase() === 'mod') && (
+                    {(normalizeRole(user.role) === 'SuperAdmin' || normalizeRole(user.role) === 'Mod') && (
                       <button 
                         className="dropdown-item"
                         onClick={() => handleNavClick('content-moderation')}
