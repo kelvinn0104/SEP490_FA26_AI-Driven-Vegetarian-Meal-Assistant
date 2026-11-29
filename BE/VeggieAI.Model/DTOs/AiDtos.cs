@@ -159,6 +159,12 @@ public record ChatMessageDto(int Id, string Sender, string Content, DateTime Cre
 public record ChatCitationDto(int Index, string Type, int Id, string Title);
 public record ChatReplyDto(ChatMessageDto UserMessage, ChatMessageDto AiMessage, IReadOnlyList<ChatCitationDto>? Citations = null);
 
+/// <summary>
+/// Một bước xử lý của chatbot, gửi dần qua SSE (POST /api/chat/sessions/{id}/messages/stream) để FE hiển thị tiến độ.
+/// Step: context | search | select | compose | check. Status: running | done | skipped | error.
+/// </summary>
+public record ChatProgressDto(string Step, string Status, string Label, string? Detail = null);
+
 // ---------------- Nutrient amounts (shared with ProfileDtos) ----------------
 
 public record NutrientAmountsDto(
