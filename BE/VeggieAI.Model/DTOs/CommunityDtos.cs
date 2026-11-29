@@ -87,7 +87,7 @@ public record PostSummaryDto(int Id, string PostType, string Title, string? Medi
     string Status, int Score, int CommentCount, int MyVote, DateTime CreatedAt,
     int AuthorId = 0, string? Excerpt = null, DateTime? UpdatedAt = null,
     bool CanEdit = false, bool CanDelete = false, PostModerationDto? Moderation = null, int LikeCount = 0,
-    string? RecipeTitle = null);
+    string? RecipeTitle = null, string? CommunityRecipeTitle = null);
 
 public record PostCommentDto(int Id, int UserId, string AuthorName, string Content, DateTime CreatedAt,
     DateTime? UpdatedAt = null, bool CanEdit = false, bool CanDelete = false);
@@ -96,9 +96,28 @@ public record PostDetailDto(int Id, string PostType, string Title, string? Media
     string Status, int Score, int CommentCount, int MyVote, DateTime CreatedAt,
     string? Content, string? VideoSummary, string? RecipeTitle, IReadOnlyList<PostCommentDto> Comments,
     int AuthorId = 0, DateTime? UpdatedAt = null, bool CanEdit = false, bool CanDelete = false, PostModerationDto? Moderation = null,
-    int LikeCount = 0);
+    int LikeCount = 0, CommunityRecipeDto? CommunityRecipe = null);
 
 public record PostLikeDto(int LikeCount, bool Liked);
+
+// ---------------- Công thức AI đọc từ bài cộng đồng ----------------
+
+public record CommunityRecipeIngredientDto(string Name, string? Amount);
+
+/// <summary>
+/// Công thức AI trích từ bài viết (chỉ để tham khảo, không thuộc kho công thức VeggieAI).
+/// status: pending | ready | none | failed — người xem thường chỉ nhận bản ready; tác giả/staff nhận mọi trạng thái.
+/// source: ai | rule. saved: người đang xem đã lưu chưa. saveCount: số người đã lưu.
+/// </summary>
+public record CommunityRecipeDto(int Id, string Status, string? Title, string? Summary, int? Servings, int? CookMinutes,
+    IReadOnlyList<CommunityRecipeIngredientDto> Ingredients, IReadOnlyList<string> Steps, string? Source,
+    DateTime UpdatedAt, int SaveCount, bool Saved);
+
+public record CommunityRecipeSaveRequest([property: JsonRequired] bool Saved);
+public record CommunityRecipeSaveDto(bool Saved, int SaveCount);
+
+/// <summary>Một mục trong "Món đã lưu" lấy từ bài cộng đồng.</summary>
+public record SavedCommunityRecipeDto(int PostId, string PostTitle, string AuthorName, DateTime SavedAt, CommunityRecipeDto Recipe);
 public record PostLikeRequest([property: JsonRequired] bool Liked);
 
 public record ReportDto(int Id, string TargetType, int TargetId, string Category, string? Reason, string Status, DateTime CreatedAt,

@@ -1214,3 +1214,160 @@
 .vp-social-layout { scroll-margin-top: 90px; }
 .vp-social-readmore { color: var(--green); font-weight: 600; }
 .vp-media-unavailable { display: flex; align-items: center; gap: 10px; padding: 16px; border-radius: 12px; color: var(--muted); background: var(--paper); }
+
+/* Công thức AI đọc từ bài cộng đồng (PostRecipe) — tham khảo, không thuộc kho VeggieAI. */
+.vp-crecipe {
+  margin: 30px 0;
+  padding: 22px;
+  border: 1px solid var(--theme-border, #d6ddc9);
+  border-radius: 14px;
+  background: var(--theme-tint, #f0f3e8);
+  scroll-margin-top: 96px;
+}
+.vp-crecipe header h2 {
+  margin: 6px 0 4px;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+.vp-crecipe-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--green);
+  font-size: 12px;
+}
+.vp-crecipe-summary {
+  margin: 4px 0 8px;
+  color: var(--muted);
+}
+.vp .vp-crecipe-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.vp-crecipe-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.vp-crecipe-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 22px;
+}
+.vp-crecipe h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--muted);
+}
+.vp-crecipe ul,
+.vp-crecipe ol {
+  margin: 0;
+  padding-left: 20px;
+}
+.vp-crecipe li {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+.vp-crecipe ul li small {
+  margin-left: 6px;
+  color: var(--muted);
+}
+.vp-crecipe footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 18px;
+}
+.vp-crecipe footer small {
+  color: var(--muted);
+}
+.vp-crecipe footer .vp-text-button,
+.vp-crecipe-status .vp-text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.vp-crecipe-note {
+  margin: 14px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.vp-crecipe-status {
+  padding: 14px 18px;
+  background: var(--surface);
+}
+.vp-crecipe-status p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+.vp-crecipe-inline {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 14px;
+}
+.vp-saved-toggle {
+  display: block;
+  margin-top: 6px;
+}
+.vp-saved-community {
+  align-items: start;
+}
+.vp-saved-tabs {
+  display: inline-flex;
+  gap: 4px;
+  margin: 0 0 18px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.vp-saved-tabs button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.vp-saved-tabs button[aria-selected="true"] {
+  background: var(--green);
+  color: var(--surface);
+}
+.vp-saved-note {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vp-crecipe-spin {
+    animation: vp-crecipe-spin 0.9s linear infinite;
+  }
+}
+@keyframes vp-crecipe-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 700px) {
+  .vp-crecipe {
+    padding: 16px;
+  }
+  .vp-crecipe-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+}

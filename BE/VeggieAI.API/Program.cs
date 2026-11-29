@@ -119,6 +119,8 @@ builder.Services.AddScoped<IHealthProfileService, HealthProfileService>();
 builder.Services.AddScoped<IMealPlanService, MealPlanService>();
 builder.Services.AddScoped<INutritionService, NutritionService>();
 builder.Services.AddScoped<ICommunityService, CommunityService>();
+builder.Services.AddScoped<VeggieAI.Service.Services.AI.ICommunityRecipeExtractor, VeggieAI.Service.Services.AI.CommunityRecipeExtractor>();
+builder.Services.AddSingleton<VeggieAI.Service.Services.AI.IPostRecipeQueue, VeggieAI.Service.Services.AI.PostRecipeQueue>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<IVeganShopService, VeganShopService>();
 builder.Services.AddScoped<IUploadService, UploadService>();

@@ -187,6 +187,8 @@ dotnet run --project VeggieAI.API/VeggieAI.API.csproj
 - 🔒 `POST /api/community/posts` (trạng thái `pending`), `PUT /api/community/posts/{id}` (tác giả sửa → quay về `pending` để duyệt lại), `DELETE /api/community/posts/{id}`
 - 🔒 `POST /api/community/posts/{id}/comments`, `PUT|DELETE /api/community/comments/{id}`, `PUT /api/community/posts/{id}/vote` `{ value: 1|-1|0 }`
 - 🔒 `POST /api/community/reports`, `GET /api/community/reports/mine`
+- 🤖 Công thức trong bài: khi đăng/sửa bài, AI đọc nội dung ở nền và tách công thức (nguyên liệu + cách làm) vào bảng `PostRecipe` — **không** thêm vào kho `Recipe`, không dùng cho lập thực đơn. Chi tiết bài trả `communityRecipe { id, status, title, summary, servings, cookMinutes, ingredients[{ name, amount }], steps[], source, saveCount, saved }` (người xem chỉ nhận `status = ready`; tác giả/staff thấy cả `pending | none | failed`). Danh sách bài trả `communityRecipeTitle` khi có. AI lỗi/chưa cấu hình → tách theo mục "Nguyên liệu"/"Cách làm" (`source = rule`)
+- 🔒 `PUT /api/community/posts/{id}/recipe/save` `{ saved: true|false }` → `{ saved, saveCount }` (lưu vào "Món đã lưu" — tab Từ cộng đồng), `GET /api/community/saved-recipes?page=&pageSize=`, `POST /api/community/posts/{id}/recipe/extract` (tác giả/staff yêu cầu AI đọc lại)
 
 ### 15. Upload, nguyên liệu, scan, chat, thông báo
 - 🔒 `POST /api/uploads` (multipart `file`, `purpose` = `post` | `avatar` | `recipe`) → `{ url, contentType, size, kind, durable }`. Kiểm tra định dạng thật theo nội dung file: ảnh ≤ 8 MB, video MP4/WEBM/MOV ≤ 50 MB (chỉ `post`)
