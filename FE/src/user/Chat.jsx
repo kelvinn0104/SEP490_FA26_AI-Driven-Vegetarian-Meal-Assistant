@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { ArrowRight, Send, History, Plus, Copy, Check, Camera, X } from "lucide-react";
-import { AiActivity } from "./AiActivity";
+import { ChatSteps, ChatStepsLog, usePacedSteps, useReveal } from "./ChatSteps";
+import { sendChatMessage } from "./chatStream";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useResource, Button, Notice, PageHeading, Dialog, RecipeSuggestions } from "./ui";
@@ -39,17 +40,22 @@ const markdownComponents = {
   ),
 };
 
-function Answer({ content }) {
+function Answer({ content, fresh, steps, elapsedMs, onGrow }) {
   const [copyState, setCopyState] = useState("");
+  const { visible, done } = useReveal(content, !!fresh);
+  useEffect(() => {
+    if (fresh) onGrow?.();
+  }, [visible, fresh, onGrow]);
   return (
     <>
+      <ChatStepsLog steps={steps} elapsedMs={elapsedMs} />
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={markdownComponents}
       >
-        {content}
+        {visible}
       </ReactMarkdown>
-      <div className="vp-answer-tools">
+      {done && <div className="vp-answer-tools">
         <button
           type="button"
           className="vp-text-button"
@@ -73,7 +79,7 @@ function Answer({ content }) {
           Sao chép
         </button>
         <span role="status">{copyState}</span>
-      </div>
+      </div>}
     </>
   );
 }
@@ -144,11 +150,22 @@ export function Chat({ open }) {
   const [photoUrl, setPhotoUrl] = useState("");
   const photoInput = useRef(null);
   const lastScan = useRef(null);
-  const [scanning, setScanning] = useState(false);
   const end = useRef();
   const composer = useRef(null);
   const lock = useRef(false);
   const workspace = useRef(null);
+  const progress = usePacedSteps();
+  const scrollToEnd = useCallback((smooth = true) => {
+    const container = end.current?.parentElement;
+    container?.scrollTo({
+      top: container.scrollHeight,
+      behavior:
+        !smooth || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "instant"
+          : "smooth",
+    });
+  }, []);
+  const followAnswer = useCallback(() => scrollToEnd(false), [scrollToEnd]);
   useEffect(() => {
     const viewport = window.visualViewport;
     const root = workspace.current?.closest(".vp-screen-chatbot");
@@ -175,14 +192,8 @@ export function Chat({ open }) {
     input.style.height = Math.min(144, Math.max(44, input.scrollHeight)) + "px";
   }, [text]);
   useEffect(() => {
-    const container = end.current?.parentElement;
-    container?.scrollTo({
-      top: container.scrollHeight,
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "instant"
-        : "smooth",
-    });
-  }, [messages, busy]);
+    scrollToEnd();
+  }, [messages, busy, progress.steps, scrollToEnd]);
   useEffect(() => {
     if (!photo) {
       setPhotoUrl("");
@@ -235,17 +246,24 @@ export function Chat({ open }) {
     lock.current = true;
     setBusy("send");
     setError("");
+    progress.reset();
+    const startedAt = performance.now();
     let content = text.trim();
     let scan = null;
+    const scanStep = { step: "scan", label: "Nhận diện ảnh nguyên liệu" };
     try {
       if (photo) {
         scan = lastScan.current?.file === photo ? lastScan.current.result : null;
+        progress.push({ ...scanStep, status: "running" });
         if (!scan) {
-          setScanning(true);
           const form = new FormData();
           form.append("Image", photo);
-          scan = await request("/scans", form);
-          setScanning(false);
+          try {
+            scan = await request("/scans", form);
+          } catch (scanError) {
+            progress.push({ ...scanStep, status: "error" });
+            throw scanError;
+          }
         }
         if (!scan?.scanId || !Array.isArray(scan.detectedItems))
           throw new Error("Chưa nhận diện được ảnh. Vui lòng thử lại.");
@@ -258,6 +276,13 @@ export function Chat({ open }) {
             scan.message ||
               "Chưa nhận diện được nguyên liệu. Thử ảnh rõ và đủ sáng hơn.",
           );
+        progress.push({
+          ...scanStep,
+          status: "done",
+          detail: [scan.dishName, names.length ? `${names.length} nguyên liệu` : null]
+            .filter(Boolean)
+            .join(" · "),
+        });
         const seen = scan.dishName
           ? `Món trong ảnh: ${scan.dishName}${names.length ? `; nguyên liệu: ${names.join(", ")}` : ""}`
           : `Nguyên liệu trong ảnh: ${names.join(", ")}`;
@@ -275,7 +300,10 @@ export function Chat({ open }) {
         if (!id) throw new Error("Chưa thể tạo cuộc trò chuyện.");
         setSession(id);
       }
-      const reply = await request(`/chat/sessions/${id}/messages`, { content });
+      const reply = await sendChatMessage(id, content, { onStep: progress.push });
+      await progress.settle();
+      const steps = progress.snapshot();
+      const elapsedMs = performance.now() - startedAt;
       if (
         typeof reply?.aiMessage?.content !== "string" ||
         !reply.aiMessage.content.trim()
@@ -293,7 +321,13 @@ export function Chat({ open }) {
           scan,
           photo: safeImage(scan?.imageUrl),
         },
-        reply.aiMessage,
+        {
+          ...reply.aiMessage,
+          // Chỉ chạy chữ dần khi có tiến độ từ máy chủ (stream); BE cũ trả lời một lần như trước.
+          fresh: steps.some((s) => s.step !== "scan"),
+          steps,
+          elapsedMs,
+        },
       ]);
       setText("");
       setPhoto(null);
@@ -302,9 +336,9 @@ export function Chat({ open }) {
     } catch (err) {
       setError(userError(err));
     } finally {
-      setScanning(false);
       lock.current = false;
       setBusy(null);
+      progress.reset();
     }
   };
   return (
@@ -404,7 +438,13 @@ export function Chat({ open }) {
                         )}
                       </>
                     ) : (
-                      <Answer content={m.content} />
+                      <Answer
+                        content={m.content}
+                        fresh={m.fresh}
+                        steps={m.steps}
+                        elapsedMs={m.elapsedMs}
+                        onGrow={followAnswer}
+                      />
                     )}
                   </div>
                 </article>
@@ -420,12 +460,12 @@ export function Chat({ open }) {
                 </div>
               </article>
             )}
+            {busy === "send" && <ChatSteps steps={progress.steps} />}
             {busy === "history" && (
               <p role="status">Đang tải cuộc trò chuyện…</p>
             )}
             <div ref={end} />
           </div>
-          {busy === "send" && <AiActivity key={scanning ? "scan" : "chat"} kind={scanning ? "scan" : "chat"} />}
           {error && <Notice error>{error}</Notice>}
           {!busy &&
             !error &&

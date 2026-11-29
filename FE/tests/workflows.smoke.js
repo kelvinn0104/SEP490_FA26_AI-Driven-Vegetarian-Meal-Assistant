@@ -10,7 +10,7 @@ async (page) => {
  const activity = kind => page.locator(`[data-activity="${kind}"][role="status"]`);
  const finish = async kind => {
   await activity(kind).waitFor();
-  await page.waitForFunction(() => !document.querySelector('.vp-ai-pulse i').getAnimations().length);
+  await page.waitForFunction(() => !document.querySelector('.vp-ai-pulse i, .vp-step-spin').getAnimations().length);
   await page.waitForFunction(kind => window.__pendingAi?.includes(kind), kind);
   check(pending.has(kind), `Activity without pending request: ${kind}`);
   pending.get(kind)();

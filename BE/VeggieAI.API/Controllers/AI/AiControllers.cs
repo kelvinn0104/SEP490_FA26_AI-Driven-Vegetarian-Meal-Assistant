@@ -1,5 +1,8 @@
 using VeggieAI.API;
 using System.Security.Claims;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using VeggieAI.Model.DTOs;
@@ -97,11 +100,18 @@ public class ScansController : AiApiControllerBase
 [Authorize]
 public class ChatController : AiApiControllerBase
 {
+    // Giữ nguyên tiếng Việt trong luồng SSE (dễ đọc trên DevTools); dữ liệu chỉ được JSON.parse, không chèn vào HTML.
+    private static readonly JsonSerializerOptions SseJson = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
     private readonly IChatService _svc;
+    private readonly ILogger<ChatController> _logger;
 
-    public ChatController(IChatService svc)
+    public ChatController(IChatService svc, ILogger<ChatController> logger)
     {
         _svc = svc;
+        _logger = logger;
     }
 
     [HttpPost]
@@ -130,6 +140,49 @@ public class ChatController : AiApiControllerBase
     {
         var result = await _svc.SendAsync(UserId, id, req.Content, ct);
         return Ok(ApiResponse<ChatReplyDto>.Ok(result));
+    }
+
+    /// <summary>
+    /// Giống POST {id}/messages nhưng trả Server-Sent Events để FE hiện từng bước AI đang làm:
+    /// <c>event: step</c> (ChatProgressDto) nhiều lần → <c>event: done</c> (ChatReplyDto) hoặc <c>event: error</c>
+    /// ({ message, status, code }). Lỗi xảy ra trước bước đầu tiên (401, 404 phiên chat, 400) vẫn trả JSON như thường.
+    /// </summary>
+    [HttpPost("{id:int}/messages/stream")]
+    [Produces("text/event-stream")]
+    public async Task SendStream(int id, [FromBody] SendChatMessageRequest req, CancellationToken ct)
+    {
+        var userId = UserId;
+        try
+        {
+            var result = await _svc.SendAsync(userId, id, req.Content, ct, step => WriteEventAsync("step", step, ct));
+            await WriteEventAsync("done", result, ct);
+        }
+        catch (Exception ex) when (Response.HasStarted && !ct.IsCancellationRequested)
+        {
+            // Header SSE đã gửi → không thể đổi status code; báo lỗi bằng sự kiện "error".
+            var app = ex as AppException;
+            if (app is null) _logger.LogError(ex, "Chat stream lỗi (session {SessionId})", id);
+            await WriteEventAsync("error", new
+            {
+                message = app?.Message ?? "Trợ lý đang gặp sự cố. Bạn có thể thử lại sau.",
+                status = app?.StatusCode ?? 500,
+                code = app?.ErrorCode,
+            }, CancellationToken.None);
+        }
+    }
+
+    private async Task WriteEventAsync(string name, object data, CancellationToken ct)
+    {
+        if (!Response.HasStarted)
+        {
+            Response.StatusCode = StatusCodes.Status200OK;
+            Response.ContentType = "text/event-stream; charset=utf-8";
+            Response.Headers.CacheControl = "no-cache, no-transform";
+            Response.Headers["X-Accel-Buffering"] = "no"; // tắt buffer của reverse proxy (Render/Nginx)
+            HttpContext.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+        }
+        await Response.WriteAsync($"event: {name}\ndata: {JsonSerializer.Serialize(data, SseJson)}\n\n", ct);
+        await Response.Body.FlushAsync(ct);
     }
 
     [HttpDelete("{id:int}")]
