@@ -19,6 +19,7 @@ import {
   Sun,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { normalizeRole } from "../api";
 import { Button } from "./ui";
 import { Discover } from "./Recipes";
 import { LazyMotion, domAnimation, MotionConfig } from "motion/react";
@@ -217,7 +218,8 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
   };
   const login = (u, token, outcome = {}) => {
     onLogin(u.role, u);
-    if (!["admin", "moderator", "mod"].includes((u.role || "").toLowerCase())) {
+    const normalized = normalizeRole(u.role);
+    if (normalized !== "SuperAdmin" && normalized !== "Mod") {
       const destination = returnTo.current;
       returnTo.current = null;
       go(
