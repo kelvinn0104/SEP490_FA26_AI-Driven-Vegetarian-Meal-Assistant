@@ -16,7 +16,8 @@ import {
   recipeService,
   getAuthToken,
   getStoredUser,
-  recipeImageUrl
+  recipeImageUrl,
+  normalizeRole
 } from '../api';
 import { buildHealthProfileDto, ageFromDateOfBirth } from '../utils/healthProfileDto';
 
@@ -72,10 +73,9 @@ export function VeggieNutritionProvider({ children }) {
   };
 
   // Helper: Admin/Moderator không sử dụng các API cá nhân hóa của user thường
-  // user.role chỉ có 3 giá trị: 'Admin', 'Moderator', 'AuthorizedUser' (xem AuthContext.jsx)
   const isAdminOrMod = useCallback(() => {
-    const role = (user?.role || '').toLowerCase();
-    return role === 'admin' || role === 'moderator';
+    const normalized = normalizeRole(user?.role);
+    return normalized === 'SuperAdmin' || normalized === 'Mod';
   }, [user]);
 
   // 6. Check Backend Health & Sync Data on Mount / Token change

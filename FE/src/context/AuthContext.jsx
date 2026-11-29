@@ -5,6 +5,7 @@ import {
   getAuthToken,
   setAuthToken,
   authService,
+  normalizeRole,
 } from "../api";
 
 const AuthContext = createContext(null);
@@ -29,23 +30,16 @@ export function AuthProvider({ children }) {
         .getMe()
         .then((u) => {
           if (u) {
+            const norm = normalizeRole(u.role);
+            const isAdmin = norm === "SuperAdmin";
+            const isMod = norm === "Mod";
             const normalized = {
               name: u.displayName || u.name || u.email,
               email: u.email,
-              role:
-                (u.role || "").toLowerCase() === "admin"
-                  ? "Admin"
-                  : (u.role || "").toLowerCase() === "moderator"
-                    ? "Moderator"
-                    : "AuthorizedUser",
-              roleLabel:
-                (u.role || "").toLowerCase() === "admin"
-                  ? "Admin"
-                  : (u.role || "").toLowerCase() === "moderator"
-                    ? "Moderator"
-                    : "Thành viên chính thức",
               hasHealthProfile: u.hasHealthProfile !== false,
               ...u,
+              role: isAdmin ? "Admin" : isMod ? "Moderator" : (u.role || "AuthorizedUser"),
+              roleLabel: isAdmin ? "Admin" : isMod ? "Moderator" : "Thành viên chính thức",
             };
             setUser(normalized);
             setStoredUser(normalized);
@@ -102,10 +96,9 @@ export function AuthProvider({ children }) {
     } catch (e) {}
   };
 
-  const roleStr = (user?.role || "").toLowerCase();
-  const isSuperAdmin = roleStr === "superadmin" || roleStr === "admin";
-  const isMod = roleStr === "mod" || roleStr === "moderator";
-  const normalizedRole = isSuperAdmin ? "SuperAdmin" : isMod ? "Mod" : "User";
+  const normalizedRole = normalizeRole(user?.role) || "User";
+  const isSuperAdmin = normalizedRole === "SuperAdmin";
+  const isMod = normalizedRole === "Mod";
   const permissions = Array.isArray(user?.permissions) ? user.permissions : [];
   const hasPermission = (perm) => isSuperAdmin || permissions.includes(perm);
 
