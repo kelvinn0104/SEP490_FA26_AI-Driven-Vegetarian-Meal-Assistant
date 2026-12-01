@@ -757,3 +757,258 @@
   border-top: 1px solid var(--line);
   padding-top: 14px;
 }
+
+
+/* ── Auth, Profile, Settings, Nutrition & Notifications Polish (2026-12) ── */
+.vp-auth {
+  min-height: 580px;
+}
+.vp-auth > aside {
+  justify-content: space-between;
+  gap: 24px;
+  padding: 36px 40px;
+}
+.vp-auth-aside-card {
+  position: relative;
+  z-index: 1;
+  border-radius: 22px;
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  box-shadow: 0 14px 34px color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.vp-auth-aside-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.vp-auth-aside-copy {
+  position: relative;
+  z-index: 1;
+}
+.vp-auth-brand-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+.vp-auth aside .vp-auth-masthead {
+  font-size: clamp(26px, 2.5vw, 34px);
+  line-height: 1.24;
+  letter-spacing: -0.6px;
+  color: var(--ink);
+  margin: 0;
+}
+.vp-auth-benefits {
+  margin-top: 20px;
+  gap: 10px;
+}
+.vp-auth-benefits span {
+  font-size: 13px;
+  color: var(--ink);
+}
+.vp-auth > section {
+  padding: 36px 48px;
+}
+.vp-auth-steps {
+  margin-bottom: 18px;
+}
+.vp-auth section > h1 {
+  font-size: clamp(28px, 3vw, 34px);
+  margin-bottom: 8px;
+}
+.vp-auth section > p {
+  margin-bottom: 20px;
+}
+.vp-auth label {
+  margin-bottom: 14px;
+}
+.vp-auth form > .vp-button {
+  background: var(--green);
+  color: #ffffff;
+  margin-top: 8px;
+  justify-content: center;
+  min-height: 48px;
+}
+.vp-auth form > .vp-button:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.vp-auth-footer {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.vp-auth-switch {
+  border-top: 0;
+  padding-top: 0;
+  margin: 0;
+  font-size: 13px;
+}
+.vp-auth-switch button {
+  min-height: 32px;
+  padding: 2px 6px;
+  font-weight: 600;
+}
+.vp-auth-verify-link {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.vp-field-hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.vp-field-hint.is-ok {
+  color: var(--green);
+  font-weight: 500;
+}
+.vp-field-hint.is-error {
+  color: #b42318;
+  font-weight: 500;
+}
+
+/* Profile & Settings alignment, stepper, scroll clearance */
+.vp-desktop-back {
+  margin-bottom: 8px;
+}
+@media (max-width: 800px) {
+  .vp-desktop-back {
+    display: none;
+  }
+}
+.vp-profile-shell .vp-page-head,
+.vp-settings-shell .vp-page-head {
+  margin-bottom: 16px;
+}
+.vp-profile-lead {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.vp-saved-profile {
+  border-bottom: 0;
+  margin: 10px 0 16px;
+}
+.vp-profile-summary {
+  margin: 8px 0 0;
+}
+.vp-profile-form {
+  scroll-margin-top: 118px;
+}
+.vp-profile-stage-heading {
+  scroll-margin-top: 126px;
+}
+.vp-profile-stepper {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.vp-profile-stepper button {
+  flex: 1;
+  min-height: 38px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.vp-profile-stepper button[aria-selected="true"] {
+  background: var(--mint);
+  border-color: var(--green);
+  color: var(--green);
+}
+.vp-profile-stepper button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.vp-flow-step {
+  border-bottom: 0;
+  padding-bottom: 0;
+  margin-bottom: 14px;
+}
+.vp-profile-actions {
+  margin-top: 22px;
+  align-items: center;
+  gap: 16px;
+}
+.vp-settings-shell {
+  max-width: 1040px;
+  margin: 0 auto;
+}
+.vp-settings-layout {
+  max-width: 100%;
+  margin: 0;
+}
+.vp-settings-layout .vp-panel > h2 {
+  margin: 0 0 18px;
+  font-size: 22px;
+}
+.vp-settings-layout label {
+  margin-bottom: 16px;
+}
+.vp-settings-layout .vp-panel > .vp-button {
+  margin-top: 6px;
+}
+
+/* Personal space signout pill */
+.vp-signout {
+  padding: 10px 18px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  transition: border-color 140ms ease, color 140ms ease;
+}
+.vp-signout:hover {
+  border-color: #b42318;
+  color: #b42318;
+}
+
+/* Nutrition empty state CTA & Notification footer spacing */
+.vp-meal-log-empty {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+.vp-meal-log-empty p {
+  margin: 0;
+  color: var(--muted);
+}
+.vp-notification-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 10px;
+}
+.vp-notification-foot time {
+  font-size: 12px;
+  color: var(--muted);
+}
+.vp-notification-foot .vp-text-button {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+@media (max-width: 800px) {
+  .vp-auth > section {
+    padding: 16px 0 36px;
+  }
+}

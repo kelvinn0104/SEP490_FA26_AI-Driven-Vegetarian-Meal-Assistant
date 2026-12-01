@@ -45,8 +45,10 @@ export function AuthForm({ register, go, onLogin }) {
       clearInterval(timer);
     };
   }, [step]);
+
   const cooldown = secondsUntil(pending?.resendAt, now) || 0;
   const remaining = secondsUntil(pending?.expiresAt, now);
+
   const remember = (response) => {
     const next = pendingVerification(response, email);
     setPending(next);
@@ -67,6 +69,7 @@ export function AuthForm({ register, go, onLogin }) {
         : "Đã gửi mã xác thực. Kiểm tra hộp thư đến và thư rác.",
     );
   };
+
   const showError = (err) => {
     const details = err.data;
     if (err.status === 429 && pending && err.retryAfterSeconds) {
@@ -110,6 +113,7 @@ export function AuthForm({ register, go, onLogin }) {
           : userError(err),
       );
   };
+
   const submit = async (e) => {
     e.preventDefault();
     if (lock.current) return;
@@ -168,6 +172,7 @@ export function AuthForm({ register, go, onLogin }) {
       setBusy(false);
     }
   };
+
   const resend = async () => {
     if (cooldown || lock.current) return;
     lock.current = true;
@@ -187,6 +192,7 @@ export function AuthForm({ register, go, onLogin }) {
       setBusy(false);
     }
   };
+
   const changeEmail = () => {
     try {
       sessionStorage.removeItem(PENDING_KEY);
@@ -205,18 +211,30 @@ export function AuthForm({ register, go, onLogin }) {
       <div className="vp-auth-photo" aria-hidden="true" />
       <aside>
         <BrandArt />
-        <Leaf size={40} strokeWidth={1.2} />
-        <p className="vp-auth-masthead">Sổ tay bếp chay</p>
-        <div className="vp-auth-benefits">
-          <span>
-            <Check size={16} /> Công thức từ thư viện
+        <div className="vp-auth-aside-card">
+          <img
+            src="/images/brand/veggie-kitchen.webp"
+            alt="Bữa chay tươi ngon mỗi ngày"
+            width="480"
+            height="320"
+          />
+        </div>
+        <div className="vp-auth-aside-copy">
+          <span className="vp-auth-brand-pill">
+            <Leaf size={14} strokeWidth={1.8} /> Sổ tay bếp chay
           </span>
-          <span>
-            <Check size={16} /> Thực đơn theo nhu cầu
-          </span>
-          <span>
-            <Check size={16} /> Ghi lại những bữa đã ăn
-          </span>
+          <p className="vp-auth-masthead">Ăn chay nhẹ nhàng, đủ chất mỗi ngày.</p>
+          <div className="vp-auth-benefits">
+            <span>
+              <Check size={15} /> Hơn 160 công thức chay rõ dinh dưỡng
+            </span>
+            <span>
+              <Check size={15} /> Thực đơn cá nhân theo thể trạng & dị ứng
+            </span>
+            <span>
+              <Check size={15} /> Nhật ký bữa ăn & cộng đồng chia sẻ bếp chay
+            </span>
+          </div>
         </div>
       </aside>
       <section>
@@ -249,6 +267,8 @@ export function AuthForm({ register, go, onLogin }) {
             <>
               Nhập mã 6 số gửi đến <strong>{email}</strong>.
             </>
+          ) : register ? (
+            "Lưu công thức yêu thích và lên thực đơn chay riêng cho bạn."
           ) : (
             "Dùng email của bạn để tiếp tục."
           )}
@@ -322,6 +342,7 @@ export function AuthForm({ register, go, onLogin }) {
                     required
                     disabled={busy}
                     value={name}
+                    placeholder="Ví dụ: Mai Anh"
                     onChange={(e) => setName(e.target.value)}
                   />
                 </label>
@@ -336,6 +357,7 @@ export function AuthForm({ register, go, onLogin }) {
                   spellCheck={false}
                   disabled={busy}
                   value={email}
+                  placeholder="ban@example.com"
                   onChange={(e) => setEmail(e.target.value)}
                 />
               </label>
@@ -350,7 +372,7 @@ export function AuthForm({ register, go, onLogin }) {
                     disabled={busy}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Nhập mật khẩu"
+                    placeholder={register ? "Tối thiểu 6 ký tự" : "Nhập mật khẩu"}
                   />
                   <button
                     type="button"
@@ -375,7 +397,7 @@ export function AuthForm({ register, go, onLogin }) {
                       disabled={busy}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Xác nhận mật khẩu"
+                      placeholder="Nhập lại mật khẩu"
                     />
                     <button
                       type="button"
@@ -387,12 +409,12 @@ export function AuthForm({ register, go, onLogin }) {
                       {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                     </button>
                   </div>
+                  {confirmPassword.length > 0 && (
+                    <span className={`vp-field-hint ${password === confirmPassword ? "is-ok" : "is-error"}`}>
+                      {password === confirmPassword ? "✓ Mật khẩu trùng khớp" : "Mật khẩu xác nhận chưa khớp"}
+                    </span>
+                  )}
                 </label>
-              )}
-              {register && (
-                <small>
-                  Tối thiểu 6 ký tự. Nên dùng mật khẩu riêng cho tài khoản này.
-                </small>
               )}
             </>
           )}
@@ -412,9 +434,10 @@ export function AuthForm({ register, go, onLogin }) {
           </Button>
         </form>
         {step === "otp" ? (
-          <>
+          <div className="vp-auth-footer">
             <div className="vp-actions">
               <button
+                type="button"
                 className="vp-text-button"
                 disabled={busy || cooldown > 0}
                 onClick={resend}
@@ -423,6 +446,7 @@ export function AuthForm({ register, go, onLogin }) {
                 {cooldown ? `Gửi lại sau ${cooldown} giây` : "Gửi lại mã"}
               </button>
               <button
+                type="button"
                 className="vp-text-button"
                 disabled={busy}
                 onClick={changeEmail}
@@ -431,6 +455,7 @@ export function AuthForm({ register, go, onLogin }) {
               </button>
             </div>
             <button
+              type="button"
               className="vp-text-button"
               disabled={busy}
               onClick={() => {
@@ -443,29 +468,29 @@ export function AuthForm({ register, go, onLogin }) {
               Đăng nhập bằng mật khẩu
             </button>
             <p className="vp-otp-help">
-              Chưa nhận được? Kiểm tra thư rác, địa chỉ email và chờ hết thời
-              gian gửi lại.
+              Chưa nhận được? Kiểm tra thư rác, địa chỉ email và chờ hết thời gian gửi lại.
             </p>
-          </>
+          </div>
         ) : (
-          <>
+          <div className="vp-auth-footer">
             <p className="vp-auth-switch">
               {register ? "Đã có tài khoản?" : "Chưa có tài khoản?"}{" "}
-              <button onClick={() => go(register ? "login" : "register")}>
+              <button type="button" onClick={() => go(register ? "login" : "register")}>
                 {register ? "Đăng nhập" : "Tạo tài khoản"}
               </button>
             </p>
             {!register && pending && (
-              <button className="vp-text-button" onClick={() => go("register")}>
+              <button type="button" className="vp-text-button" onClick={() => go("register")}>
                 Tiếp tục xác thực {pending.email}
               </button>
             )}
             {!register && (
               <button
-                className="vp-text-button"
+                type="button"
+                className="vp-text-button vp-auth-verify-link"
                 onClick={() => {
                   if (!email.trim() || !email.includes("@")) {
-                    setError("Nhập email cần xác thực trước.");
+                    setError("Nhập email cần xác thực vào ô Email trước.");
                     return;
                   }
                   const next = {
@@ -489,7 +514,7 @@ export function AuthForm({ register, go, onLogin }) {
                 Tài khoản chưa xác thực email?
               </button>
             )}
-          </>
+          </div>
         )}
       </section>
     </div>
