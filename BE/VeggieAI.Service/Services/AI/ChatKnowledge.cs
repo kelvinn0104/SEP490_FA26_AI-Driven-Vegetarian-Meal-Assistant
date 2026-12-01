@@ -151,5 +151,5 @@ public static class ChatKnowledge
 
     public static string ToFooter(IReadOnlyList<ChatCitationDto> cites) =>
         cites.Count == 0 ? "" : "\n\n**Nguồn tham khảo:**\n" +
-            string.Join("\n", cites.Select(c => $"- [{c.Index}] {(c.Type == "recipe" ? "Công thức" : "Nguyên liệu")}: {c.Title}"));
+            string.Join("\n", cites.Select(c => $"- [{c.Index}] {(c.Type == "recipe" ? "Công thức" : c.Type == "nutrition" ? "Nhật ký" : "Nguyên liệu")}: {c.Title}"));
 }

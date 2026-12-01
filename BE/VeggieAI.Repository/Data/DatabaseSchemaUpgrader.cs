@@ -165,5 +165,6 @@ CREATE INDEX IF NOT EXISTS ""IX_VeganProductScan_Barcode"" ON veggieai.""VeganPr
         if (!db.Database.IsRelational()) return;
         db.Database.ExecuteSqlRaw(Sql);
         db.Database.ExecuteSqlRaw(Sql20261128);
+        db.Database.ExecuteSqlRaw(@"ALTER TABLE veggieai.""ChatMessage"" ADD COLUMN IF NOT EXISTS ""CitationsJson"" TEXT;");
     }
 }

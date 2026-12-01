@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using VeggieAI.Model.DTOs;
 using VeggieAI.Model.Entities;
@@ -38,11 +40,13 @@ public class ChatService : IChatService
         MedicalKeywords.Any(k => text.Contains(k, StringComparison.OrdinalIgnoreCase));
     private readonly VeggieAIDbContext _db;
     private readonly ILlmClient _llm;
+    private readonly INutritionService _nutrition;
 
-    public ChatService(VeggieAIDbContext db, ILlmClient llm)
+    public ChatService(VeggieAIDbContext db, ILlmClient llm, INutritionService nutrition)
     {
         _db = db;
         _llm = llm;
+        _nutrition = nutrition;
     }
 
     public async Task<ChatSessionDto> CreateSessionAsync(int userId, CreateChatSessionRequest req, CancellationToken ct = default)
@@ -75,12 +79,14 @@ public class ChatService : IChatService
     public async Task<IReadOnlyList<ChatMessageDto>> GetMessagesAsync(int userId, int sessionId, CancellationToken ct = default)
     {
         await EnsureOwnedAsync(userId, sessionId, ct);
-        return await _db.ChatMessages.AsNoTracking()
+        var messages = await _db.ChatMessages.AsNoTracking()
             .Where(m => m.SessionId == sessionId)
             .OrderBy(m => m.CreatedAt)
             .ThenBy(m => m.Id)
-            .Select(m => new ChatMessageDto(m.Id, m.Sender, m.Content, m.CreatedAt))
+            .Select(m => new { m.Id, m.Sender, m.Content, m.CreatedAt, m.CitationsJson })
             .ToListAsync(ct);
+        return messages.Select(m => new ChatMessageDto(m.Id, m.Sender, m.Content, m.CreatedAt,
+            m.CitationsJson is null ? null : JsonSerializer.Deserialize<List<ChatCitationDto>>(m.CitationsJson))).ToList();
     }
 
     public const string StepContext = "context";
@@ -92,7 +98,7 @@ public class ChatService : IChatService
     private static readonly Dictionary<string, string> StepLabels = new()
     {
         [StepContext] = "Đọc ngữ cảnh cuộc trò chuyện",
-        [StepSearch] = "Tìm trong kho công thức & dinh dưỡng",
+        [StepSearch] = "Tra dữ liệu VeggieAI",
         [StepSelect] = "AI chọn nguồn phù hợp",
         [StepCompose] = "Soạn câu trả lời từ dữ liệu đã duyệt",
         [StepCheck] = "Kiểm tra an toàn & lưu tin nhắn",
@@ -141,16 +147,29 @@ public class ChatService : IChatService
             + (session.PlanId is null ? "" : " · kèm thực đơn của bạn"));
 
         await report(StepSearch, "running", null);
-        var hits = await ChatKnowledge.RetrieveAsync(_db, userId, text, session.PlanId, ct);
-        var allergenCount = (await _db.AllergenIngredientIdsAsync(userId, ct)).Count;
-        await report(StepSearch, "done", (hits.Count == 0 ? "Chưa thấy mục liên quan" : $"Tìm thấy {hits.Count} mục liên quan")
-            + (allergenCount > 0 ? " · đã loại món có nguyên liệu bạn dị ứng" : ""));
+        var question = ChatKnowledge.Fold(text).Trim().TrimEnd('?', '.', '!').TrimEnd();
+        var contextAnswer = await TryAnswerNutritionAsync(userId, question, ct)
+            ?? await TryAnswerPlanAsync(userId, session.PlanId, question, ct)
+            ?? await TryAnswerRecipeFollowupAsync(userId, question, history.LastOrDefault(m => m.Sender == "ai"), ct);
+        var hits = contextAnswer is null
+            ? await ChatKnowledge.RetrieveAsync(_db, userId, text, session.PlanId, ct)
+            : new List<KnowledgeHit>();
+        if (contextAnswer is not null)
+        {
+            await report(StepSearch, "done", "Đã tra dữ liệu tài khoản");
+        }
+        else
+        {
+            var allergenCount = (await _db.AllergenIngredientIdsAsync(userId, ct)).Count;
+            await report(StepSearch, "done", (hits.Count == 0 ? "Chưa thấy mục liên quan" : $"Tìm thấy {hits.Count} mục liên quan")
+                + (allergenCount > 0 ? " · đã loại món có nguyên liệu bạn dị ứng" : ""));
+        }
 
         List<KnowledgeHit> selected;
         if (hits.Count == 0)
         {
             selected = [];
-            await report(StepSelect, "skipped", "Không có nguồn để chọn");
+            await report(StepSelect, "skipped", contextAnswer is null ? "Không có nguồn để chọn" : "Dùng dữ liệu tài khoản trực tiếp");
         }
         else
         {
@@ -162,9 +181,10 @@ public class ChatService : IChatService
         }
 
         await report(StepCompose, "running", null);
-        var answer = await RenderVerifiedAnswerAsync(selected, userId, ct);
-        await report(StepCompose, "done", selected.Count == 0 ? "Chưa có nguồn phù hợp để trích" : $"Dựa trên {selected.Count} nguồn trong kho");
-        var citations = ChatKnowledge.ToCitations(selected);
+        var answer = contextAnswer?.Text ?? await RenderVerifiedAnswerAsync(selected, userId, ct);
+        var citations = contextAnswer?.Citations ?? ChatKnowledge.ToCitations(selected);
+        await report(StepCompose, "done", contextAnswer is not null ? "Đã đối chiếu với dữ liệu đã lưu"
+            : selected.Count == 0 ? "Chưa có nguồn phù hợp để trích" : $"Dựa trên {selected.Count} nguồn trong kho");
 
         await report(StepCheck, "running", null);
         var userMsg = new ChatMessage { SessionId = sessionId, Sender = "user", Content = text };
@@ -176,14 +196,144 @@ public class ChatService : IChatService
             answer += "\n\n" + Disclaimer;
 
         answer += ChatKnowledge.ToFooter(citations);
-        var aiMsg = new ChatMessage { SessionId = sessionId, Sender = "ai", Content = answer };
+        var aiMsg = new ChatMessage
+        {
+            SessionId = sessionId,
+            Sender = "ai",
+            Content = answer,
+            CitationsJson = citations.Count > 0 ? JsonSerializer.Serialize(citations) : null
+        };
         _db.ChatMessages.Add(aiMsg);
         await _db.SaveChangesAsync(ct);
         await report(StepCheck, "done", medical ? "Đã kèm lưu ý tham khảo ý kiến bác sĩ" : null);
 
         return new ChatReplyDto(
             new ChatMessageDto(userMsg.Id, userMsg.Sender, userMsg.Content, userMsg.CreatedAt),
-            new ChatMessageDto(aiMsg.Id, aiMsg.Sender, aiMsg.Content, aiMsg.CreatedAt), citations);
+            new ChatMessageDto(aiMsg.Id, aiMsg.Sender, aiMsg.Content, aiMsg.CreatedAt, citations), citations);
+    }
+
+    private async Task<(string Text, List<ChatCitationDto> Citations)?> TryAnswerRecipeFollowupAsync(
+        int userId, string question, ChatMessage? previous, CancellationToken ct)
+    {
+        var match = Regex.Match(question,
+            @"^(?:cach nau )?mon (?:thu|so) (1|2|3|4|5|6|nhat|hai|ba|tu|nam|sau)(?: nau (?:sao|the nao|nhu the nao))?$");
+        if (!match.Success) return null;
+
+        var number = match.Groups[1].Value switch
+        {
+            "nhat" => 1, "hai" => 2, "ba" => 3, "tu" => 4, "nam" => 5, "sau" => 6,
+            var digit => int.Parse(digit, CultureInfo.InvariantCulture)
+        };
+        var recipe = previous?.CitationsJson is { } json
+            ? JsonSerializer.Deserialize<List<ChatCitationDto>>(json)?.Where(c => c.Type == "recipe").ElementAtOrDefault(number - 1)
+            : null;
+        if (recipe is null) return ("Veggie chưa xác định được món đó. Bạn gửi tên món nhé.", []);
+        var selected = new List<KnowledgeHit> { new("recipe", recipe.Id, recipe.Title, "", 0) };
+        var answer = await RenderVerifiedAnswerAsync(selected, userId, ct);
+        return (answer, ChatKnowledge.ToCitations(selected));
+    }
+
+    private async Task<(string Text, List<ChatCitationDto> Citations)?> TryAnswerNutritionAsync(
+        int userId, string question, CancellationToken ct)
+    {
+        var offset = question switch
+        {
+            "hom nay toi da an the nao" or "nhat ky dinh duong hom nay" or "tong ket dinh duong hom nay"
+                or "hom nay toi da an bao nhieu calo" or "hom nay toi da an bao nhieu dam" => 0,
+            "nhat ky dinh duong hom qua" or "hom qua toi da an the nao" => -1,
+            _ => (int?)null
+        };
+        if (offset is null) return null;
+        var result = await _nutrition.GetDailyAsync(userId, AiMappers.TodayVn().AddDays(offset.Value), ct);
+        var sources = new List<ChatCitationDto> { new(1, "nutrition", 0, "Nhật ký dinh dưỡng", result.Date) };
+        if (result.Logs.Count == 0)
+            return ($"Bạn chưa ghi bữa ăn nào ngày {result.Date:dd/MM/yyyy}. Mở nhật ký để thêm bữa đã ăn.", sources);
+
+        var culture = CultureInfo.GetCultureInfo("vi-VN");
+        string Number(decimal value) => value.ToString("0.#", culture);
+        string Line(string name, decimal consumed, decimal target, string unit) =>
+            $"- **{name}:** {Number(consumed)} {unit}" + (target > 0 ? $" / mục tiêu {Number(target)} {unit}" : "");
+        var text = $"Theo nhật ký ngày **{result.Date:dd/MM/yyyy}**, bạn đã ghi **{result.Logs.Count} lượt ăn**.\n\n"
+            + Line("Năng lượng", result.Consumed.Kcal, result.Target.Kcal, "kcal") + "\n"
+            + Line("Đạm", result.Consumed.ProteinG, result.Target.ProteinG, "g");
+        if (result.Target.Kcal <= 0 || result.Target.ProteinG <= 0)
+            text += "\n\nCác mục chưa có mục tiêu chỉ hiện số đã ghi. Bạn có thể đặt mục tiêu trong hồ sơ.";
+        return (text, sources);
+    }
+
+    private async Task<(string Text, List<ChatCitationDto> Citations)?> TryAnswerPlanAsync(
+        int userId, int? planId, string folded, CancellationToken ct)
+    {
+        var today = AiMappers.TodayVn();
+        var mealQuestion = Regex.Match(folded, @"^(sang|trua|toi) (nay|mai) (?:an gi|co mon gi) trong thuc don$");
+        var scheduledDate = Regex.Match(folded, @"^(?:thuc don ngay|bua (sang|trua|toi|phu) ngay) (\d{2}/\d{2}/\d{4})(?: trong thuc don)? co mon gi$");
+        var mealType = (scheduledDate.Success ? scheduledDate.Groups[1].Value : mealQuestion.Groups[1].Value) switch
+        {
+            "sang" => "breakfast", "trua" => "lunch", "toi" => "dinner", "phu" => "snack", _ => null
+        };
+        DateOnly? date = folded switch
+        {
+            "thuc don hom nay" or "thuc don hom nay co mon gi" or "hom nay toi an gi trong thuc don" => today,
+            "thuc don ngay mai" or "thuc don ngay mai co mon gi" => today.AddDays(1),
+            _ when mealQuestion.Success => mealQuestion.Groups[2].Value == "mai" ? today.AddDays(1) : today,
+            _ => null
+        };
+        if (scheduledDate.Success)
+        {
+            if (!DateOnly.TryParseExact(scheduledDate.Groups[2].Value, "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+                return ("Ngày này chưa hợp lệ. Bạn chọn lại ngày trong thực đơn nhé.", []);
+            date = parsed;
+        }
+        if (date is null && folded is not ("tom tat thuc don" or "tom tat thuc don da gan" or "tom tat thuc don cua toi"))
+            return null;
+
+        var referenceDate = date ?? today;
+        var plans = _db.MealPlans.AsNoTracking().Where(p => p.UserId == userId);
+        var plan = await (planId is int id ? plans.Where(p => p.Id == id)
+                : plans.Where(p => p.Status == "active" && p.StartDate <= referenceDate && p.EndDate >= referenceDate))
+            .OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id)
+            .Select(p => new { p.Id, p.StartDate, p.EndDate }).FirstOrDefaultAsync(ct);
+        if (plan is null) return ("Bạn chưa có thực đơn cho thời gian này. Mở Thực đơn để tạo hoặc chọn một thực đơn đã lưu.", []);
+
+        var catalog = _db.Recipes.AsNoTracking().FromApprovedCatalog();
+        var from = date ?? plan.StartDate;
+        var to = date ?? plan.EndDate;
+        var items = await _db.MealPlanItems.AsNoTracking()
+            .Where(i => i.PlanId == plan.Id && i.PlanDate >= from && i.PlanDate <= to)
+            .Where(i => mealType == null || i.MealType == mealType)
+            .OrderBy(i => i.PlanDate).ThenBy(i => i.Id)
+            .Select(i => new
+            {
+                i.PlanDate, i.MealType, i.RecipeId, i.Servings,
+                Title = catalog.Where(r => r.Id == i.RecipeId).Select(r => r.Title).FirstOrDefault()
+            }).ToListAsync(ct);
+        if (items.Count == 0) return (mealType is null ? "Thực đơn này chưa có món cho thời gian bạn hỏi."
+            : "Thực đơn chưa có món cho bữa bạn hỏi.", []);
+
+        var text = new List<string>();
+        var citations = new List<ChatCitationDto>();
+        string[] meals = ["breakfast", "lunch", "dinner", "snack"];
+        foreach (var day in items.GroupBy(i => i.PlanDate))
+        {
+            text.Add($"**{day.Key:dd/MM/yyyy}**");
+            foreach (var i in day.OrderBy(i => Array.IndexOf(meals, i.MealType)))
+            {
+                var label = i.MealType switch
+                {
+                    "breakfast" => "Sáng", "lunch" => "Trưa", "dinner" => "Tối", _ => "Bữa phụ"
+                };
+                if (i.Title is null)
+                {
+                    text.Add($"- **{label}:** Công thức hiện không có trong kho công khai.");
+                    continue;
+                }
+                text.Add($"- **{label}:** {i.Title} · {i.Servings:0.##} khẩu phần");
+                if (citations.Count < 6 && !citations.Any(c => c.Id == i.RecipeId))
+                    citations.Add(new(citations.Count + 1, "recipe", i.RecipeId, i.Title));
+            }
+            text.Add("");
+        }
+        return (string.Join("\n", text).TrimEnd(), citations);
     }
 
     public async Task DeleteSessionAsync(int userId, int sessionId, CancellationToken ct = default)

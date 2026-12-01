@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { ArrowRight, Send, History, Plus, Copy, Check, Camera, X } from "lucide-react";
-import { ChatSteps, ChatStepsLog, usePacedSteps, useReveal } from "./ChatSteps";
+import { ArrowDown, ArrowRight, Send, History, Plus, Copy, Check, Camera, X, BookOpen, CalendarDays, CookingPot } from "lucide-react";
+import { ChatSteps, ChatStepsLog, usePacedSteps } from "./ChatSteps";
 import { sendChatMessage } from "./chatStream";
+import { VeggieMascot } from "./VeggieMascot";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useResource, Button, Notice, PageHeading, Dialog, RecipeSuggestions } from "./ui";
-import { listOf, userError, isUnavailableChat, validatePhoto, safeImage } from "./data";
+import { useResource, Button, Notice, PageHeading, Dialog, RecipeSuggestions, State } from "./ui";
+import { listOf, userError, isUnavailableChat, validatePhoto, safeImage, statusLabel, vietnamDate } from "./data";
 import { request } from "./api";
 function historyPreview(message) {
   if (!message || isUnavailableChat(message))
@@ -40,12 +41,10 @@ const markdownComponents = {
   ),
 };
 
-function Answer({ content, fresh, steps, elapsedMs, onGrow }) {
+function Answer({ content, steps, elapsedMs, citations, open, go }) {
   const [copyState, setCopyState] = useState("");
-  const { visible, done } = useReveal(content, !!fresh);
-  useEffect(() => {
-    if (fresh) onGrow?.();
-  }, [visible, fresh, onGrow]);
+  const sources = Array.isArray(citations) ? citations.filter((source) => source?.title) : [];
+  const body = sources.length ? content.split("\n\n**Nguồn tham khảo:**\n", 1)[0] : content;
   return (
     <>
       <ChatStepsLog steps={steps} elapsedMs={elapsedMs} />
@@ -53,9 +52,31 @@ function Answer({ content, fresh, steps, elapsedMs, onGrow }) {
         remarkPlugins={[remarkGfm]}
         components={markdownComponents}
       >
-        {visible}
+        {body}
       </ReactMarkdown>
-      {done && <div className="vp-answer-tools">
+      {sources.length > 0 && <div className="vp-veggie-sources">
+        <span>Nguồn trong VeggieAI</span>
+        <ul>{sources.map((source) => {
+          const recipe = source.type === "recipe" && Number.isSafeInteger(source.id) && source.id > 0;
+          const journal = source.type === "nutrition" && /^\d{4}-\d{2}-\d{2}$/.test(source.date ?? "");
+          const route = recipe ? "article-detail" : "user-nutrition";
+          const id = recipe ? `r${source.id}` : source.date;
+          const Icon = recipe ? CookingPot : CalendarDays;
+          return (
+            <li key={source.index}>
+              {recipe || journal
+                ? <a href={`/${route}?id=${id}`} onClick={(event) => {
+                  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  if (recipe) open(id);
+                  else go(route, id);
+                }}><Icon size={16} aria-hidden="true" />{source.title}<ArrowRight size={15} aria-hidden="true" /></a>
+                : <span>{source.title}</span>}
+            </li>
+          );
+        })}</ul>
+      </div>}
+      <div className="vp-answer-tools">
         <button
           type="button"
           className="vp-text-button"
@@ -79,7 +100,7 @@ function Answer({ content, fresh, steps, elapsedMs, onGrow }) {
           Sao chép
         </button>
         <span role="status">{copyState}</span>
-      </div>}
+      </div>
     </>
   );
 }
@@ -123,7 +144,7 @@ function ChatHistory({ sessions, session, busy, select }) {
             key={s.id}
             disabled={busy}
             aria-pressed={session === s.id}
-            onClick={() => select(s.id)}
+            onClick={() => select(s.id, s.planId)}
           >
             {historyPreview(s.lastMessage)}
             <small>{new Date(s.createdAt).toLocaleDateString("vi-VN")}</small>
@@ -135,37 +156,60 @@ function ChatHistory({ sessions, session, busy, select }) {
     </>
   );
 }
-export function Chat({ open }) {
+function ChatPlanPicker({ close, onChoose }) {
+  const plans = useResource((signal) => request("/meal-plans?page=1&pageSize=12", undefined, undefined, signal), []);
+  return <Dialog className="vp-plan-item-sheet" title="Chọn thực đơn để hỏi" close={close}>
+    <div className="vp-plan-dialog">
+      <p>Thực đơn được gắn vào một cuộc trò chuyện mới.</p>
+      <State resource={plans} empty="Bạn chưa có thực đơn đã lưu." emptyAction={<Button secondary onClick={() => onChoose(null)}>Tạo nhanh</Button>}>
+        <div className="vp-plan-recipe-results">
+          {listOf(plans.data).map((plan) => <button key={plan.id} type="button" onClick={() => onChoose(plan.id)}>
+            <strong>{plan.startDate.split("-").reverse().join("/")} – {plan.endDate.split("-").reverse().join("/")}</strong>
+            <small>{plan.endDate < vietnamDate() && plan.status === "active" ? "Đã kết thúc" : statusLabel(plan.status)} · {plan.itemCount} món</small>
+          </button>)}
+        </div>
+      </State>
+    </div>
+  </Dialog>;
+}
+
+export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initialDate }) {
   const sessions = useResource(
     (signal) => request("/chat/sessions", undefined, undefined, signal),
     [],
   );
   const [session, setSession] = useState(null);
+  const [planId, setPlanId] = useState(initialPlanId);
   const [messages, setMessages] = useState([]);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialPrompt);
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [planPicker, setPlanPicker] = useState(false);
+  const planContext = useResource((signal) => planId
+    ? request(`/meal-plans/${planId}`, undefined, undefined, signal)
+    : Promise.resolve(null), [planId]);
   const [photo, setPhoto] = useState(null);
   const [photoUrl, setPhotoUrl] = useState("");
   const photoInput = useRef(null);
   const lastScan = useRef(null);
+  const pendingSends = useRef(new Map());
   const end = useRef();
+  const followLatest = useRef(true);
+  const showAnswerStart = useRef(false);
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
   const composer = useRef(null);
   const lock = useRef(false);
   const workspace = useRef(null);
   const progress = usePacedSteps();
-  const scrollToEnd = useCallback((smooth = true) => {
+  const scrollToEnd = useCallback(() => {
     const container = end.current?.parentElement;
-    container?.scrollTo({
-      top: container.scrollHeight,
-      behavior:
-        !smooth || window.matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "instant"
-          : "smooth",
-    });
+    container?.scrollTo({ top: container.scrollHeight, behavior: "instant" });
   }, []);
-  const followAnswer = useCallback(() => scrollToEnd(false), [scrollToEnd]);
+  const resumeFollowing = () => {
+    followLatest.current = true;
+    setAwayFromLatest(false);
+  };
   useEffect(() => {
     const viewport = window.visualViewport;
     const root = workspace.current?.closest(".vp-screen-chatbot");
@@ -192,7 +236,17 @@ export function Chat({ open }) {
     input.style.height = Math.min(144, Math.max(44, input.scrollHeight)) + "px";
   }, [text]);
   useEffect(() => {
-    scrollToEnd();
+    const showStart = showAnswerStart.current;
+    showAnswerStart.current = false;
+    if (!followLatest.current) return;
+    const log = end.current?.parentElement;
+    const answer = showStart && log?.querySelector("[data-latest-answer]");
+    if (answer && answer.offsetHeight > log.clientHeight) {
+      const top = log.scrollTop + answer.getBoundingClientRect().top - log.getBoundingClientRect().top;
+      log.scrollTo({ top, behavior: "instant" });
+    } else {
+      scrollToEnd();
+    }
   }, [messages, busy, progress.steps, scrollToEnd]);
   useEffect(() => {
     if (!photo) {
@@ -214,7 +268,7 @@ export function Chat({ open }) {
       setPhoto(next);
     }
   };
-  const select = async (id) => {
+  const select = async (id, linkedPlan) => {
     if (lock.current) return;
     lock.current = true;
     setBusy("history");
@@ -222,6 +276,7 @@ export function Chat({ open }) {
     try {
       const data = await request(`/chat/sessions/${id}/messages`);
       const history = listOf(data);
+      resumeFollowing();
       setMessages(
         history.filter(
           (m) => m.sender === "user" || !isUnavailableChat(m.content),
@@ -232,6 +287,7 @@ export function Chat({ open }) {
       )
         setError("Có câu hỏi chưa nhận được phản hồi từ trợ lý.");
       setSession(id);
+      setPlanId(linkedPlan || null);
       setHistoryOpen(false);
     } catch (e) {
       setError(userError(e));
@@ -244,12 +300,14 @@ export function Chat({ open }) {
     e.preventDefault();
     if ((!text.trim() && !photo) || lock.current) return;
     lock.current = true;
+    resumeFollowing();
     setBusy("send");
     setError("");
     progress.reset();
     const startedAt = performance.now();
     let content = text.trim();
     let scan = null;
+    let id = session;
     const scanStep = { step: "scan", label: "Nhận diện ảnh nguyên liệu" };
     try {
       if (photo) {
@@ -293,15 +351,35 @@ export function Chat({ open }) {
           throw new Error(`Ảnh cần thêm chỗ cho kết quả nhận diện. Rút câu hỏi xuống ${2000 - context.length} ký tự rồi gửi lại.`);
         content = question + context;
       }
-      let id = session;
       if (!id) {
-        const data = await request("/chat/sessions", {});
+        const data = await request("/chat/sessions", planId ? { planId } : {});
         id = data?.id;
         if (!id) throw new Error("Chưa thể tạo cuộc trò chuyện.");
         setSession(id);
       }
+      const previous = pendingSends.current.get(id);
+      if (previous?.content === content) {
+        const saved = listOf(await request(`/chat/sessions/${id}/messages`));
+        const userIndex = saved.findIndex((message) => message.sender === "user" &&
+          message.content === content && !previous.ids.has(message.id));
+        if (userIndex >= 0) {
+          const reply = saved[userIndex + 1];
+          if (!reply || reply.sender !== "ai")
+            throw new Error("Máy chủ đã nhận câu hỏi. Thử lại sau để tải câu trả lời.");
+          if (typeof reply.content === "string" && reply.content.trim() && !isUnavailableChat(reply.content)) {
+            showAnswerStart.current = true;
+            setMessages(saved);
+            pendingSends.current.delete(id);
+            setText("");
+            setPhoto(null);
+            lastScan.current = null;
+            sessions.reload();
+            return;
+          }
+        }
+      }
+      pendingSends.current.set(id, { content, ids: new Set(messages.map((message) => message.id)) });
       const reply = await sendChatMessage(id, content, { onStep: progress.push });
-      await progress.settle();
       const steps = progress.snapshot();
       const elapsedMs = performance.now() - startedAt;
       if (
@@ -309,11 +387,13 @@ export function Chat({ open }) {
         !reply.aiMessage.content.trim()
       )
         throw new Error("Chưa nhận được câu trả lời. Bạn có thể thử lại.");
+      pendingSends.current.delete(id);
       if (isUnavailableChat(reply.aiMessage.content)) {
         setError("Trợ lý đang bận. Bạn có thể thử gửi lại sau.");
         sessions.reload();
         return;
       }
+      showAnswerStart.current = true;
       setMessages((previous) => [
         ...previous,
         {
@@ -323,8 +403,7 @@ export function Chat({ open }) {
         },
         {
           ...reply.aiMessage,
-          // Chỉ chạy chữ dần khi có tiến độ từ máy chủ (stream); BE cũ trả lời một lần như trước.
-          fresh: steps.some((s) => s.step !== "scan"),
+          citations: reply.aiMessage.citations ?? reply.citations,
           steps,
           elapsedMs,
         },
@@ -334,13 +413,23 @@ export function Chat({ open }) {
       lastScan.current = null;
       sessions.reload();
     } catch (err) {
-      setError(userError(err));
+      if (err.status >= 400 && err.status < 500 && err.status !== 408) pendingSends.current.delete(id);
+      const recovering = pendingSends.current.get(id)?.content === content;
+      const message = err.status === 429
+        ? `Bạn gửi hơi nhanh. Thử gửi lại ${err.retryAfterSeconds ? `sau ${Math.ceil(err.retryAfterSeconds)} giây` : "sau ít phút"}.`
+        : userError(err);
+      setError(message + (recovering ? " Veggie sẽ kiểm tra lịch sử trước khi gửi lại." : ""));
     } finally {
       lock.current = false;
       setBusy(null);
       progress.reset();
     }
   };
+  const lastSources = messages.at(-1)?.citations;
+  const recipeSourceCount = Array.isArray(lastSources) ? lastSources.filter((source) => source?.type === "recipe").length : 0;
+  const followups = recipeSourceCount
+    ? Array.from({ length: Math.min(2, recipeSourceCount) }, (_, index) => `Cách nấu món thứ ${index + 1}`)
+    : ["Thực đơn hôm nay có món gì?"];
   return (
     <>
       <PageHeading title="Trợ lý bếp chay">
@@ -358,7 +447,9 @@ export function Chat({ open }) {
             disabled={!!busy}
             aria-label="Cuộc trò chuyện mới"
             onClick={() => {
+              resumeFollowing();
               setSession(null);
+              setPlanId(null);
               setMessages([]);
               setText("");
               setPhoto(null);
@@ -389,24 +480,25 @@ export function Chat({ open }) {
             aria-label="Tin nhắn"
             tabIndex={0}
             aria-busy={busy === "history"}
+            onScroll={(event) => {
+              const node = event.currentTarget;
+              followLatest.current = node.scrollHeight - node.scrollTop - node.clientHeight < 64;
+              setAwayFromLatest(!followLatest.current);
+            }}
           >
             {!messages.length && !busy && (
-              <div className="vp-chat-welcome">
-                <img
-                  src="/images/brand/basil-sprout.webp"
-                  alt=""
-                  width="48"
-                  height="48"
-                />
-                <h2>Bạn đang muốn nấu gì?</h2>
-                <p>
-                  Hỏi cách thay nguyên liệu, gợi ý món chay hoặc cách chuẩn bị
-                  bữa ăn.
-                </p>
-                {[
+              <div className="vp-chat-welcome vp-veggie-welcome">
+                <div className="vp-veggie-portrait"><VeggieMascot /></div>
+                <h2>Bạn muốn nấu gì hôm nay?</h2>
+                <p>Hỏi Veggie về món chay, thực đơn hoặc nguyên liệu đang có.</p>
+                {(planId ? [
+                  "Tóm tắt thực đơn đã gắn",
+                  "Thực đơn hôm nay có món gì?",
+                ] : [
+                  "Hôm nay tôi đã ăn thế nào?",
+                  "Thực đơn hôm nay có món gì?",
                   "Gợi ý bữa tối chay với đậu hũ",
-                  "Thay trứng khi làm bánh như thế nào?",
-                ].map((q) => (
+                ]).map((q) => (
                   <button
                     key={q}
                     onClick={() => {
@@ -418,13 +510,23 @@ export function Chat({ open }) {
                     <ArrowRight size={15} />
                   </button>
                 ))}
+                <nav className="vp-veggie-shortcuts" aria-label="Tiện ích bếp chay">
+                  <a href="/discover" onClick={(event) => {
+                    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault(); go("discover");
+                  }}><BookOpen size={15} aria-hidden="true" /> Kho món</a>
+                  <a href="/planner" onClick={(event) => {
+                    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault(); go("planner");
+                  }}><CalendarDays size={15} aria-hidden="true" /> Thực đơn</a>
+                </nav>
               </div>
             )}
-            {busy !== "history" &&
-              messages.map((m, i) => (
+            {messages.map((m, i) => (
                 <article
                   key={m.id || i}
                   className={`vp-message ${m.sender === "user" ? "own" : ""}`}
+                  data-latest-answer={m.sender === "ai" && i === messages.length - 1 ? "" : undefined}
                 >
                   <strong>{m.sender === "user" ? "Bạn" : "Trợ lý"}</strong>
                   <div className="vp-prose">
@@ -440,10 +542,11 @@ export function Chat({ open }) {
                     ) : (
                       <Answer
                         content={m.content}
-                        fresh={m.fresh}
                         steps={m.steps}
                         elapsedMs={m.elapsedMs}
-                        onGrow={followAnswer}
+                        citations={m.citations}
+                        open={open}
+                        go={go}
                       />
                     )}
                   </div>
@@ -466,7 +569,24 @@ export function Chat({ open }) {
             )}
             <div ref={end} />
           </div>
+          {awayFromLatest && <button type="button" className="vp-text-button vp-chat-latest" onClick={() => {
+            end.current?.parentElement?.focus({ preventScroll: true });
+            resumeFollowing();
+            scrollToEnd();
+          }}><ArrowDown size={15} aria-hidden="true" /> Tin nhắn mới nhất</button>}
           {error && <Notice error>{error}</Notice>}
+          <div className="vp-chat-context">
+            {planId && !planContext.error && <button type="button" className="vp-text-button" disabled={!!busy}
+              onClick={() => go("planner", planId, initialDate && planId === initialPlanId ? { date: initialDate } : {})}>
+              <CalendarDays size={16} aria-hidden="true" />
+              Thực đơn đã gắn
+              {planContext.data?.startDate && <small>{planContext.data.startDate.slice(5).split("-").reverse().join("/")}</small>}
+            </button>}
+            {planId && planContext.error?.status === 404 && <small>Thực đơn đã gắn không còn.</small>}
+            <button type="button" className="vp-text-button" disabled={!!busy} onClick={() => setPlanPicker(true)}>
+              <Plus size={16} aria-hidden="true" /> {planId ? "Hỏi thực đơn khác" : "Hỏi về thực đơn"}
+            </button>
+          </div>
           {!busy &&
             !error &&
             !text &&
@@ -477,10 +597,7 @@ export function Chat({ open }) {
                 role="group"
                 aria-label="Gợi ý hỏi tiếp"
               >
-                {[
-                  "Tóm tắt thành các bước ngắn",
-                  "Có thể thay nguyên liệu nào?",
-                ].map((question) => (
+                {followups.map((question) => (
                   <button
                     key={question}
                     onClick={() => {
@@ -492,6 +609,16 @@ export function Chat({ open }) {
                     <Plus size={13} />
                   </button>
                 ))}
+                <nav className="vp-veggie-shortcuts" aria-label="Tiện ích bếp chay">
+                  <a href="/discover" onClick={(event) => {
+                    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault(); go("discover");
+                  }}><BookOpen size={15} aria-hidden="true" /> Kho món</a>
+                  <a href="/planner" onClick={(event) => {
+                    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault(); go("planner");
+                  }}><CalendarDays size={15} aria-hidden="true" /> Thực đơn</a>
+                </nav>
               </div>
             )}
           {photoUrl && (
@@ -537,8 +664,8 @@ export function Chat({ open }) {
               aria-label="Tin nhắn"
               placeholder={
                 messages.length
-                  ? "Hỏi tiếp về món này…"
-                  : "Bạn có nguyên liệu gì, muốn nấu món nào? Có thể đính kèm ảnh."
+                  ? "Hỏi tiếp Veggie…"
+                  : "Hỏi Veggie về bữa ăn…"
               }
               onKeyDown={(e) => {
                 if (
@@ -573,6 +700,24 @@ export function Chat({ open }) {
           </small>
         </section>
       </div>
+      {planPicker && <ChatPlanPicker close={() => setPlanPicker(false)} onChoose={(id) => {
+        setPlanPicker(false);
+        if (id == null) {
+          go("create-plan", "quick");
+          return;
+        }
+        if (!session && !messages.length && id === planId) return;
+        if (session || messages.length) {
+          resumeFollowing();
+          setSession(null);
+          setMessages([]);
+          setPhoto(null);
+          lastScan.current = null;
+          setText("");
+        }
+        setError("");
+        setPlanId(id);
+      }} />}
       {historyOpen && (
         <Dialog
           title="Trò chuyện gần đây"

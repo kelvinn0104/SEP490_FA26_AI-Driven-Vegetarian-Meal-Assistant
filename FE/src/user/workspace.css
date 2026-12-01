@@ -2425,6 +2425,15 @@
   scrollbar-width: thin;
   scrollbar-gutter: stable;
 }
+.vp-chat .vp-chat-latest {
+  align-self: center;
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--surface);
+}
 .vp-chat .vp-message:not(.own) {
   width: 100%;
   max-width: 100%;
@@ -2645,4 +2654,288 @@
   .vp-plan-calendar-label { margin-top: 8px; }
   .vp-screen-notifications .vp-page-heading { flex-wrap: wrap; }
   .vp-plan-track-stops { flex-wrap: wrap; }
+}
+
+/* Veggie shares one atlas between welcome and real AI requests. */
+.vp-veggie {
+  display: inline-block;
+  flex: none;
+  width: var(--veggie-size, 64px);
+  height: var(--veggie-size, 64px);
+  background: url("/images/brand/veggie-sprite.webp") 0 0 / 400% 100% no-repeat;
+}
+.vp-veggie-portrait {
+  --veggie-disc: clamp(82px, 12vh, 112px);
+  --veggie-size: calc(var(--veggie-disc) * 1.25);
+  position: relative;
+  width: var(--veggie-disc);
+  height: var(--veggie-disc);
+  border-radius: 50%;
+  background: var(--mint);
+  border: 1px solid var(--line);
+}
+.vp-veggie-portrait .vp-veggie {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -58%);
+  animation: vp-veggie-frames 4.2s step-end 1;
+}
+.vp-veggie[data-active] {
+  animation: vp-veggie-frames 2.4s step-end infinite;
+}
+@keyframes vp-veggie-frames {
+  0%, 88%, 100% { background-position-x: 0%; }
+  61% { background-position-x: 33.3333%; }
+  72% { background-position-x: 66.6667%; }
+  78% { background-position-x: 100%; }
+}
+.vp-chat .vp-veggie-welcome { gap: 10px; }
+.vp-veggie-shortcuts {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+.vp-veggie-shortcuts a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 6px;
+  color: var(--green);
+  font-size: .84rem;
+  font-weight: 600;
+}
+.vp-veggie-shortcuts a:hover { text-decoration: underline; }
+.vp-message-working .vp-veggie-working {
+  --veggie-size: 32px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.vp-chat-context {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding-inline: 2px;
+  color: var(--green);
+  font-size: .8rem;
+}
+.vp-chat-context .vp-text-button {
+  min-height: 38px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 12px;
+}
+.vp-chat-context button small { color: var(--muted); margin: 0; }
+.vp-plan-mode {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--theme-tint);
+}
+.vp-plan-mode button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: var(--muted);
+  background: transparent;
+  font-weight: 650;
+}
+.vp-plan-mode button[aria-pressed="true"] {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--green);
+}
+.vp-plan-quick-summary { margin: 4px 0; color: var(--muted); font-size: 14px; }
+.vp-plan-settings > summary {
+  min-height: 44px;
+  margin-bottom: 4px;
+  padding-block: 11px;
+  border-bottom: 1px solid var(--line);
+  color: var(--green);
+  cursor: pointer;
+}
+.vp-plan-settings > :is(label, .vp-plan-options, .vp-plan-date-fields) { margin-top: 12px; }
+.vp-plan-day-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.vp-plan-day-heading h3 { margin: 0; }
+.vp-plan-day-heading button { min-height: 44px; }
+.vp-plan-dialog, .vp-plan-item-fields, .vp-plan-recipe-picker {
+  display: grid;
+  gap: 12px;
+}
+.vp-plan-dialog { padding: 4px; }
+.vp-plan-dialog p { margin: 0; }
+.vp-plan-dialog-title { font-weight: 700; }
+.vp-plan-item-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.vp-plan-item-fields label { display: grid; gap: 5px; color: var(--ink); font-size: 14px; }
+.vp-plan-item-fields input, .vp-plan-item-fields select { width: 100%; }
+.vp-plan-item-fields summary { min-height: 44px; padding-block: 11px; color: var(--green); cursor: pointer; }
+.vp-plan-item-fields details[open] .vp-plan-recipe-picker { padding-block: 4px 12px; }
+.vp-plan-recipe-results { display: grid; gap: 6px; }
+.vp-plan-recipe-results > button {
+  display: grid;
+  gap: 3px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: start;
+}
+.vp-plan-recipe-results > button[aria-pressed="true"] { background: var(--mint); border-color: var(--green); }
+.vp-plan-recipe-results small { color: var(--muted); }
+.vp-plan-picked { display: flex; align-items: center; gap: 6px; color: var(--green); }
+.vp-plan-remove { display: grid; gap: 8px; padding: 12px; background: var(--theme-tint); border: 1px solid var(--line); border-radius: 12px; }
+.vp-veggie-gate, .vp-veggie-today {
+  display: inline-grid;
+  place-items: center;
+  width: 76px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--mint);
+  --veggie-size: 65px;
+}
+.vp-veggie-today { width: 58px; --veggie-size: 52px; }
+.vp-veggie-inline { --veggie-size: 32px; }
+.vp-empty .vp-veggie-today { margin-inline: auto; }
+.vp-veggie-sources { margin-block: 12px; }
+.vp-veggie-sources > span { color: var(--muted); font-size: .8rem; }
+.vp .vp-message .vp-veggie-sources ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 0;
+}
+.vp .vp-veggie-sources li { margin: 0; max-width: 100%; }
+.vp .vp-veggie-sources li > :is(a, span) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--green);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  font-size: .86rem;
+}
+.vp .vp-veggie-sources a:hover { background: var(--mint); }
+.vp-veggie-sources svg { flex: none; }
+@media (prefers-reduced-motion: reduce) {
+  .vp-veggie-portrait .vp-veggie, .vp-veggie[data-active] { animation: none; }
+}
+
+.vp-veggie-launcher {
+  --veggie-size: 48px;
+  position: fixed;
+  z-index: 45;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: 24px;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--mint);
+  color: var(--green);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--ink) 16%, transparent);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.vp-veggie-launcher[data-dragging] { cursor: grabbing; }
+.vp-veggie-launcher:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+@media (max-width: 800px) {
+  .vp-veggie-launcher { bottom: calc(72px + env(safe-area-inset-bottom)); }
+}
+
+.vp-veggie[data-pose] { background-image: url("/images/brand/veggie-reaction.webp"); }
+.vp-veggie[data-pose="lift"] { background-position-x: 33.3333%; }
+.vp-veggie[data-pose="happy"] { background-position-x: 100%; }
+.vp-veggie[data-pose="land"] { animation: vp-veggie-landing .5s step-end; }
+.vp-veggie-launcher[data-dragging="left"] .vp-veggie { transform: translateY(-4px) rotate(-13deg); }
+.vp-veggie-launcher[data-dragging="right"] .vp-veggie { transform: translateY(-4px) rotate(13deg); }
+@keyframes vp-veggie-landing {
+  0% { background-position-x: 33.3333%; transform: translateY(-3px); }
+  27% { background-position-x: 66.6667%; transform: translateY(2px); }
+  55%, 100% { background-position-x: 100%; transform: none; }
+}
+.vp-veggie-menu { width: min(388px, calc(100vw - 24px)); }
+.vp-veggie-menu-body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.vp-veggie-menu-body > .vp-veggie { --veggie-size: 74px; border-radius: 50%; background-color: var(--mint); }
+.vp-veggie-menu-actions { display: grid; gap: 8px; }
+.vp-veggie-menu-actions .vp-text-button { display: flex; align-items: center; gap: 7px; min-height: 44px; }
+.vp-plan-options { display: grid; gap: 8px; margin: 14px 0; }
+.vp-plan-options > span { color: var(--ink); font-weight: 650; }
+.vp-plan-slots, .vp-plan-styles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.vp-plan-styles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.vp-plan-options button {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-height: 48px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.vp-plan-options button svg { color: var(--green); }
+.vp-plan-options button[aria-pressed="true"] { background: var(--mint); border-color: var(--green); }
+.vp-plan-options button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.vp-plan-options button small { color: var(--muted); font-size: .73rem; line-height: 1.35; }
+.vp-plan-options button strong { font-size: .86rem; }
+.vp-veggie-plan-preview { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; padding: 18px; }
+.vp-plan-preview-art { display: grid; place-items: center; border-radius: 50%; background: var(--mint); }
+.vp-veggie-plan-preview h2, .vp-veggie-plan-preview p { margin: 0; }
+.vp-veggie-plan-preview ul { grid-column: 1 / -1; padding: 0; margin: 4px 0 0; list-style: none; font-size: .88rem; }
+.vp-veggie-plan-preview li, .vp-plan-recipe-facts span { display: flex; gap: 6px; align-items: center; }
+.vp-veggie-plan-preview li svg { color: var(--green); }
+.vp-plan-recipe-facts { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; }
+.vp-plan-recipe-facts span { color: var(--green); font-size: .75rem; }
+.vp-plan-target-note { color: var(--muted); font-size: .85rem; }
+@media (max-width: 420px) {
+  .vp-plan-options button { padding: 8px; }
+  .vp-plan-options button small { font-size: .7rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vp-veggie[data-pose="land"] { animation: none; background-position-x: 100%; }
+  .vp-veggie-launcher[data-dragging] .vp-veggie { transform: none; }
+}
+
+.vp-plan-slots button[aria-pressed="true"]:disabled { opacity: 1; cursor: default; }
+.vp-veggie-plan-preview li { padding: 5px 0; border: 0; }
+@media (max-width: 480px) {
+  .vp-veggie-launcher { --veggie-size: 44px; width: 50px; height: 50px; }
 }

@@ -20,6 +20,9 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { Button } from "./ui";
+import { VeggieLauncher } from "./VeggieLauncher";
+import { VeggieMascot } from "./VeggieMascot";
+import { mealLabels } from "./data";
 import { Discover } from "./Recipes";
 import { LazyMotion, domAnimation, MotionConfig } from "motion/react";
 import "./portal.css";
@@ -185,18 +188,18 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
     toastTimer.current = setTimeout(() => setToast(""), 5000);
   }, []);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
-  const go = (target, id) => {
+  const go = (target, id, query = {}) => {
     if (
       ["login", "register"].includes(target) &&
       !["login", "register"].includes(screen)
     ) {
-      returnTo.current = {
-        screen,
-        id: new URLSearchParams(window.location.search).get("id"),
-      };
+      const current = new URLSearchParams(window.location.search);
+      const returnId = current.get("id");
+      current.delete("id");
+      returnTo.current = { screen, id: returnId, query: Object.fromEntries(current) };
     }
     onNavigate(target);
-    const params = new URLSearchParams();
+    const params = new URLSearchParams(query);
     if (id != null) params.set("id", String(id));
     window.history.replaceState(
       {},
@@ -223,6 +226,7 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
       go(
         outcome.verified ? "welcome" : destination?.screen || "home",
         destination?.id,
+        outcome.verified ? undefined : destination?.query,
       );
     }
   };
@@ -231,13 +235,20 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
     "Đăng nhập để lưu món, quản lý bài viết và theo dõi những bữa ăn của bạn.",
   ];
   let content;
-  const routeId = new URLSearchParams(routeSearch).get("id");
+  const routeParams = new URLSearchParams(routeSearch);
+  const routeId = routeParams.get("id");
+  const numericId = /^[1-9]\d{0,9}$/.test(routeId ?? "") && Number(routeId) <= 2147483647 ? Number(routeId) : null;
+  const rawDate = routeParams.get("date");
+  const routeDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate ?? "") ? rawDate : null;
+  const ask = routeParams.get("ask");
   if (screen === "me")
     content = <PersonalSpace user={user} go={go} signOut={signOut} />;
   else if (!user && protectedScreens.includes(screen))
     content = (
       <div className="vp-gate">
-        <Leaf size={36} />
+        {["planner", "create-plan", "chatbot"].includes(screen)
+          ? <span className="vp-veggie-gate"><VeggieMascot pose="happy" /></span>
+          : <Leaf size={36} />}
         <span className="vp-eyebrow">Không gian của bạn</span>
         <h1>{gate[0]}</h1>
         <p>{gate[1]}</p>
@@ -293,17 +304,28 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
   )
     content = (
       <Planner
-        key={`${user?.id || user?.email}:${screen}:${routeId || ""}`}
+        key={`${user?.id || user?.email}:${screen}:${routeSearch}`}
         go={go}
         flash={flash}
         open={open}
         history={screen === "meal-history"}
         hasProfile={user?.hasHealthProfile}
         create={["create-plan", "create-mealplan"].includes(screen)}
-        scanId={screen === "create-plan" && /^[1-9][0-9]{0,9}$/.test(routeId) && Number(routeId) <= 2147483647 ? Number(routeId) : undefined}
+        scanId={screen === "create-plan" ? numericId : undefined}
+        initialQuick={screen === "create-plan" && routeId === "quick"}
+        initialPlanId={screen === "planner" ? numericId : null}
+        initialDate={routeDate}
       />
     );
-  else if (screen === "chatbot") content = <Chat open={open} />;
+  else if (screen === "chatbot") {
+    let draft = "";
+    if (numericId && routeDate && (ask === "day" || Object.hasOwn(mealLabels, ask))) {
+      const day = routeDate.split("-").reverse().join("/");
+      draft = `${ask === "day" ? "Thực đơn ngày " + day : mealLabels[ask] + " ngày " + day + " trong thực đơn"} có món gì?`;
+    } else if (ask === "today-plan") draft = "Thực đơn hôm nay có món gì?";
+    else if (ask === "today-log") draft = "Hôm nay tôi đã ăn thế nào?";
+    content = <Chat key={routeSearch} open={open} go={go} initialPlanId={numericId} initialPrompt={draft} initialDate={routeDate} />;
+  }
   else if (screen === "scan") content = <Vision open={open} flash={flash} go={go} />;
   else if (screen === "user-profile")
     content = <Profile flash={flash} go={go} />;
@@ -497,6 +519,7 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
             <span>Thông tin dinh dưỡng mang tính tham khảo.</span>
           </footer>
           <BottomNav screen={screen} go={go} user={user} />
+          {user && !["chatbot", "login", "register"].includes(screen) && <VeggieLauncher go={go} screen={screen} />}
           {toast && (
             <div className="vp-toast" role="status">
               {toast}

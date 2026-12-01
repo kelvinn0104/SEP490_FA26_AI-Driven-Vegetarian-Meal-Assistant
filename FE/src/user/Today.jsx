@@ -19,6 +19,7 @@ import {
   MealImage,
 } from "./ui";
 import { request } from "./api";
+import { VeggieMascot } from "./VeggieMascot";
 import {
   amount,
   vietnamDate,
@@ -144,7 +145,7 @@ export function Today({ user, go, open, flash }) {
                 <p>{meals.filter((meal) => meal.recorded).length}/{meals.length} bữa đã ghi nhận</p>
               )}
             </div>
-            <button className="vp-text-button" onClick={() => go("planner")}>
+            <button className="vp-text-button" onClick={() => go("planner", plan.data?.id, { date })}>
               Xem thực đơn
               <ArrowRight size={16} />
             </button>
@@ -161,22 +162,16 @@ export function Today({ user, go, open, flash }) {
               empty="Bếp đang chờ một kế hoạch mới"
               emptyAction={
                 <>
-                  <p>
-                    Chọn thực đơn khi bạn sẵn sàng. Hôm nay, cứ bắt đầu từ một
-                    món bạn thích.
-                  </p>
+                  <span className="vp-veggie-today"><VeggieMascot pose="happy" /></span>
+                  <p>Chọn số ngày, Veggie xếp bữa theo hồ sơ của bạn.</p>
                   <Button
                     onClick={() =>
-                      go(
-                        user.hasHealthProfile === false
-                          ? "user-profile"
-                          : "planner",
-                      )
+                      user.hasHealthProfile === false ? go("user-profile") : go("create-plan", "quick")
                     }
                   >
                     {user.hasHealthProfile === false
                       ? "Thiết lập hồ sơ"
-                      : "Lên thực đơn"}
+                      : "Tạo nhanh thực đơn"}
                     <ArrowRight size={17} />
                   </Button>
                 </>
@@ -232,7 +227,7 @@ export function Today({ user, go, open, flash }) {
                   <CalendarDays size={34} strokeWidth={1.2} />
                   <h3>Hôm nay chưa có bữa trong thực đơn</h3>
                   <p>Thực đơn đang dùng có thể thuộc ngày khác.</p>
-                  <Button secondary onClick={() => go("planner")}>
+                  <Button secondary onClick={() => go("planner", plan.data?.id)}>
                     Mở thực đơn
                     <ArrowRight size={17} />
                   </Button>

@@ -18,11 +18,13 @@ async (page) => {
    if(historyFail)return route.fulfill({status:503,contentType:'application/json',body:'{}'});
    return ok([{id:90,sender:'user',content:'Lịch sử câu hỏi'},{id:91,sender:'ai',content:answer}]);
   }
-  if(path.endsWith('/chat/sessions/9/messages')){
+  if(path.endsWith('/chat/sessions/9/messages/stream'))return route.fulfill({status:404,body:''});
+  if(path.endsWith('/chat/sessions/9/messages') && req.method()==='POST'){
    writes++;
    const body=req.postDataJSON();
    await new Promise(resolve=>{release=resolve;started()});
    if(outcome==='timeout')return route.fulfill({status:504,contentType:'application/json',body:'{}'});
+   if(outcome==='limit')return route.fulfill({status:429,headers:{'Retry-After':'12','Access-Control-Expose-Headers':'Retry-After'},json:{success:false}});
    return ok({userMessage:{id:writes*2,sender:'user',content:body.content},aiMessage:{id:writes*2+1,sender:'ai',content:outcome==='empty'?'  ':outcome==='busy'?busy:answer}});
   }
   return ok([]);
@@ -47,8 +49,8 @@ async (page) => {
  await page.evaluate(()=>{Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copiedAnswer=text}}})});
  await page.getByRole('button',{name:'Sao chép câu trả lời',exact:true}).first().click();
  check(await page.evaluate(()=>window.__copiedAnswer)===answer,'Copy lost answer text');
- await page.getByRole('button',{name:'Tóm tắt thành các bước ngắn',exact:true}).click();
- check(await input.inputValue()==='Tóm tắt thành các bước ngắn','Follow-up did not fill draft');
+ await page.getByRole('button',{name:'Thực đơn hôm nay có món gì?',exact:true}).click();
+ check(await input.inputValue()==='Thực đơn hôm nay có món gì?','Follow-up did not fill draft');
  check(writes===1,'Follow-up sent without confirmation');
  await input.fill('');
 
@@ -67,7 +69,7 @@ async (page) => {
  await page.waitForFunction(()=>document.querySelector('.vp-chat-form').getBoundingClientRect().bottom<innerHeight-65);
  check(await page.locator('.vp-messages').evaluate(el=>el.clientHeight>100),'Transcript collapsed in short viewport');
  await page.setViewportSize({width:1440,height:900});
-  for(const failure of ['timeout','empty','busy']){
+  for(const failure of ['timeout','empty','busy','limit']){
   outcome=failure;
   const nextStarted=new Promise(resolve=>{started=resolve});
   await input.fill('Câu hỏi cần gửi lại');
@@ -78,6 +80,7 @@ async (page) => {
   await page.getByRole('alert').waitFor();
   check(await input.inputValue()==='Câu hỏi cần gửi lại','Draft lost '+failure);
   check(await page.locator('[data-activity="chat"]').count()===0,'Stuck loading '+failure);
+  if(failure==='limit')check((await page.getByRole('alert').innerText()).includes('12 giây'),'Missing chat retry window');
  }
  const oldCount=await page.locator('.vp-message').count();
  await page.getByRole('button',{name:/Cuộc trò chuyện chưa có phản hồi/}).click();
@@ -93,4 +96,5 @@ async (page) => {
  check(errors.length===0,errors.join(';'));
  await page.unrouteAll({behavior:'wait'});
  await page.evaluate(()=>{localStorage.clear();sessionStorage.clear()});
+ return 'PASS: Markdown, copy, follow-up drafts, mobile and desktop in both themes, send errors and history.';
 }

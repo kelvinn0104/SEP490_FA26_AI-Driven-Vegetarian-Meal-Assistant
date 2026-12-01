@@ -84,7 +84,7 @@ export function State({
         </span>
         <h2>Chưa thể tải nội dung</h2>
         <p role="alert">{userError(resource.error)}</p>
-        <Button secondary onClick={resource.reload}>
+        <Button type="button" secondary onClick={resource.reload}>
           <RefreshCw size={16} />
           Thử lại
         </Button>
@@ -206,12 +206,13 @@ export function RecipeSuggestions({ recipes, limit, open }) {
 }
 
 export function MealImage({ meal }) {
+  const imageUrl = meal.recipeImageUrl || meal.imageUrl;
   return (
     <div className="vp-meal-symbol">
-      {safeImage(meal.imageUrl) ? (
+      {safeImage(imageUrl) ? (
         <RecipeImage
-          key={meal.imageUrl}
-          recipe={{ imageUrl: meal.imageUrl, title: meal.recipeTitle }}
+          key={imageUrl}
+          recipe={{ imageUrl, title: meal.recipeTitle }}
         />
       ) : (
         <CookingPot size={22} strokeWidth={1.4} aria-hidden="true" />

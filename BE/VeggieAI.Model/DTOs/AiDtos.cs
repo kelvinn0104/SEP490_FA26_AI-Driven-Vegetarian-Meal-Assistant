@@ -155,8 +155,9 @@ public class SendChatMessageRequest
 }
 
 public record ChatSessionDto(int Id, int? PlanId, DateTime CreatedAt, string? LastMessage, int MessageCount);
-public record ChatMessageDto(int Id, string Sender, string Content, DateTime CreatedAt);
-public record ChatCitationDto(int Index, string Type, int Id, string Title);
+public record ChatMessageDto(int Id, string Sender, string Content, DateTime CreatedAt,
+    IReadOnlyList<ChatCitationDto>? Citations = null);
+public record ChatCitationDto(int Index, string Type, int Id, string Title, DateOnly? Date = null);
 public record ChatReplyDto(ChatMessageDto UserMessage, ChatMessageDto AiMessage, IReadOnlyList<ChatCitationDto>? Citations = null);
 
 /// <summary>
@@ -188,7 +189,9 @@ public class GenerateMealPlanRequest
 {
     public DateOnly? StartDate { get; set; }
     [Range(1, 60)] public int Days { get; set; } = 7;
+    public bool Quick { get; set; }
     public List<string>? MealTypes { get; set; }
+    [RegularExpression("^(balanced|variety|saved)$")] public string? SelectionStyle { get; set; }
     public List<int>? PreferredIngredientIds { get; set; }
     public int? ScanId { get; set; }
     [MaxLength(500)] public string? Note { get; set; }
@@ -245,4 +248,7 @@ public record MealPlanDetailDto(int Id, DateOnly StartDate, DateOnly EndDate, st
     DateTime CreatedAt, NutrientAmountsDto DailyTargets, IReadOnlyList<MealPlanDayDto> Days, bool HasShoppingList);
 
 public record GeneratedMealPlanDto(MealPlanDetailDto Plan, string GeneratedBy, string? AiNotes,
-    int Attempts, IReadOnlyList<string> ValidationWarnings);
+    int Attempts, IReadOnlyList<string> ValidationWarnings, MealPlanSelectionDto? Selection = null);
+
+public record MealPlanSelectionDto(string Style, IReadOnlyList<RecipeSelectionDto> Recipes);
+public record RecipeSelectionDto(int RecipeId, bool Saved, int PreferredIngredientCount);

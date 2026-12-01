@@ -4,12 +4,12 @@ import {
   X,
   ArrowRight,
   CalendarDays,
-  MessageCircle,
   Users,
 } from "lucide-react";
 import { useResource, Button, State, Card, PageHeading } from "./ui";
 import { listOf, categoryLabel, isTestContent } from "./data";
 import { request } from "./api";
+import { VeggieMascot } from "./VeggieMascot";
 const normalize = (value = "") =>
   String(value ?? "").toLocaleLowerCase("vi-VN").normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d").trim();
 
@@ -57,12 +57,11 @@ export function Discover({ open, go, library = false }) {
           title="Khám phá món chay"
         >
           <div className="vp-discover-actions">
-            <button className="vp-text-button" onClick={() => go("scan")}>
-              Quét nguyên liệu
-              <ArrowRight size={17} />
+            <button className="vp-text-button vp-veggie-inline" onClick={() => go("chatbot")}>
+              <VeggieMascot /> Hỏi Veggie
             </button>
-            <button className="vp-text-button" onClick={() => go("planner")}>
-              Lên thực đơn
+            <button className="vp-text-button" onClick={() => go("create-plan", "quick")}>
+              Tạo nhanh thực đơn
               <ArrowRight size={17} />
             </button>
           </div>
@@ -105,9 +104,8 @@ export function Discover({ open, go, library = false }) {
                 Lên thực đơn
                 <ArrowRight size={17} />
               </Button>
-              <button onClick={() => go("chatbot")}>
-                <MessageCircle size={17} />
-                Hỏi trợ lý
+              <button className="vp-veggie-inline" onClick={() => go("chatbot")}>
+                <VeggieMascot /> Hỏi Veggie
               </button>
             </div>
           </div>

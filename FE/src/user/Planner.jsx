@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AiActivity } from "./AiActivity";
+import { VeggieMascot } from "./VeggieMascot";
 import {
   Plus,
   ArrowRight,
@@ -14,6 +15,13 @@ import {
   Apple,
   ChevronLeft,
   ChevronRight,
+  Heart,
+  Layers3,
+  Shuffle,
+  Zap,
+  SlidersHorizontal,
+  MessageCircle,
+  MoreHorizontal,
 } from "lucide-react";
 import {
   useResource,
@@ -53,6 +61,12 @@ const mealIcons = {
   dinner: Moon,
   snack: Apple,
 };
+
+const planStyles = [
+  { key: "balanced", name: "Cân bằng", detail: "Phù hợp từng bữa", icon: Layers3 },
+  { key: "variety", name: "Đổi vị", detail: "Ưu tiên ít trùng món", icon: Shuffle },
+  { key: "saved", name: "Món đã lưu", detail: "Ưu tiên món bạn thích", icon: Heart },
+];
 
 function DayOverview({ day }) {
   const meals = day.meals || [];
@@ -205,7 +219,7 @@ function DayTracking({ meals, resource, date, go }) {
 
 function PlanMealVisual({ meal }) {
   const Icon = mealIcons[meal.mealType] || CalendarDays;
-  if (safeImage(meal.imageUrl)) return <MealImage meal={meal} />;
+  if (safeImage(meal.recipeImageUrl || meal.imageUrl)) return <MealImage meal={meal} />;
   return (
     <div
       className="vp-plan-meal-art"
@@ -219,7 +233,105 @@ function PlanMealVisual({ meal }) {
   );
 }
 
-export function Planner({ go, flash, open, history, create, hasProfile, scanId }) {
+function PlanItemDialog({ plan, date, meal, busy, error, close, swap, askAbout, save, remove }) {
+  const [planDate, setDate] = useState(date);
+  const [mealType, setMealType] = useState(meal?.mealType ?? "lunch");
+  const [servings, setServings] = useState(meal?.servings ?? 1);
+  const [recipe, setRecipe] = useState(null);
+  const [search, setSearch] = useState("");
+  const [lookup, setLookup] = useState(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const recipes = useResource((signal) => lookup
+    ? request(lookup.path, undefined, undefined, signal)
+    : Promise.resolve(null), [lookup]);
+  const matches = listOf(recipes.data).filter((item) => item.numericId > 0 && !isTestContent(item));
+  const locked = !!meal?.recorded;
+  const runSearch = () => {
+    const term = search.trim();
+    setLookup({ path: `/recipes/paged?page=1&pageSize=8&search=${encodeURIComponent(term)}` });
+  };
+  const recipePicker = (
+    <div className="vp-plan-recipe-picker">
+      <label>
+        Tìm công thức đã duyệt
+        <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              runSearch();
+            }
+          }} placeholder="Tên món hoặc nguyên liệu" />
+      </label>
+      <div className="vp-actions">
+        <Button type="button" secondary onClick={runSearch}>Tìm món</Button>
+        <Button type="button" secondary onClick={() => setLookup({ path: "/recipes/favorites?page=1&pageSize=8" })}>Món đã lưu</Button>
+      </div>
+      {lookup && <State resource={{ ...recipes, data: matches }} empty="Không tìm thấy món.">
+        <div className="vp-plan-recipe-results" role="group" aria-label="Chọn công thức">
+          {matches.map((item) => (
+            <button type="button" key={item.numericId} aria-pressed={recipe?.numericId === item.numericId}
+              onClick={() => setRecipe(item)}>
+              <strong>{item.title}</strong><small>{amount(item.kcalPerServing)} kcal / phần</small>
+            </button>
+          ))}
+        </div>
+      </State>}
+    </div>
+  );
+  return <Dialog className="vp-plan-item-sheet" title={meal ? "Tùy chọn bữa" : "Thêm món"} close={close} busy={!!busy}>
+    <div className="vp-plan-dialog">
+      {meal && <>
+        <p className="vp-plan-dialog-title">{meal.recipeTitle}</p>
+        <Button type="button" secondary disabled={!!busy} onClick={() => askAbout(date, meal.mealType)}>
+          <MessageCircle size={17} aria-hidden="true" /> Hỏi Veggie về bữa này
+        </Button>
+      </>}
+      {error && <Notice error>{error}</Notice>}
+      {locked ? <p>Bữa này đã ghi vào nhật ký. Chỉnh khẩu phần đã ăn trong Nhật ký dinh dưỡng.</p> : (
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          save({ planDate, mealType, servings: Number(servings), ...(recipe && { recipeId: recipe.numericId }) });
+        }}>
+          <fieldset className="vp-plan-item-fields" disabled={!!busy}>
+            <div className="vp-plan-date-fields">
+              <label>Ngày
+                <input type="date" required min={plan.startDate} max={plan.endDate} value={planDate}
+                  onChange={(event) => setDate(event.target.value)} />
+              </label>
+              <label>Bữa
+                <select value={mealType} onChange={(event) => setMealType(event.target.value)}>
+                  {Object.entries(mealLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+              </label>
+            </div>
+            <label>Khẩu phần
+              <input type="number" min=".25" max="5" step=".25" required value={servings}
+                onChange={(event) => setServings(event.target.value)} />
+            </label>
+            {meal ? <details><summary>Chọn món thay thế</summary>{recipePicker}</details> : recipePicker}
+            {recipe && <p className="vp-plan-picked"><Check size={16} aria-hidden="true" /> {recipe.title}</p>}
+            <Button disabled={!meal && !recipe}>{meal ? "Lưu thay đổi" : "Thêm vào thực đơn"}</Button>
+          </fieldset>
+        </form>
+      )}
+      {meal && !locked && <div className="vp-actions">
+        <Button type="button" secondary disabled={!!busy} onClick={() => swap(meal)}>
+          <RefreshCw size={17} aria-hidden="true" /> Veggie chọn món khác
+        </Button>
+        <button type="button" className="vp-text-button" disabled={!!busy} onClick={() => setConfirmRemove(!confirmRemove)}>
+          {confirmRemove ? "Giữ món" : "Bỏ món"}
+        </button>
+      </div>}
+      {confirmRemove && <div className="vp-plan-remove">
+        <p>Bỏ món này khỏi thực đơn và cập nhật danh sách đi chợ?</p>
+        <Button type="button" secondary disabled={!!busy} onClick={remove}>Xác nhận bỏ món</Button>
+      </div>}
+      {busy?.kind === "swap" && <AiActivity kind="swap" />}
+    </div>
+  </Dialog>;
+}
+
+export function Planner({ go, flash, open, history, create, hasProfile, scanId, initialQuick, initialPlanId, initialDate }) {
   const { user } = useAuth();
   const selectionKey = user
     ? `veggie:meal-plan:${user.id || user.email}`
@@ -234,6 +346,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
     }
   };
   const loadPlan = async (signal) => {
+    if (initialPlanId) return request(`/meal-plans/${initialPlanId}`, undefined, undefined, signal);
     let id;
     try {
       id = selectionKey ? localStorage.getItem(selectionKey) : null;
@@ -260,7 +373,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
     );
     if (current) return current;
     const drafts = await request(
-      "/meal-plans?status=draft&page.Page=1&page.PageSize=1",
+      "/meal-plans?status=draft&page=1&pageSize=1",
       undefined,
       undefined,
       signal,
@@ -272,12 +385,16 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
   };
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState(!!create);
+  const showNewPlan = useRef(false);
+  const [quick, setQuick] = useState(!!initialQuick);
+  const [statusAction, setStatusAction] = useState(null);
+  const [itemEditor, setItemEditor] = useState(null);
   const [profileRequired, setProfileRequired] = useState(false);
   const resource = useResource(
     (signal) =>
       history
         ? request(
-            `/meal-plans?page.Page=${page}&page.PageSize=10`,
+            `/meal-plans?page=${page}&pageSize=10`,
             undefined,
             undefined,
             signal,
@@ -289,19 +406,36 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
   const [busy, setBusy] = useState(null);
   const lock = useRef(false);
   const [error, setError] = useState("");
-  const [days, setDays] = useState(7);
+  const [days, setDays] = useState(initialQuick ? 3 : 7);
   const [note, setNote] = useState("");
   const [date, setDate] = useState(vietnamDate());
   const [goal, setGoal] = useState("");
+  const [mealTypes, setMealTypes] = useState(["breakfast", "lunch", "dinner"]);
+  const [selectionStyle, setSelectionStyle] = useState("balanced");
+  const [planSelection, setPlanSelection] = useState(null);
   const [shopping, setShopping] = useState(null);
   const [shoppingOpen, setShoppingOpen] = useState(false);
-  const [selectedDate, setSelectedDate] = useState(vietnamDate());
+  const [selectedDate, setSelectedDate] = useState(initialDate || vietnamDate());
   const dayPicker = useRef(null);
   const [warnings, setWarnings] = useState([]);
   const plan = generated || resource.data;
+  const recipeFacts = new Map((planSelection?.planId === plan?.id ? planSelection?.recipes || [] : [])
+    .map((item) => [item.recipeId, item]));
+  const distinctRecipes = new Set(plan?.days?.flatMap((day) => (day.meals || []).map((meal) => meal.recipeId))).size;
+  const today = vietnamDate();
+  const pastPlan = !!plan && plan.endDate < today;
+  const canEdit = !!plan && !pastPlan && ["active", "draft"].includes(plan.status);
+  const selectedStyle = planStyles.find((style) => style.key === selectionStyle);
+  const PlanSettings = quick ? "details" : "div";
   const selectedDay =
     plan?.days?.find((day) => day.date === selectedDate) || plan?.days?.[0];
   const dayIndex = plan?.days?.indexOf(selectedDay) ?? -1;
+  useEffect(() => {
+    if (!editing && generated && showNewPlan.current) {
+      showNewPlan.current = false;
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+  }, [editing, generated]);
   useEffect(() => {
     const picker = dayPicker.current;
     const selected = picker?.querySelector('[aria-pressed="true"]');
@@ -348,13 +482,22 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
       setBusy(null);
     }
   };
+  const openCreator = (fast) => {
+    setError("");
+    setWarnings([]);
+    setQuick(fast);
+    setDays(fast ? 3 : 7);
+    setEditing(true);
+  };
+  const askAbout = (date, mealType) =>
+    go("chatbot", plan.id, { date, ask: mealType || "day" });
   const generate = (e) => {
     e.preventDefault();
     action(
       async () => {
         setProfileRequired(false);
         try {
-          await request("/health-profile");
+          if (hasProfile !== true) await request("/health-profile");
         } catch (error) {
           if (error.status === 404) {
             setProfileRequired(true);
@@ -366,10 +509,10 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
         const result = await request("/meal-plans/ai/generate", {
           startDate: date,
           days: Number(days),
-          mealTypes: ["breakfast", "lunch", "dinner"],
-          ...(goal && { healthGoal: goal }),
+          mealTypes,
+          selectionStyle,
+          ...(quick ? { quick: true } : { note, ...(goal && { healthGoal: goal }) }),
           ...(scanId && { scanId }),
-          note,
         });
         const next = result?.plan;
         if (!next?.days?.length)
@@ -384,14 +527,16 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
           throw new Error(
             "Máy chủ trả về món thử nghiệm. Chưa thể sử dụng thực đơn này.",
           );
+        showNewPlan.current = true;
         rememberPlan(next);
+        setPlanSelection(result.selection ? { ...result.selection, planId: next.id } : null);
         setEditing(false);
         setWarnings(result.validationWarnings || []);
         setShopping(null);
         setSelectedDate(next.days[0].date);
       },
       "Đã tạo thực đơn. Kiểm tra các bữa trước khi sử dụng.",
-      { kind: "profile" },
+      { kind: hasProfile === true ? "generate" : "profile" },
     );
   };
   const swap = (meal) =>
@@ -407,6 +552,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
         if (!next?.days?.length)
           throw new Error("Chưa xác nhận được thực đơn sau khi đổi món.");
         rememberPlan(next);
+        setItemEditor(null);
       },
       "Đã đổi món.",
       { kind: "swap", mealId: meal.id },
@@ -434,9 +580,9 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
     return (
       <>
         <PageHeading eyebrow="Thực đơn" title="Lịch sử thực đơn">
-          <Button onClick={() => go("create-plan")}>
-            <Plus size={17} />
-            Tạo thực đơn
+          <Button onClick={() => go("create-plan", "quick")}>
+            <Zap size={17} aria-hidden="true" />
+            Tạo nhanh
           </Button>
         </PageHeading>
         {error && <Notice error>{error}</Notice>}
@@ -500,10 +646,15 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
               Hủy tạo mới
             </button>
           )}
+          {!editing && plan?.id && (
+            <button type="button" className="vp-text-button" onClick={() => go("chatbot", plan.id)}>
+              Hỏi Veggie <ArrowRight size={16} aria-hidden="true" />
+            </button>
+          )}
           {!editing && plan?.days && (
-            <Button secondary onClick={() => setEditing(true)}>
-              <Plus size={17} />
-              Tạo mới
+            <Button secondary disabled={!!busy} onClick={() => openCreator(true)}>
+              <Zap size={17} aria-hidden="true" />
+              Tạo nhanh
             </Button>
           )}
         </div>
@@ -511,13 +662,12 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
       {!editing && !resource.loading && !resource.error && !plan?.days && (
         <section className="vp-planner-start vp-editorial-banner">
           <div>
-            <span className="vp-eyebrow">Kế hoạch bữa ăn</span>
-            <h2>Bạn muốn lên lịch cho những ngày nào?</h2>
-            <p>Chọn ngày bắt đầu, số ngày và món bạn thích.</p>
-            <Button onClick={() => setEditing(true)}>
-              <Plus size={17} />
-              Tạo thực đơn mới
-            </Button>
+            <h2>Tuần này ăn gì?</h2>
+            <p>Chọn những bữa cần lên lịch. Veggie sẽ ghép món từ kho đã duyệt.</p>
+            <div className="vp-actions">
+              <Button onClick={() => openCreator(true)}><Zap size={17} aria-hidden="true" /> Tạo nhanh</Button>
+              <Button secondary onClick={() => openCreator(false)}>Tùy chỉnh</Button>
+            </div>
           </div>
           <img
             src="/images/brand/shared-table.webp"
@@ -531,36 +681,22 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
         {editing && (
           <form className="vp-panel" onSubmit={generate}>
             <fieldset className="vp-plan-fields" disabled={!!busy}>
-              <legend>Thông tin thực đơn</legend>
-              {scanId && <Notice>Ưu tiên nguyên liệu từ lượt quét đã chọn nếu có món phù hợp.</Notice>}
-              <div className="vp-plan-date-fields">
-                <label>
-                  Ngày bắt đầu
-                  <input
-                    type="date"
-                    required
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Số ngày
-                  <input
-                    type="number"
-                    min="1"
-                    max="60"
-                    required
-                    value={days}
-                    onChange={(e) => setDays(e.target.value)}
-                  />
-                </label>
+              <legend>Lên lịch cùng Veggie</legend>
+              <div className="vp-plan-mode" role="group" aria-label="Cách tạo thực đơn">
+                <button type="button" aria-pressed={quick} onClick={() => !quick && openCreator(true)}>
+                  <Zap size={17} aria-hidden="true" /> Tạo nhanh
+                </button>
+                <button type="button" aria-pressed={!quick} onClick={() => quick && openCreator(false)}>
+                  <SlidersHorizontal size={17} aria-hidden="true" /> Tùy chỉnh
+                </button>
               </div>
+              {scanId && <Notice>Ưu tiên nguyên liệu từ lượt quét đã chọn nếu có món phù hợp.</Notice>}
               <div
                 className="vp-type-filter vp-days-shortcuts"
                 role="group"
                 aria-label="Chọn nhanh số ngày"
               >
-                {[3, 7, 14, 30].map((value) => (
+                {(quick ? [1, 3, 7] : [3, 7, 14, 30]).map((value) => (
                   <button
                     type="button"
                     key={value}
@@ -571,7 +707,64 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
                   </button>
                 ))}
               </div>
-              <label>
+              {quick && <p className="vp-plan-quick-summary">
+                {date === today ? "Bắt đầu hôm nay" : `Bắt đầu ${formatPlanDate(date)}`} · {mealTypes.length} bữa/ngày · {selectedStyle.name}
+              </p>}
+              <PlanSettings className="vp-plan-settings">
+              {quick && <summary>Chỉnh ngày, bữa và cách chọn món</summary>}
+              <div className="vp-plan-date-fields">
+                <label>
+                  Ngày bắt đầu
+                  <input
+                    type="date"
+                    min={today}
+                    required
+                    value={date}
+                    onChange={(e) => {
+                      if (!quick || e.target.value >= today) setDate(e.target.value);
+                    }}
+                  />
+                </label>
+                {!quick && <label>
+                  Số ngày
+                  <input
+                    type="number"
+                    min="1"
+                    max="60"
+                    required
+                    value={days}
+                    onChange={(e) => setDays(e.target.value)}
+                  />
+                </label>}
+              </div>
+              <div className="vp-plan-options">
+                <span id="vp-plan-meal-types">Bạn muốn lên lịch bữa nào?</span>
+                <div className="vp-plan-slots" role="group" aria-labelledby="vp-plan-meal-types">
+                  {Object.entries(mealIcons).map(([type, Icon]) => (
+                    <button type="button" key={type} aria-pressed={mealTypes.includes(type)}
+                      disabled={mealTypes.length === 1 && mealTypes.includes(type)}
+                      onClick={() => setMealTypes((current) => current.includes(type)
+                        ? current.filter((item) => item !== type) : [...current, type])}>
+                      <Icon size={19} aria-hidden="true" />
+                      {mealLabels[type]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="vp-plan-options">
+                <span id="vp-plan-selection-style">Cách chọn món</span>
+                <div className="vp-plan-styles" role="group" aria-labelledby="vp-plan-selection-style">
+                  {planStyles.map(({ key, name, detail, icon: Icon }) => (
+                    <button type="button" key={key} aria-pressed={selectionStyle === key}
+                      onClick={() => setSelectionStyle(key)}>
+                      <Icon size={20} aria-hidden="true" />
+                      <strong>{name}</strong>
+                      <small>{detail}</small>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {!quick && <label>
                 Mục tiêu
                 <select value={goal} onChange={(e) => setGoal(e.target.value)}>
                   <option value="">Theo hồ sơ sức khỏe</option>
@@ -579,8 +772,8 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
                   <option value="loss">Giảm cân</option>
                   <option value="gain">Tăng cân</option>
                 </select>
-              </label>
-              <label>
+              </label>}
+              {!quick && <label>
                 Sở thích, lưu ý
                 <textarea
                   maxLength={500}
@@ -589,7 +782,8 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="Ví dụ: món Việt, ít cay…"
                 />
-              </label>
+              </label>}
+              </PlanSettings>
               <small>
                 Dị ứng phải được lưu trong hồ sơ sức khỏe trước khi tạo thực
                 đơn.
@@ -600,7 +794,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
                     ? "Đang kiểm tra hồ sơ…"
                     : busy
                       ? "Đang tạo thực đơn…"
-                      : "Tạo thực đơn"}
+                      : quick ? `Tạo thực đơn ${days} ngày` : "Tạo thực đơn"}
                   <ArrowRight size={17} />
                 </Button>
                 <button
@@ -622,7 +816,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
           </form>
         )}
         <section>
-          {!editing && !shoppingOpen && error && <Notice error>{error}</Notice>}
+          {!editing && !shoppingOpen && !statusAction && !itemEditor && error && <Notice error>{error}</Notice>}
           {warnings.map((w, i) => (
             <Notice key={i}>{w}</Notice>
           ))}
@@ -630,30 +824,17 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
             <State resource={resource} />
           )}
           {editing && (
-            <aside className="vp-plan-intro">
-              <img
-                className="vp-plan-intro-photo"
-                src="/images/brand/shared-table.webp"
-                width="960"
-                height="640"
-                alt=""
-              />
-              <h2>Ba bữa mỗi ngày</h2>
-              <p>
-                Chọn số ngày và sở thích. Dị ứng được lấy từ hồ sơ sức khỏe đã
-                lưu.
-              </p>
-              <ol>
-                <li>
-                  <span>01</span>Chọn nhu cầu
-                </li>
-                <li>
-                  <span>02</span>Kiểm tra các bữa
-                </li>
-                <li>
-                  <span>03</span>Mang danh sách đi chợ
-                </li>
-              </ol>
+            <aside className="vp-plan-intro vp-veggie-plan-preview" aria-label="Xem trước cách lên lịch">
+              <div className="vp-plan-preview-art"><VeggieMascot active={busy?.kind === "generate"} /></div>
+              <div>
+                <h2>{quick ? "Veggie lên lịch nhanh" : selectedStyle.name}</h2>
+                <p>{mealTypes.length} bữa mỗi ngày{Number(days) >= 1 && Number(days) <= 60 ? ` · ${Number(days)} ngày` : ""}</p>
+              </div>
+              <ul>
+                <li><Check size={16} aria-hidden="true" /> Công thức đã duyệt</li>
+                <li><Check size={16} aria-hidden="true" /> Lọc dị ứng theo hồ sơ</li>
+                {scanId ? <li><Check size={16} aria-hidden="true" /> Ưu tiên nguyên liệu đã xác nhận</li> : null}
+              </ul>
             </aside>
           )}
           {testPlan && (
@@ -668,7 +849,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
                 <div className="vp-section-heading">
                   <div>
                     <span className="vp-eyebrow">
-                      Lịch bữa ăn · {plan.days.length} ngày
+                      Lịch bữa ăn · {plan.days.length} ngày{distinctRecipes > 0 ? ` · ${distinctRecipes} món khác nhau` : ""}
                     </span>
                     <h2>
                       {formatPlanDate(plan.startDate)} –{" "}
@@ -676,30 +857,21 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
                     </h2>
                   </div>
                   <span className="vp-plan-status">
-                    {statusLabel(plan.status)}
+                    {pastPlan && plan.status === "active" ? "Đã kết thúc" : statusLabel(plan.status)}
                   </span>
                 </div>
                 <div className="vp-actions">
-                  {plan.status !== "active" && (
+                  {plan.status !== "active" && !pastPlan && distinctRecipes > 0 && (
                     <Button
                       disabled={!!busy}
-                      onClick={() =>
-                        action(async () => {
-                          const activated = await request(
-                            `/meal-plans/${plan.id}/status`,
-                            { status: "active" },
-                            "PATCH",
-                          );
-                          rememberPlan(activated);
-                        }, "Đã kích hoạt thực đơn.")
-                      }
+                      onClick={() => { setError(""); setStatusAction("active"); }}
                     >
                       {plan.status === "draft" ? "Dùng thực đơn này" : "Dùng lại thực đơn"}
                     </Button>
                   )}
                   <Button
                     secondary={plan.status !== "active"}
-                    disabled={!!busy}
+                    disabled={!!busy || distinctRecipes === 0}
                     onClick={() =>
                       action(async () => {
                         try {
@@ -724,7 +896,25 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
                     <ShoppingBasket size={18} />
                     Danh sách đi chợ
                   </Button>
+                  {plan.status === "active" && !pastPlan && <button type="button" className="vp-text-button" disabled={!!busy}
+                    onClick={() => { setError(""); setStatusAction("cancelled"); }}>Dừng áp dụng</button>}
                 </div>
+                {statusAction && <Dialog title={statusAction === "active" ? "Dùng thực đơn này?" : "Dừng áp dụng thực đơn?"}
+                  busy={!!busy} close={() => { setError(""); setStatusAction(null); }}>
+                  <div className="vp-plan-dialog">
+                    <p>{statusAction === "active"
+                      ? `Áp dụng từ ${formatPlanDate(plan.startDate)} đến ${formatPlanDate(plan.endDate)}. Thực đơn đang dùng sẽ ngừng áp dụng nếu trùng lịch.`
+                      : "Thực đơn vẫn nằm trong lịch sử. Nhật ký đã ghi được giữ lại."}</p>
+                    {error && <Notice error>{error}</Notice>}
+                    <Button disabled={!!busy} onClick={() => action(async () => {
+                      const next = await request(`/meal-plans/${plan.id}/status`, { status: statusAction }, "PATCH");
+                      rememberPlan(next);
+                      setStatusAction(null);
+                    }, statusAction === "active" ? "Đã kích hoạt thực đơn." : "Đã dừng áp dụng thực đơn.")}>
+                      {statusAction === "active" ? "Xác nhận dùng thực đơn" : "Xác nhận dừng áp dụng"}
+                    </Button>
+                  </div>
+                </Dialog>}
               </div>
               <div className="vp-plan-calendar-label">
                 <span>Ngày {dayIndex + 1} / {plan.days.length}</span>
@@ -757,12 +947,22 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
               </nav>
               {[selectedDay].filter(Boolean).map((day) => (
                 <article className="vp-day" key={day.date}>
-                  <h3>
+                  <div className="vp-plan-day-heading"><h3>
                     {new Date(day.date + "T12:00:00").toLocaleDateString(
                       "vi-VN",
                       { weekday: "long", day: "numeric", month: "numeric" },
                     )}
                   </h3>
+                    <div className="vp-actions">
+                      <button type="button" className="vp-text-button" onClick={() => askAbout(day.date)}>
+                        <MessageCircle size={17} aria-hidden="true" /> Hỏi về ngày này
+                      </button>
+                      {canEdit && <button type="button" className="vp-text-button" disabled={!!busy} onClick={() => {
+                        setError("");
+                        setItemEditor({ date: day.date });
+                      }}><Plus size={17} aria-hidden="true" /> Thêm món</button>}
+                    </div>
+                  </div>
                   <DayTracking
                     meals={trackedMeals}
                     resource={daily}
@@ -775,6 +975,9 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
                       <span>{amount(day.total?.kcal)} kcal</span>
                     </summary>
                     <DayOverview day={day} />
+                    {day.kcalTarget > 0 && <p className="vp-plan-target-note">
+                      Mục tiêu cho các bữa đã chọn: {amount(day.kcalTarget)} kcal
+                    </p>}
                   </details>
                   {!day.meals?.length && (
                     <p className="vp-day-empty">Ngày này chưa có món.</p>
@@ -801,17 +1004,23 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
                             {amount(meal.servings)} khẩu phần ·{" "}
                             {amount(meal.nutrition?.kcal)} kcal
                           </small>
+                          {recipeFacts.has(meal.recipeId) && <div className="vp-plan-recipe-facts">
+                            {recipeFacts.get(meal.recipeId).saved && <span><Heart size={13} aria-hidden="true" /> Món đã lưu</span>}
+                            {recipeFacts.get(meal.recipeId).preferredIngredientCount > 0 && <span><Check size={13} aria-hidden="true" />
+                              {recipeFacts.get(meal.recipeId).preferredIngredientCount} nguyên liệu có sẵn
+                            </span>}
+                          </div>}
                         </div>
                         <div className="vp-actions">
-                          <button
+                          {canEdit && <button
                             className="vp-icon"
                             disabled={!!busy}
-                            aria-label={`Đổi ${meal.recipeTitle}`}
-                            onClick={() => swap(meal)}
+                            aria-label={`Tùy chọn ${meal.recipeTitle}`}
+                            onClick={() => { setError(""); setItemEditor({ date: day.date, meal }); }}
                           >
-                            <RefreshCw size={17} />
-                            <span>Đổi món</span>
-                          </button>
+                            <MoreHorizontal size={18} aria-hidden="true" />
+                            <span>Tùy chọn</span>
+                          </button>}
                           <button
                             className="vp-icon"
                             disabled={
@@ -819,6 +1028,8 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
                               daily.loading ||
                               !!daily.error ||
                               daily.data?.date !== day.date ||
+                              day.date > today ||
+                              !["active", "completed"].includes(plan.status) ||
                               meal.recorded
                             }
                             aria-label={`${meal.recorded && !daily.loading && !daily.error ? "Đã ghi nhận" : "Ghi nhận đã ăn"} ${meal.recipeTitle}`}
@@ -836,18 +1047,38 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId }
                             <span>
                               {meal.recorded && !daily.loading && !daily.error
                                 ? "Đã ghi nhận"
-                                : "Ghi nhận bữa"}
+                                : day.date > today ? "Bữa sắp tới" : "Ghi nhận bữa"}
                             </span>
                           </button>
                         </div>
-                        {busy?.kind === "swap" && busy.mealId === meal.id && (
-                          <AiActivity kind="swap" />
-                        )}
                       </div>
                     ))}
                   </div>
                 </article>
               ))}
+              {itemEditor && <PlanItemDialog
+                key={itemEditor.meal?.id ?? itemEditor.date}
+                plan={plan}
+                date={itemEditor.date}
+                meal={itemEditor.meal}
+                busy={busy}
+                error={error}
+                close={() => { setError(""); setItemEditor(null); }}
+                swap={swap}
+                askAbout={askAbout}
+                save={(body) => action(async () => {
+                  const suffix = itemEditor.meal ? `/${itemEditor.meal.id}` : "";
+                  const next = await request(`/meal-plans/${plan.id}/items${suffix}`, body, suffix ? "PATCH" : "POST");
+                  rememberPlan(next);
+                  setSelectedDate(body.planDate);
+                  setItemEditor(null);
+                }, itemEditor.meal ? "Đã cập nhật bữa." : "Đã thêm món.")}
+                remove={() => action(async () => {
+                  const next = await request(`/meal-plans/${plan.id}/items/${itemEditor.meal.id}`, undefined, "DELETE");
+                  rememberPlan(next);
+                  setItemEditor(null);
+                }, "Đã bỏ món khỏi thực đơn.")}
+              />}
               {shopping && shoppingOpen && (
                 <Dialog
                   title="Danh sách đi chợ"

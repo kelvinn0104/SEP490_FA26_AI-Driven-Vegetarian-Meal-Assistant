@@ -19,6 +19,7 @@ import {
   Compass,
 } from "lucide-react";
 import { Button } from "./ui";
+import { VeggieMascot } from "./VeggieMascot";
 import { m } from "motion/react";
 const tabs = [
   ["home", "Hôm nay", Home],
@@ -28,6 +29,7 @@ const tabs = [
   ["me", "Cá nhân", UserRound],
 ];
 export function activeTab(screen) {
+  if (screen === "chatbot") return null;
   if (screen === "home") return "home";
   if (["blog", "article-detail", "discover", "scan"].includes(screen))
     return "discover";
@@ -184,8 +186,8 @@ export function Welcome({ user, go }) {
   const ready = user.hasHealthProfile === true;
   return (
     <section className="vp-welcome">
-      <span className="vp-welcome-mark">
-        <Check size={30} />
+      <span className="vp-veggie-gate">
+        <VeggieMascot pose="happy" />
       </span>
       <span className="vp-eyebrow">Tài khoản đã sẵn sàng</span>
       <h1>Chào bạn đến với VeggieAI.</h1>
@@ -218,8 +220,8 @@ export function Welcome({ user, go }) {
           {ready ? "Khám phá món" : "Thiết lập hồ sơ"}
           <ArrowRight size={17} />
         </Button>
-        <Button secondary onClick={() => go(ready ? "planner" : "discover")}>
-          {ready ? "Xem thực đơn" : "Để sau, khám phá món"}
+        <Button secondary onClick={() => ready ? go("create-plan", "quick") : go("discover")}>
+          {ready ? "Tạo nhanh thực đơn" : "Để sau, khám phá món"}
         </Button>
       </div>
     </section>
