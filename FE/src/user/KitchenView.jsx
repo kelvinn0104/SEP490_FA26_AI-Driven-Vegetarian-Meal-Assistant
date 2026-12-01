@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { X, Leaf, RotateCcw } from "lucide-react";
+import { X, Leaf, RotateCcw, Play, ExternalLink } from "lucide-react";
 import ReactMarkdown from "react-markdown";
-import { amount } from "./data";
+import { amount, splitRecipeInstructions } from "./data";
 import { Dialog } from "./ui";
 
 export function KitchenView({ recipe, servings, onClose }) {
@@ -10,6 +10,7 @@ export function KitchenView({ recipe, servings, onClose }) {
     ? recipe.ingredients
     : [];
   const factor = servings / (Number(recipe.servings) || 1);
+  const { steps, videos } = splitRecipeInstructions(recipe.instructions);
   return (
     <Dialog
       title={recipe.title}
@@ -90,12 +91,26 @@ export function KitchenView({ recipe, servings, onClose }) {
           <section className="vp-kitchen-method">
             <h2>Cách nấu</h2>
             <div className="vp-prose">
-              {recipe.instructions ? (
-                <ReactMarkdown>{recipe.instructions}</ReactMarkdown>
+              {steps ? (
+                <ReactMarkdown>{steps}</ReactMarkdown>
               ) : (
                 <p>Chưa có hướng dẫn nấu cho công thức này.</p>
               )}
             </div>
+            {videos.length > 0 && (
+              <div className="vp-kitchen-videos">
+                <small>Video hướng dẫn tham khảo</small>
+                <div>
+                  {videos.map((v) => (
+                    <a key={v.youtubeId} href={v.url} target="_blank" rel="noopener noreferrer">
+                      <Play size={13} fill="currentColor" aria-hidden="true" />
+                      <span>{v.title}</span>
+                      <ExternalLink size={12} aria-hidden="true" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
         </div>
       </div>

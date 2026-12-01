@@ -160,9 +160,9 @@ export function Today({ user, go, open, flash }) {
             <State
               resource={plan}
               empty="Bếp đang chờ một kế hoạch mới"
+              emptyIcon={<span className="vp-veggie-today"><VeggieMascot pose="happy" /></span>}
               emptyAction={
                 <>
-                  <span className="vp-veggie-today"><VeggieMascot pose="happy" /></span>
                   <p>Chọn số ngày, Veggie xếp bữa theo hồ sơ của bạn.</p>
                   <Button
                     onClick={() =>

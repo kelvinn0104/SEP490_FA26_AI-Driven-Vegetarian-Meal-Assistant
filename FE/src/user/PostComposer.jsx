@@ -1,13 +1,39 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, CheckCircle2, Clock3, CookingPot, Image, Link2, Video, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  ChefHat,
+  Clock3,
+  CookingPot,
+  Eye,
+  FileText,
+  Image,
+  Link2,
+  PenLine,
+  Search,
+  Sparkles,
+  Video,
+  X,
+} from "lucide-react";
 import { Button, Dialog, Notice, State, useResource } from "./ui";
 import { request } from "./api";
-import { listOf, postStatusLabel, userError } from "./data";
+import { amount, categoryLabel, listOf, postStatusLabel, userError } from "./data";
 import { postMedia, recipeNumber, validatePost } from "./postData";
-import { PostMedia, PostMeta } from "./PostParts";
+import { PostBody, PostMedia, PostMeta } from "./PostParts";
 
 const accept = "image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime";
-const empty = { content: "", recipeId: "", mediaUrl: "", postType: "blog" };
+const empty = { title: "", content: "", recipeId: "", mediaUrl: "", postType: "blog" };
+
+const RECIPE_TEMPLATE = `## Nguyên liệu
+- 200g đậu hũ trắng
+- 100g nấm hương tươi
+- Gia vị: nước tương, tiêu, hành lá
+
+## Cách làm
+1. Sơ chế nguyên liệu, cắt miếng vừa ăn.
+2. Áp chảo hoặc xào lửa vừa 8–10 phút cho thấm vị.
+3. Trình bày ra đĩa, rắc thêm hành ngò và thưởng thức nóng.`;
 
 export function EditPost({ id, go, user }) {
   const resource = useResource(
@@ -24,10 +50,18 @@ export function EditPost({ id, go, user }) {
 export function CreatePost({ go, user, video = false, editPost = null, close, tool = "text" }) {
   const key = `veggie:community-draft:v1:${user.id ?? user.email}`;
   const [draft, setDraft] = useState(() => {
-    if (editPost) return {
-      ...empty, content: editPost.content || "", recipeId: String(editPost.recipeId ?? ""),
-      mediaUrl: editPost.mediaUrl || "", postType: editPost.postType,
-    };
+    if (editPost) {
+      const firstLine = editPost.content?.trim().split("\n")[0]?.slice(0, 200);
+      const explicitTitle = editPost.title && editPost.title !== firstLine ? editPost.title : "";
+      return {
+        ...empty,
+        title: explicitTitle,
+        content: editPost.content || "",
+        recipeId: String(editPost.recipeId ?? ""),
+        mediaUrl: editPost.mediaUrl || "",
+        postType: editPost.postType,
+      };
+    }
     try {
       const saved = JSON.parse(sessionStorage.getItem(key));
       if (saved && typeof saved.content === "string")
@@ -35,11 +69,20 @@ export function CreatePost({ go, user, video = false, editPost = null, close, to
     } catch { /* Storage may be disabled. */ }
     return { ...empty, postType: video ? "video" : "blog" };
   });
+
+  const [mode, setMode] = useState(() =>
+    video || editPost?.postType === "video"
+      ? "video"
+      : tool === "write-recipe" || Boolean(draft.title)
+        ? "recipe"
+        : "quick",
+  );
+  const [previewMode, setPreviewMode] = useState(false);
   const [attachment, setAttachment] = useState(null);
   const [preview, setPreview] = useState(null);
   const [showRecipes, setShowRecipes] = useState(tool === "recipe" || Boolean(draft.recipeId));
   const [recipeSearch, setRecipeSearch] = useState("");
-  const [showLink, setShowLink] = useState(video || Boolean(draft.mediaUrl));
+  const [showLink, setShowLink] = useState(video || mode === "video" || Boolean(draft.mediaUrl));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
@@ -48,20 +91,24 @@ export function CreatePost({ go, user, video = false, editPost = null, close, to
   const mediaAction = useRef(null);
   const upload = useRef(null);
   const lock = useRef(false);
+
   const recipes = useResource(
     (signal) => showRecipes ? request("/Recipes", undefined, undefined, signal) : [],
     [showRecipes],
   );
   const fold = (value) => value.toLocaleLowerCase("vi-VN").normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d").trim();
   const search = fold(recipeSearch);
-  const choices = listOf(recipes.data).filter((recipe) =>
-    recipe.status === "published" && recipeNumber(recipe.id) &&
-    (recipeNumber(recipe.id) === recipeNumber(draft.recipeId) || fold(recipe.title).includes(search)),
-  );
+  const publishedRecipes = listOf(recipes.data).filter((r) => r.status === "published" && recipeNumber(r.id));
+  const selectedRecipe = publishedRecipes.find((r) => recipeNumber(r.id) === recipeNumber(draft.recipeId));
+  const choices = publishedRecipes
+    .filter((recipe) => !search || fold(recipe.title).includes(search) || fold(recipe.category || "").includes(search))
+    .slice(0, 8);
+
   useEffect(() => {
     if (editPost || result) return;
     try { sessionStorage.setItem(key, JSON.stringify(draft)); } catch { /* Optional draft persistence. */ }
   }, [draft, key, editPost, result]);
+
   useEffect(() => {
     if (!attachment) { setPreview(null); return; }
     const url = URL.createObjectURL(attachment);
@@ -76,6 +123,24 @@ export function CreatePost({ go, user, video = false, editPost = null, close, to
   function update(values) {
     setError("");
     setDraft((previous) => ({ ...previous, ...values }));
+  }
+
+  function switchMode(next) {
+    setMode(next);
+    if (next === "video") {
+      setShowLink(true);
+      update({ postType: "video" });
+    } else if (draft.postType === "video" && !draft.mediaUrl && !attachment) {
+      update({ postType: "blog" });
+    }
+  }
+
+  function insertRecipeTemplate() {
+    setMode("recipe");
+    const current = draft.content.trim();
+    update({
+      content: current ? `${current}\n\n${RECIPE_TEMPLATE}` : RECIPE_TEMPLATE,
+    });
   }
 
   function selectFile(event) {
@@ -97,6 +162,7 @@ export function CreatePost({ go, user, video = false, editPost = null, close, to
     event.preventDefault();
     if (lock.current) return;
     const content = draft.content.trim();
+    const explicitTitle = draft.title.trim();
     const validation = validatePost(draft, attachment);
     if (validation) {
       setError(validation);
@@ -124,11 +190,14 @@ export function CreatePost({ go, user, video = false, editPost = null, close, to
         postType = upload.current.media.kind === "video" ? "video" : "blog";
       }
       setStage("Đang gửi duyệt…");
+      const fallbackTitle =
+        content.split("\n")[0].replace(/^#+\s*/, "").slice(0, 200) ||
+        (postType === "video" ? "Video chia sẻ" : "Ảnh chia sẻ");
       const response = await request(editPost ? `/community/posts/${editPost.id}` : "/community/posts", {
-        postType, content: content || null, mediaUrl,
-        title: editPost && editPost.content?.trim().split("\n")[0]?.slice(0, 200) !== editPost.title
-          ? editPost.title
-          : content.split("\n")[0].slice(0, 200) || (postType === "video" ? "Video chia sẻ" : "Ảnh chia sẻ"),
+        postType,
+        content: content || null,
+        mediaUrl,
+        title: explicitTitle || (editPost && editPost.content?.trim().split("\n")[0]?.slice(0, 200) !== editPost.title ? editPost.title : fallbackTitle),
         recipeId: recipeNumber(draft.recipeId),
       }, editPost ? "PUT" : "POST");
       if (!response?.id) throw new Error("Kiểm tra Bài của tôi trước khi gửi lại.");
@@ -165,9 +234,85 @@ export function CreatePost({ go, user, video = false, editPost = null, close, to
         <PostMeta post={{ authorName: user.displayName || user.name }} />
         <small><Clock3 size={14} aria-hidden="true" /> Hiển thị sau khi duyệt</small>
       </div>
-      <textarea aria-label="Nội dung bài viết" autoFocus={tool === "text"} rows={5} maxLength={20000}
-        placeholder="Bạn muốn chia sẻ gì?" value={draft.content} disabled={busy}
-        onChange={(event) => update({ content: event.target.value })} />
+
+      <div className="vp-compose-modes" role="tablist" aria-label="Loại bài viết">
+        {[
+          ["quick", "Chia sẻ", PenLine],
+          ["recipe", "Viết công thức", ChefHat],
+          ["video", "Video", Video],
+        ].map(([keyMode, label, Icon]) => (
+          <button
+            key={keyMode}
+            type="button"
+            role="tab"
+            aria-selected={mode === keyMode}
+            disabled={busy}
+            onClick={() => switchMode(keyMode)}
+          >
+            <Icon size={15} aria-hidden="true" /> {label}
+          </button>
+        ))}
+        {draft.content.trim().length > 0 && (
+          <button
+            type="button"
+            className={`vp-compose-preview-toggle ${previewMode ? "is-on" : ""}`}
+            onClick={() => setPreviewMode((v) => !v)}
+          >
+            {previewMode ? <PenLine size={14} /> : <Eye size={14} />}
+            {previewMode ? "Soạn tiếp" : "Xem trước"}
+          </button>
+        )}
+      </div>
+
+      {mode === "recipe" && (
+        <div className="vp-compose-recipe-guide">
+          <div>
+            <Sparkles size={15} aria-hidden="true" />
+            <span>Ghi rõ mục <strong>Nguyên liệu</strong> và <strong>Cách làm</strong> — Veggie sẽ tự tách thành thẻ công thức để mọi người lưu và nấu theo.</span>
+          </div>
+          <button type="button" className="vp-text-button" disabled={busy} onClick={insertRecipeTemplate}>
+            <FileText size={14} aria-hidden="true" /> Chèn khung mẫu
+          </button>
+        </div>
+      )}
+
+      {(mode === "recipe" || Boolean(draft.title)) && (
+        <input
+          type="text"
+          className="vp-compose-title-input"
+          aria-label="Tiêu đề bài viết hoặc tên món"
+          placeholder={mode === "recipe" ? "Tên món chay của bạn (ví dụ: Đậu hũ sốt nấm đông cô)…" : "Tiêu đề ngắn gọn (không bắt buộc)…"}
+          maxLength={200}
+          value={draft.title}
+          disabled={busy}
+          onChange={(event) => update({ title: event.target.value })}
+        />
+      )}
+
+      {previewMode ? (
+        <div className="vp-compose-preview-box">
+          {draft.title.trim() && <h3>{draft.title.trim()}</h3>}
+          <PostBody content={draft.content} />
+        </div>
+      ) : (
+        <textarea
+          aria-label="Nội dung bài viết"
+          autoFocus={tool === "text"}
+          rows={mode === "recipe" ? 8 : 5}
+          maxLength={20000}
+          placeholder={
+            mode === "recipe"
+              ? "Viết nguyên liệu, các bước làm và mẹo nhỏ từ căn bếp của bạn… (hỗ trợ Markdown: ## Tiêu đề, - gạch đầu dòng)"
+              : mode === "video"
+                ? "Giới thiệu ngắn về video nấu chay của bạn…"
+                : "Bạn muốn chia sẻ câu chuyện, mẹo bếp hay món chay nào hôm nay?"
+          }
+          value={draft.content}
+          disabled={busy}
+          onChange={(event) => update({ content: event.target.value })}
+        />
+      )}
+
       {attachment && preview && <div className="vp-thread-attachment">
         {attachment.type.startsWith("video/")
           ? <video controls preload="metadata" src={preview} />
@@ -175,52 +320,106 @@ export function CreatePost({ go, user, video = false, editPost = null, close, to
         <button type="button" className="vp-icon" aria-label="Bỏ tệp đính kèm" disabled={busy}
           onClick={() => { setAttachment(null); upload.current = null; }}><X size={19} /></button>
       </div>}
+
       {!attachment && draft.mediaUrl && <div className="vp-thread-attachment">
         <PostMedia key={draft.mediaUrl} post={draft} />
         <button type="button" className="vp-icon" aria-label="Bỏ liên kết đính kèm" disabled={busy}
           onClick={() => update({ mediaUrl: "", postType: "blog" })}><X size={19} /></button>
       </div>}
+
       {showLink && !attachment && <div className="vp-thread-link">
-        <input type="text" inputMode="url" placeholder="Liên kết media HTTPS" aria-label="Liên kết media" maxLength={500}
+        <input type="text" inputMode="url" placeholder="Dán liên kết YouTube, video hoặc ảnh HTTPS…" aria-label="Liên kết media" maxLength={500}
           value={draft.mediaUrl} disabled={busy} onChange={(event) => update({ mediaUrl: event.target.value })} />
         <select aria-label="Loại liên kết media" disabled={busy} value={draft.postType}
           onChange={(event) => update({ postType: event.target.value })}>
           <option value="blog">Ảnh</option><option value="video">Video</option>
         </select>
       </div>}
+
       {showRecipes && <div className="vp-thread-recipe-picker">
-        <input type="search" aria-label="Tìm công thức để đính kèm" placeholder="Tìm công thức đã duyệt…"
-          value={recipeSearch} onChange={(event) => setRecipeSearch(event.target.value)} disabled={busy || recipes.loading} />
-        <select aria-label="Công thức đính kèm" value={draft.recipeId} disabled={busy || recipes.loading}
-          onChange={(event) => update({ recipeId: event.target.value })}>
-          <option value="">Không đính kèm</option>
-          {draft.recipeId && !choices.some((recipe) => recipeNumber(recipe.id) === recipeNumber(draft.recipeId)) &&
-            <option value={draft.recipeId}>Công thức cũ hiện không khả dụng</option>}
-          {choices.map((recipe) => <option key={recipe.id} value={recipeNumber(recipe.id)}>{recipe.title}</option>)}
-        </select>
+        <div className="vp-picker-head">
+          <small>Gắn công thức có sẵn từ kho VeggieAI</small>
+          {draft.recipeId && (
+            <button type="button" className="vp-text-button" onClick={() => update({ recipeId: "" })}>
+              <X size={13} /> Bỏ gắn
+            </button>
+          )}
+        </div>
+        {selectedRecipe && (
+          <div className="vp-picker-selected">
+            <Check size={15} aria-hidden="true" />
+            <span>
+              <strong>{selectedRecipe.title}</strong>
+              <small>{categoryLabel(selectedRecipe.category)} · {amount(selectedRecipe.kcalPerServing)} kcal</small>
+            </span>
+          </div>
+        )}
+        <div className="vp-picker-search">
+          <Search size={15} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="Tìm công thức để đính kèm"
+            placeholder="Tìm theo tên món trong kho (ví dụ: phở, đậu hũ, salad)…"
+            value={recipeSearch}
+            onChange={(event) => setRecipeSearch(event.target.value)}
+            disabled={busy || recipes.loading}
+          />
+        </div>
+        {recipes.loading && <small>Đang tải kho công thức…</small>}
         {recipes.error && <span role="alert">Chưa tải được công thức.</span>}
-        {!recipes.loading && !recipes.error && !choices.length && <small>Chưa có công thức phù hợp.</small>}
+        {!recipes.loading && !recipes.error && (
+          choices.length ? (
+            <div className="vp-picker-list" role="listbox" aria-label="Danh sách công thức">
+              {choices.map((recipe) => {
+                const num = String(recipeNumber(recipe.id));
+                const active = String(draft.recipeId) === num;
+                return (
+                  <button
+                    key={recipe.id}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    className={active ? "is-selected" : undefined}
+                    onClick={() => update({ recipeId: active ? "" : num })}
+                  >
+                    <span>
+                      <strong>{recipe.title}</strong>
+                      <small>{categoryLabel(recipe.category)} · {amount(recipe.kcalPerServing)} kcal</small>
+                    </span>
+                    {active && <Check size={16} aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <small>Không tìm thấy món phù hợp với “{recipeSearch}”.</small>
+          )
+        )}
       </div>}
+
       {error && <Notice error>{error}</Notice>}
+
       <div className="vp-thread-toolbar">
         <div>
           <input ref={fileInput} type="file" accept={accept} hidden onChange={selectFile} />
-          <button type="button" aria-label="Thêm ảnh hoặc video" title="Thêm ảnh hoặc video" className="vp-icon" ref={mediaAction}
-            disabled={busy} onClick={() => fileInput.current?.click()}><Image size={19} /><span>Ảnh / video</span></button>
-          <button type="button" aria-label="Gắn công thức" title="Gắn công thức" className="vp-icon"
-            disabled={busy} aria-expanded={showRecipes} onClick={() => setShowRecipes((open) => !open)}><CookingPot size={19} /><span>Công thức</span></button>
-          <button type="button" aria-label="Thêm liên kết media" title="Thêm liên kết media" className="vp-icon"
-            disabled={busy || !!attachment} aria-expanded={showLink} onClick={() => setShowLink((open) => !open)}>{video ? <Video size={19} /> : <Link2 size={19} />}<span>Liên kết</span></button>
+          <button type="button" aria-label="Thêm ảnh hoặc video" title="Tải ảnh hoặc video từ máy" className="vp-icon" ref={mediaAction}
+            disabled={busy} onClick={() => fileInput.current?.click()}><Image size={18} /><span>Ảnh / video</span></button>
+          <button type="button" aria-label="Gắn công thức kho" title="Gắn công thức từ kho VeggieAI" className="vp-icon"
+            disabled={busy} aria-expanded={showRecipes} onClick={() => setShowRecipes((open) => !open)}><CookingPot size={18} /><span>Gắn món kho</span></button>
+          <button type="button" aria-label="Thêm liên kết media" title="Dán link YouTube hoặc ảnh HTTPS" className="vp-icon"
+            disabled={busy || !!attachment} aria-expanded={showLink} onClick={() => setShowLink((open) => !open)}>{mode === "video" ? <Video size={18} /> : <Link2 size={18} />}<span>Link video / ảnh</span></button>
         </div>
       </div>
+
       <Button disabled={busy || (!draft.content.trim() && !draft.mediaUrl.trim() && !attachment)}>
         {busy ? stage || "Đang gửi…" : editPost ? "Lưu và gửi duyệt" : "Gửi duyệt"}
       </Button>
     </form>;
+
   return close ? <Dialog className="vp-community-dialog vp-social-dialog" title={title} busy={busy} close={close}>{form}</Dialog>
-    : <div className="vp-thread-shell vp-social-compose-page">
-      <button className="vp-back" onClick={() => go(editPost ? "user-posts" : "community")} disabled={busy}><ArrowLeft size={18} /> Cộng đồng</button>
-      <h1>{title}</h1>
-      {form}
+    : <div className="vp-thread-shell">
+      <button className="vp-back" onClick={() => go("community")}><ArrowLeft size={18} />Cộng đồng</button>
+      <div className="vp-page-head"><h1>{title}</h1></div>
+      <div className="vp-social-composer-card">{form}</div>
     </div>;
 }

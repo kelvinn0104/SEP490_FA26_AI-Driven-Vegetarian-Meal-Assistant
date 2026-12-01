@@ -182,23 +182,27 @@ function CommunitySaved({ flash, go }) {
   };
   return (
     <>
-      <p className="vp-saved-note">
-        Công thức AI tóm từ bài chia sẻ của thành viên, để bạn tham khảo. Các món này không có trong kho VeggieAI
-        nên không dùng để lập thực đơn hay tính dinh dưỡng.
-      </p>
       <State
         resource={resource.loading || resource.error ? resource : { ...resource, data: items }}
         empty="Bạn chưa lưu công thức nào từ cộng đồng"
-        emptyAction={<Button onClick={() => go("community")}>Xem bài chia sẻ</Button>}
+        emptyAction={<Button onClick={() => go("community")}>Khám phá bài chia sẻ</Button>}
       >
+        <p className="vp-saved-note">
+          Tóm tắt từ bài chia sẻ của thành viên để tham khảo nhanh — không dùng tính dinh dưỡng hay lập thực đơn tự động.
+        </p>
         <div className="vp-saved-list">
           {items.map((item) => {
             const recipe = item.recipe;
             const expanded = openId === item.postId;
+            const postPhoto = safeImage(item.postMediaUrl || item.mediaUrl);
             return (
               <article className="vp-saved-recipe vp-saved-community" key={item.postId}>
                 <div className="vp-saved-thumb">
-                  <Sparkles size={22} aria-hidden="true" />
+                  {postPhoto ? (
+                    <RecipeImage recipe={{ imageUrl: postPhoto, title: recipe.title || item.postTitle }} />
+                  ) : (
+                    <Sparkles size={22} aria-hidden="true" />
+                  )}
                 </div>
                 <div>
                   <h2>

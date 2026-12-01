@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import {
+  ArrowDown,
   ArrowLeft,
   Heart,
   MessageCircle,
@@ -10,12 +11,14 @@ import {
   CookingPot,
   ArrowRight,
   PenLine,
+  MoreHorizontal,
+  Sparkles,
 } from "lucide-react";
 import { Button, State, Notice, useResource } from "./ui";
 import { request } from "./api";
-import { isTestContent, postStatusLabel, userError } from "./data";
+import { isTestContent, listOf, postStatusLabel, userError } from "./data";
 import { postDate } from "./postData";
-import { PostMeta, PostMedia, PostBody, CommunityDialog, updatePostLike } from "./PostParts";
+import { PostMeta, PostMedia, PostBody, CommunityDialog, updatePostLike, authorTone } from "./PostParts";
 import { CommunityRecipe } from "./CommunityRecipe";
 
 const reportCategories = [
@@ -44,11 +47,7 @@ function ReportForm({ target, submit, busy }) {
       <p>Báo cáo sẽ được gửi riêng tới đội ngũ kiểm duyệt.</p>
       <label>
         Lý do báo cáo
-        <select
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-          disabled={busy}
-        >
+        <select value={category} onChange={(e) => setCategory(e.target.value)} disabled={busy}>
           {reportCategories.map(([value, label]) => (
             <option key={value} value={value}>
               {label}
@@ -58,13 +57,7 @@ function ReportForm({ target, submit, busy }) {
       </label>
       <label>
         Thông tin thêm (không bắt buộc)
-        <textarea
-          rows={3}
-          maxLength={1000}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          disabled={busy}
-        />
+        <textarea rows={3} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} disabled={busy} />
       </label>
       <Button disabled={busy}>{busy ? "Đang gửi…" : "Gửi báo cáo"}</Button>
     </form>
@@ -74,33 +67,26 @@ function ReportForm({ target, submit, busy }) {
 export function PostDetail({ id, go, user, flash }) {
   const resource = useResource(
     async (signal) => {
-      if (!/^[1-9]\d*$/.test(id || ""))
-        throw new Error("Liên kết bài viết không hợp lệ.");
+      if (!/^[1-9]\d*$/.test(id || "")) throw new Error("Liên kết bài viết không hợp lệ.");
       try {
-        const post = await request(
-          `/community/posts/${id}`,
-          undefined,
-          undefined,
-          signal,
-        );
-        // FE lưu id người dùng dạng "USR-0003" nên không so sánh được với authorId số: dùng cờ canEdit do BE trả (chỉ tác giả).
-        if (!post?.id || (!post.canEdit && isTestContent(post)))
-          throw new Error("Bài viết này chưa sẵn sàng.");
+        const post = await request(`/community/posts/${id}`, undefined, undefined, signal);
+        if (!post?.id || (!post.canEdit && isTestContent(post))) throw new Error("Bài viết này chưa sẵn sàng.");
         return post;
       } catch (error) {
-        if (error.status === 404)
-          throw new Error(
-            "Bài viết không còn hiển thị hoặc bạn chưa có quyền xem.",
-          );
+        if (error.status === 404) throw new Error("Bài viết không còn hiển thị hoặc bạn chưa có quyền xem.");
         throw error;
       }
     },
     [id, user?.id],
   );
+
   const [changed, setChanged] = useState(null);
   const post = changed || resource.data;
   const [comment, setComment] = useState("");
   const [editing, setEditing] = useState(null);
+  const [openMenuId, setOpenMenuId] = useState(null);
+  const [commentPage, setCommentPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [dialog, setDialog] = useState(null);
@@ -108,12 +94,23 @@ export function PostDetail({ id, go, user, flash }) {
   const lock = useRef(false);
   const published = post?.status === "published";
   const ownPost = !!post?.canEdit;
+  const hasReadyRecipe = post?.communityRecipe?.status === "ready";
+  const totalComments = post?.commentCount ?? post?.comments?.length ?? 0;
+  const shownComments = post?.comments || [];
+  const hasMoreComments = published && totalComments > shownComments.length;
+
+  useEffect(() => {
+    setChanged(null);
+    setCommentPage(1);
+    setOpenMenuId(null);
+  }, [id]);
+
   useEffect(() => {
     if (resource.data && ["#post-comments", "#post-recipe"].includes(window.location.hash))
-      document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
-    if (resource.data?.title)
-      document.title = `${resource.data.title} · VeggieAI`;
+      document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ behavior: "smooth" });
+    if (resource.data?.title) document.title = `${resource.data.title} · VeggieAI`;
   }, [resource.data]);
+
   const mutate = async (key, fn) => {
     if (lock.current) return;
     lock.current = true;
@@ -128,6 +125,7 @@ export function PostDetail({ id, go, user, flash }) {
       setBusy("");
     }
   };
+
   const toggleLike = () => {
     if (!user) return go("login");
     mutate("vote", async () => {
@@ -135,35 +133,55 @@ export function PostDetail({ id, go, user, flash }) {
       setChanged({ ...post, ...count, myVote: liked ? 1 : 0 });
     });
   };
+
+  const loadMoreComments = async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const nextPage = commentPage + 1;
+      const res = await request(`/community/posts/${id}/comments?page=${nextPage}&pageSize=20`);
+      const incoming = listOf(res);
+      if (incoming.length) {
+        const existingIds = new Set(shownComments.map((c) => c.id));
+        const merged = [...shownComments, ...incoming.filter((c) => !existingIds.has(c.id))];
+        setChanged({ ...post, comments: merged });
+        setCommentPage(nextPage);
+      }
+    } catch (e) {
+      setError(userError(e));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
   const addComment = (e) => {
     e.preventDefault();
     if (!comment.trim()) return;
     mutate("comment", async () => {
-      const saved = await request(`/community/posts/${id}/comments`, {
-        content: comment.trim(),
-      });
-      if (!saved?.id)
-        throw new Error(
-          "Chưa xác nhận được bình luận. Tải lại bài để kiểm tra trước khi gửi tiếp.",
-        );
-      const comments = [...(post.comments || []), saved];
-      setChanged({ ...post, comments, commentCount: (post.commentCount ?? comments.length - 1) + 1 });
+      const saved = await request(`/community/posts/${id}/comments`, { content: comment.trim() });
+      if (!saved?.id) throw new Error("Chưa xác nhận được bình luận. Tải lại bài để kiểm tra trước khi gửi tiếp.");
+      const comments = [...shownComments, saved];
+      setChanged({ ...post, comments, commentCount: Math.max(totalComments + 1, comments.length) });
       setComment("");
       flash("Đã gửi bình luận.");
     });
   };
+
   const saveComment = (e) => {
     e.preventDefault();
     if (!editing?.content.trim()) return;
     mutate("edit-comment", async () => {
       const saved = await request(`/community/comments/${editing.id}`, { content: editing.content.trim() }, "PUT");
       if (saved?.id !== editing.id) throw new Error("Chưa xác nhận được thay đổi.");
-      setChanged({ ...post, comments: post.comments.map((entry) => entry.id === saved.id ? saved : entry) });
+      setChanged({ ...post, comments: shownComments.map((entry) => (entry.id === saved.id ? saved : entry)) });
       setEditing(null);
       flash("Đã sửa bình luận.");
     });
   };
+
   const link = `${window.location.origin}/post-detail?id=${id}`;
+  const isLongPost = (post?.content || "").length > 600;
+
   return (
     <div className="vp-post-reader vp-thread-shell">
       <button className="vp-back" onClick={() => go("community")}>
@@ -176,9 +194,40 @@ export function PostDetail({ id, go, user, flash }) {
             <article className="vp-post-article">
               <header className="vp-thread-post-head">
                 <PostMeta post={post} />
-                {!published && <span className="vp-post-status" data-status={post.status}>{postStatusLabel(post)}</span>}
+                {!published && (
+                  <span className="vp-post-status" data-status={post.status}>
+                    {postStatusLabel(post)}
+                  </span>
+                )}
               </header>
-              <h1 className={post.content?.trim().split("\n")[0]?.slice(0, 200) === post.title ? "vp-thread-visually-hidden" : "vp-thread-post-title"}>{post.title}</h1>
+
+              <h1
+                className={
+                  post.content?.trim().split("\n")[0]?.slice(0, 200) === post.title
+                    ? "vp-thread-visually-hidden"
+                    : "vp-thread-post-title"
+                }
+              >
+                {post.title}
+              </h1>
+
+              {hasReadyRecipe && isLongPost && (
+                <a
+                  className="vp-jump-recipe"
+                  href="#post-recipe"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    document.getElementById("post-recipe")?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                >
+                  <Sparkles size={15} aria-hidden="true" />
+                  <span>
+                    Xem nhanh công thức: <strong>{post.communityRecipe.title || post.title}</strong>
+                  </span>
+                  <ArrowDown size={15} aria-hidden="true" />
+                </a>
+              )}
+
               {!published && (
                 <Notice>
                   {post.moderation?.decision === "rejected"
@@ -197,14 +246,17 @@ export function PostDetail({ id, go, user, flash }) {
                   {post.canEdit && " Bạn có thể sửa và gửi duyệt lại."}
                 </Notice>
               )}
+
               <PostBody content={post.content} />
               <PostMedia key={post.mediaUrl} post={post} />
+
               {post.videoSummary && (
                 <details className="vp-video-summary">
                   <summary>Tóm tắt video</summary>
                   <PostBody content={post.videoSummary} />
                 </details>
               )}
+
               {post.recipeId && post.recipeTitle && (
                 <a
                   className="vp-linked-recipe"
@@ -214,64 +266,86 @@ export function PostDetail({ id, go, user, flash }) {
                     go("article-detail", `r${post.recipeId}`);
                   }}
                 >
-                  <CookingPot size={24} />
+                  <CookingPot size={22} />
                   <span>
-                    <small>Công thức trong bài</small>
-                    <strong>
-                      {post.recipeTitle || "Xem công thức đính kèm"}
-                    </strong>
+                    <small>Công thức kho VeggieAI</small>
+                    <strong>{post.recipeTitle || "Xem công thức đính kèm"}</strong>
                   </span>
-                  <ArrowRight size={19} />
+                  <ArrowRight size={18} />
                 </a>
               )}
+
               <CommunityRecipe post={post} user={user} go={go} flash={flash} update={setChanged} />
+
               <div className="vp-post-interactions vp-social-reader-actions">
                 {published && (
-                  <div className="vp-thread-actions">
-                    <button
-                      disabled={!!busy}
-                      aria-label={post.myVote === 1 ? "Bỏ thích" : "Thích"}
-                      aria-pressed={post.myVote === 1}
-                      onClick={toggleLike}
-                    >
-                      <Heart size={20} fill={post.myVote === 1 ? "currentColor" : "none"} />
-                      {post.likeCount ?? post.score ?? ""}
-                    </button>
-                  </div>
-                )}
-                {published && <a className="vp-text-button" href="#post-comments">
-                  <MessageCircle size={17} aria-hidden="true" /> Bình luận ({post.commentCount ?? post.comments?.length ?? 0})
-                </a>}
-                {published && <button
-                  className="vp-text-button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(link);
-                      flash("Đã sao chép liên kết.");
-                    } catch {
-                      setShowLink(true);
-                    }
-                  }}
-                >
-                  <Link size={17} />
-                  Sao chép liên kết
-                </button>}
-                {post.canDelete && <button className="vp-text-button" disabled={!!busy}
-                  onClick={() => { setError(""); setDialog({ kind: "delete-post" }); }}>
-                  <Trash2 size={16} /> Xóa bài
-                </button>}
-                {post.canEdit && (
                   <button
-                    className="vp-text-button"
-                    onClick={() => go("create-post", post.id)}
+                    type="button"
+                    className={`vp-reader-action ${post.myVote === 1 ? "is-active" : ""}`}
+                    disabled={!!busy}
+                    aria-label={post.myVote === 1 ? "Bỏ thích" : "Thích"}
+                    aria-pressed={post.myVote === 1}
+                    onClick={toggleLike}
                   >
+                    <Heart size={18} fill={post.myVote === 1 ? "currentColor" : "none"} />
+                    <span>{post.likeCount ?? post.score ?? 0}</span>
+                  </button>
+                )}
+                {published && (
+                  <a
+                    className="vp-reader-action"
+                    href="#post-comments"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      document.getElementById("post-comment")?.focus();
+                      document.getElementById("post-comments")?.scrollIntoView({ behavior: "smooth" });
+                    }}
+                  >
+                    <MessageCircle size={17} aria-hidden="true" />
+                    <span>{totalComments}</span>
+                  </a>
+                )}
+                {published && (
+                  <button
+                    type="button"
+                    className="vp-reader-action"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(link);
+                        flash("Đã sao chép liên kết.");
+                      } catch {
+                        setShowLink(true);
+                      }
+                    }}
+                  >
+                    <Link size={16} />
+                    <span>Chia sẻ</span>
+                  </button>
+                )}
+                {post.canEdit && (
+                  <button type="button" className="vp-reader-action" onClick={() => go("create-post", post.id)}>
                     <PenLine size={16} />
-                    Sửa bài
+                    <span>Sửa</span>
+                  </button>
+                )}
+                {post.canDelete && (
+                  <button
+                    type="button"
+                    className="vp-reader-action is-danger"
+                    disabled={!!busy}
+                    onClick={() => {
+                      setError("");
+                      setDialog({ kind: "delete-post" });
+                    }}
+                  >
+                    <Trash2 size={16} />
+                    <span>Xóa</span>
                   </button>
                 )}
                 {published && !ownPost && (
                   <button
-                    className="vp-text-button"
+                    type="button"
+                    className="vp-reader-action vp-reader-action-muted"
                     disabled={!!busy}
                     onClick={() => {
                       if (!user) return go("login");
@@ -279,41 +353,33 @@ export function PostDetail({ id, go, user, flash }) {
                       setDialog({ kind: "report", type: "post", id: post.id });
                     }}
                   >
-                    <Flag size={16} />
-                    Báo cáo
+                    <Flag size={15} />
+                    <span>Báo cáo</span>
                   </button>
                 )}
               </div>
+
               {showLink && (
-                <label>
+                <label className="vp-share-fallback">
                   Liên kết bài viết
-                  <input
-                    readOnly
-                    value={link}
-                    onFocus={(e) => e.target.select()}
-                  />
+                  <input readOnly value={link} onFocus={(e) => e.target.select()} />
                 </label>
               )}
             </article>
+
             {error && !dialog && <Notice error>{error}</Notice>}
-            {published && <section
-              id="post-comments"
-              className="vp-post-comments"
-              aria-labelledby="post-comments-title"
-            >
-              <h2 id="post-comments-title">
-                Bình luận{" "}
-                <span>{post.commentCount ?? post.comments?.length ?? 0}</span>
-              </h2>
-              {published &&
-                (user ? (
+
+            {published && (
+              <section id="post-comments" className="vp-post-comments" aria-labelledby="post-comments-title">
+                <h2 id="post-comments-title">
+                  Bình luận <span>{totalComments}</span>
+                </h2>
+                {user ? (
                   <form className="vp-comment-compose" onSubmit={addComment}>
-                    <label htmlFor="post-comment">
-                      Chia sẻ suy nghĩ của bạn
-                    </label>
+                    <label htmlFor="post-comment">Chia sẻ suy nghĩ của bạn</label>
                     <textarea
                       id="post-comment"
-                      placeholder="Thêm một câu chuyện hoặc câu hỏi…"
+                      placeholder="Thêm nhận xét, mẹo nấu hoặc câu hỏi cho tác giả…"
                       rows={3}
                       maxLength={2000}
                       required
@@ -324,7 +390,7 @@ export function PostDetail({ id, go, user, flash }) {
                     <div>
                       <small>{comment.length}/2000</small>
                       <Button disabled={!!busy || !comment.trim()}>
-                        <Send size={16} />
+                        <Send size={15} />
                         {busy === "comment" ? "Đang gửi…" : "Gửi bình luận"}
                       </Button>
                     </div>
@@ -336,75 +402,133 @@ export function PostDetail({ id, go, user, flash }) {
                       Đăng nhập để bình luận
                     </Button>
                   </div>
-                ))}
-              <div className="vp-comment-list">
-                {post.comments?.length ? (
-                  post.comments.map((entry) => {
-                    const own = !!entry.canEdit;
-                    return (
-                      <article key={entry.id} className="vp-comment">
-                        <div className="vp-comment-heading">
-                          <strong>
-                            {entry.authorName || "Thành viên"}
-                            {own && <small>Bạn</small>}
-                          </strong>
-                          <time dateTime={entry.createdAt}>
-                            {postDate(entry.createdAt)}
-                          </time>
-                        </div>
-                        {editing?.id === entry.id ? (
-                          <form className="vp-comment-compose" onSubmit={saveComment}>
-                            <textarea aria-label="Sửa nội dung bình luận" rows={3} maxLength={2000}
-                              disabled={!!busy} value={editing.content}
-                              onChange={(e) => setEditing({ ...editing, content: e.target.value })} />
-                            <div><Button type="button" secondary disabled={!!busy} onClick={() => setEditing(null)}>Hủy</Button>
-                              <Button disabled={!!busy || !editing.content.trim()}>Lưu bình luận</Button></div>
-                          </form>
-                        ) : <p>{entry.content}</p>}
-                        {user && editing?.id !== entry.id && <div className="vp-comment-actions">
-                          {own && published && <button className="vp-text-button" disabled={!!busy}
-                            onClick={() => { setError(""); setEditing({ id: entry.id, content: entry.content }); }}>
-                            <PenLine size={14} /> Sửa
-                          </button>}
-                          <button
-                            className="vp-text-button"
-                            disabled={!!busy}
-                            aria-label={`${own ? "Xóa" : "Báo cáo"} bình luận của ${entry.authorName || "thành viên"}`}
-                            onClick={() => {
-                              setError("");
-                              setDialog(
-                                own
-                                  ? { kind: "delete", entry }
-                                  : {
-                                      kind: "report",
-                                      type: "comment",
-                                      id: entry.id,
-                                    },
-                              );
-                            }}
-                          >
-                            {own ? <Trash2 size={14} /> : <Flag size={14} />}
-                            {own ? "Xóa" : "Báo cáo"}
-                          </button>
-                        </div>}
-                      </article>
-                    );
-                  })
-                ) : (
-                  <p className="vp-no-comments">
-                    Chưa có bình luận.
-                    {published ? " Bạn có thể mở đầu cuộc trò chuyện." : ""}
-                  </p>
                 )}
-              </div>
-            </section>}
+
+                <div className="vp-comment-list">
+                  {shownComments.length ? (
+                    shownComments.map((entry) => {
+                      const own = !!entry.canEdit;
+                      const isAuthor =
+                        (post.authorId && entry.authorId && post.authorId === entry.authorId) ||
+                        (post.authorName && entry.authorName && post.authorName === entry.authorName);
+                      const commenter = entry.authorName || "Thành viên";
+                      const menuOpen = openMenuId === entry.id;
+                      return (
+                        <article key={entry.id} className="vp-comment">
+                          <span className="vp-author-initial vp-comment-avatar" data-tone={authorTone(commenter)} aria-hidden="true">
+                            {commenter.trim().slice(0, 1).toUpperCase()}
+                          </span>
+                          <div className="vp-comment-main">
+                            <div className="vp-comment-heading">
+                              <div className="vp-comment-author">
+                                <strong>{commenter}</strong>
+                                {isAuthor && <span className="vp-comment-tag is-author">Tác giả</span>}
+                                {own && !isAuthor && <span className="vp-comment-tag">Bạn</span>}
+                                <time dateTime={entry.createdAt}>{postDate(entry.createdAt)}</time>
+                              </div>
+                              {user && editing?.id !== entry.id && (
+                                <div className="vp-comment-menu-wrap">
+                                  <button
+                                    type="button"
+                                    className="vp-comment-more"
+                                    aria-label={`Tùy chọn bình luận của ${commenter}`}
+                                    aria-expanded={menuOpen}
+                                    onClick={() => setOpenMenuId(menuOpen ? null : entry.id)}
+                                  >
+                                    <MoreHorizontal size={16} />
+                                  </button>
+                                  {menuOpen && (
+                                    <div className="vp-comment-dropdown" role="menu">
+                                      {own && published && (
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          disabled={!!busy}
+                                          onClick={() => {
+                                            setOpenMenuId(null);
+                                            setError("");
+                                            setEditing({ id: entry.id, content: entry.content });
+                                          }}
+                                        >
+                                          <PenLine size={14} /> Sửa bình luận
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        role="menuitem"
+                                        className={own ? "is-danger" : undefined}
+                                        disabled={!!busy}
+                                        onClick={() => {
+                                          setOpenMenuId(null);
+                                          setError("");
+                                          setDialog(
+                                            own
+                                              ? { kind: "delete", entry }
+                                              : { kind: "report", type: "comment", id: entry.id },
+                                          );
+                                        }}
+                                      >
+                                        {own ? <Trash2 size={14} /> : <Flag size={14} />}
+                                        {own ? "Xóa bình luận" : "Báo cáo vi phạm"}
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            {editing?.id === entry.id ? (
+                              <form className="vp-comment-compose" onSubmit={saveComment}>
+                                <textarea
+                                  aria-label="Sửa nội dung bình luận"
+                                  rows={3}
+                                  maxLength={2000}
+                                  disabled={!!busy}
+                                  value={editing.content}
+                                  onChange={(e) => setEditing({ ...editing, content: e.target.value })}
+                                />
+                                <div>
+                                  <Button type="button" secondary disabled={!!busy} onClick={() => setEditing(null)}>
+                                    Hủy
+                                  </Button>
+                                  <Button disabled={!!busy || !editing.content.trim()}>Lưu bình luận</Button>
+                                </div>
+                              </form>
+                            ) : (
+                              <p>{entry.content}</p>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })
+                  ) : (
+                    <p className="vp-no-comments">
+                      Chưa có bình luận.{published ? " Bạn có thể mở đầu cuộc trò chuyện." : ""}
+                    </p>
+                  )}
+                </div>
+
+                {hasMoreComments && (
+                  <div className="vp-comments-more">
+                    <Button secondary disabled={loadingMore} onClick={loadMoreComments}>
+                      {loadingMore ? "Đang tải thêm…" : `Xem thêm bình luận (${totalComments - shownComments.length})`}
+                    </Button>
+                  </div>
+                )}
+              </section>
+            )}
           </>
         )}
       </State>
+
       {dialog && (
         <CommunityDialog
           title={
-            dialog.kind === "report" ? "Báo cáo nội dung" : dialog.kind === "delete-post" ? "Xóa bài viết?" : "Xóa bình luận?"
+            dialog.kind === "report"
+              ? "Báo cáo nội dung"
+              : dialog.kind === "delete-post"
+                ? "Xóa bài viết?"
+                : "Xóa bình luận?"
           }
           busy={!!busy}
           close={() => {
@@ -420,10 +544,7 @@ export function PostDetail({ id, go, user, flash }) {
               submit={(body) =>
                 mutate("report", async () => {
                   const saved = await request("/community/reports", body);
-                  if (!saved?.id)
-                    throw new Error(
-                      "Chưa xác nhận được báo cáo. Vui lòng kiểm tra lại sau.",
-                    );
+                  if (!saved?.id) throw new Error("Chưa xác nhận được báo cáo. Vui lòng kiểm tra lại sau.");
                   setDialog(null);
                   flash("Đã gửi báo cáo tới đội ngũ kiểm duyệt.");
                 })
@@ -431,13 +552,13 @@ export function PostDetail({ id, go, user, flash }) {
             />
           ) : (
             <>
-              <p>{dialog.kind === "delete-post" ? "Bài viết sẽ được gỡ khỏi cộng đồng." : "Bình luận sẽ được gỡ khỏi cuộc trò chuyện."}</p>
+              <p>
+                {dialog.kind === "delete-post"
+                  ? "Bài viết sẽ được gỡ khỏi cộng đồng."
+                  : "Bình luận sẽ được gỡ khỏi cuộc trò chuyện."}
+              </p>
               <div className="vp-actions">
-                <Button
-                  secondary
-                  disabled={!!busy}
-                  onClick={() => setDialog(null)}
-                >
+                <Button secondary disabled={!!busy} onClick={() => setDialog(null)}>
                   Hủy
                 </Button>
                 <Button
@@ -450,23 +571,14 @@ export function PostDetail({ id, go, user, flash }) {
                         undefined,
                         "DELETE",
                       );
-                      if (removed !== true)
-                        throw new Error(
-                          "Chưa xác nhận được nội dung đã xóa. Tải lại trang để kiểm tra.",
-                        );
+                      if (removed !== true) throw new Error("Chưa xác nhận được nội dung đã xóa. Tải lại trang để kiểm tra.");
                       if (deletingPost) {
                         flash("Đã xóa bài viết.");
                         go("user-posts");
                         return;
                       }
-                      const comments = post.comments.filter(
-                        (entry) => entry.id !== dialog.entry.id,
-                      );
-                      setChanged({
-                        ...post,
-                        comments,
-                        commentCount: comments.length,
-                      });
+                      const comments = shownComments.filter((entry) => entry.id !== dialog.entry.id);
+                      setChanged({ ...post, comments, commentCount: Math.max(0, totalComments - 1) });
                       setDialog(null);
                       flash("Đã xóa bình luận.");
                     })

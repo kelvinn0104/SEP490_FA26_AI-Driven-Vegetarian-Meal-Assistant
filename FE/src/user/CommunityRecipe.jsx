@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Bookmark, BookmarkCheck, Clock3, Loader2, RefreshCw, Sparkles, Users } from "lucide-react";
+import {
+  Bookmark,
+  BookmarkCheck,
+  Clock3,
+  Loader2,
+  MessageCircle,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Users,
+} from "lucide-react";
 import { Button, Notice } from "./ui";
 import { request } from "./api";
 import { userError } from "./data";
@@ -12,32 +22,60 @@ export async function setCommunityRecipeSaved(postId, saved) {
   return result;
 }
 
-export function RecipeBody({ recipe }) {
+export function RecipeBody({ recipe, interactive = true }) {
+  const [checked, setChecked] = useState([]);
+  const ingredients = recipe.ingredients || [];
+  const steps = recipe.steps || [];
+
+  const toggle = (idx) => {
+    setChecked((prev) => (prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]));
+  };
+
   return (
     <>
       {recipe.summary && <p className="vp-crecipe-summary">{recipe.summary}</p>}
-      {(recipe.servings || recipe.cookMinutes) && (
-        <p className="vp-crecipe-meta">
-          {recipe.servings && <span><Users size={14} aria-hidden="true" /> {recipe.servings} phần</span>}
-          {recipe.cookMinutes && <span><Clock3 size={14} aria-hidden="true" /> {recipe.cookMinutes} phút</span>}
-        </p>
-      )}
+      <div className="vp-crecipe-meta">
+        {recipe.servings && <span><Users size={14} aria-hidden="true" /> {recipe.servings} khẩu phần</span>}
+        {recipe.cookMinutes && <span><Clock3 size={14} aria-hidden="true" /> {recipe.cookMinutes} phút</span>}
+        {ingredients.length > 0 && <span>{ingredients.length} nguyên liệu</span>}
+        {steps.length > 0 && <span>{steps.length} bước</span>}
+      </div>
       <div className="vp-crecipe-columns">
         <section aria-label="Nguyên liệu">
-          <h3>Nguyên liệu</h3>
+          <div className="vp-crecipe-col-head">
+            <h3>Nguyên liệu</h3>
+            {interactive && checked.length > 0 && (
+              <button type="button" className="vp-crecipe-reset" onClick={() => setChecked([])}>
+                <RotateCcw size={12} aria-hidden="true" /> {checked.length}/{ingredients.length}
+              </button>
+            )}
+          </div>
           <ul>
-            {recipe.ingredients.map((item, i) => (
-              <li key={i}>
-                <span>{item.name}</span>
-                {item.amount && <small>{item.amount}</small>}
-              </li>
-            ))}
+            {ingredients.map((item, i) => {
+              const done = interactive && checked.includes(i);
+              return (
+                <li key={i} className={done ? "is-checked" : undefined}>
+                  {interactive ? (
+                    <label className="vp-crecipe-check">
+                      <input type="checkbox" checked={done} onChange={() => toggle(i)} />
+                      <span>{item.name}</span>
+                      {item.amount && <small>{item.amount}</small>}
+                    </label>
+                  ) : (
+                    <>
+                      <span>{item.name}</span>
+                      {item.amount && <small>{item.amount}</small>}
+                    </>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </section>
         <section aria-label="Cách làm">
           <h3>Cách làm</h3>
           <ol>
-            {recipe.steps.map((step, i) => (
+            {steps.map((step, i) => (
               <li key={i}>{step}</li>
             ))}
           </ol>
@@ -61,7 +99,6 @@ export function CommunityRecipe({ post, user, go, flash, update }) {
   const latest = useRef({ post, update });
   latest.current = { post, update };
 
-  // Đang đọc → hỏi lại máy chủ vài giây một lần (tối đa ~1 phút), không tải lại cả trang.
   useEffect(() => {
     if (!pending) return;
     let tries = 0;
@@ -114,26 +151,31 @@ export function CommunityRecipe({ post, user, go, flash, update }) {
     });
   };
   const reread = post.canEdit && (
-    <button type="button" className="vp-text-button" disabled={!!busy}
-      onClick={() => run("extract", async () => {
-        const next = await request(`/community/posts/${post.id}/recipe/extract`, {});
-        if (!next?.status) throw new Error("Chưa gửi được yêu cầu đọc lại.");
-        update({ ...post, communityRecipe: next });
-      })}>
+    <button
+      type="button"
+      className="vp-text-button"
+      disabled={!!busy}
+      onClick={() =>
+        run("extract", async () => {
+          const next = await request(`/community/posts/${post.id}/recipe/extract`, {});
+          if (!next?.status) throw new Error("Chưa gửi được yêu cầu đọc lại.");
+          update({ ...post, communityRecipe: next });
+        })
+      }
+    >
       <RefreshCw size={14} aria-hidden="true" /> {busy === "extract" ? "Đang gửi…" : "Đọc lại công thức"}
     </button>
   );
 
   if (recipe.status !== "ready") {
-    // Chỉ tác giả/staff nhận các trạng thái này từ BE.
     return (
       <aside className="vp-crecipe vp-crecipe-status" id="post-recipe" aria-live="polite">
         {pending ? (
-          <p><Loader2 size={16} className="vp-crecipe-spin" aria-hidden="true" /> AI đang đọc công thức trong bài…</p>
+          <p><Loader2 size={16} className="vp-crecipe-spin" aria-hidden="true" /> Veggie đang đọc công thức trong bài…</p>
         ) : recipe.status === "failed" ? (
-          <p><Sparkles size={16} aria-hidden="true" /> AI chưa đọc được công thức trong bài (máy chủ AI đang bận).</p>
+          <p><Sparkles size={16} aria-hidden="true" /> Chưa đọc được công thức trong bài (máy chủ AI đang bận).</p>
         ) : (
-          <p><Sparkles size={16} aria-hidden="true" /> AI không thấy công thức trong bài. Ghi rõ phần “Nguyên liệu” và “Cách làm” để người đọc lưu được món.</p>
+          <p><Sparkles size={16} aria-hidden="true" /> Chưa nhận diện được công thức. Ghi rõ mục “Nguyên liệu” và “Cách làm” để người đọc lưu được món.</p>
         )}
         {!pending && reread}
         {error && <Notice error>{error}</Notice>}
@@ -144,23 +186,31 @@ export function CommunityRecipe({ post, user, go, flash, update }) {
   return (
     <section className="vp-crecipe" id="post-recipe" aria-labelledby="post-recipe-title">
       <header>
-        <span className="vp-crecipe-badge"><Sparkles size={14} aria-hidden="true" /> AI đọc từ bài viết</span>
+        <div className="vp-crecipe-head-row">
+          <span className="vp-crecipe-badge"><Sparkles size={14} aria-hidden="true" /> Công thức tóm tắt từ bài</span>
+          {recipe.saveCount > 0 && <small className="vp-crecipe-saves">{recipe.saveCount} lượt lưu</small>}
+        </div>
         <h2 id="post-recipe-title">{recipe.title || post.title}</h2>
       </header>
       <RecipeBody recipe={recipe} />
       <footer>
         {published && (
-          <Button secondary={!recipe.saved} disabled={!!busy} aria-pressed={recipe.saved} onClick={toggleSave}>
+          <Button secondary={recipe.saved} disabled={!!busy} aria-pressed={recipe.saved} onClick={toggleSave}>
             {recipe.saved ? <BookmarkCheck size={17} aria-hidden="true" /> : <Bookmark size={17} aria-hidden="true" />}
-            {busy === "save" ? "Đang lưu…" : recipe.saved ? "Đã lưu" : "Lưu món"}
+            {busy === "save" ? "Đang lưu…" : recipe.saved ? "Đã lưu món" : "Lưu công thức"}
           </Button>
         )}
-        {recipe.saveCount > 0 && <small>{recipe.saveCount} người đã lưu</small>}
+        <button
+          type="button"
+          className="vp-text-button"
+          onClick={() => go(user ? "chatbot" : "login")}
+        >
+          <MessageCircle size={15} aria-hidden="true" /> Hỏi Veggie dinh dưỡng / đổi nguyên liệu
+        </button>
         {reread}
       </footer>
       <p className="vp-crecipe-note">
-        Công thức do AI tóm từ bài của thành viên, chỉ để tham khảo. Món này không có trong kho công thức VeggieAI
-        và chưa được kiểm tra dinh dưỡng.
+        Tóm tắt tham khảo từ bài chia sẻ của thành viên, chưa nằm trong kho dinh dưỡng kiểm duyệt VeggieAI.
       </p>
       {error && <Notice error>{error}</Notice>}
     </section>
