@@ -12,7 +12,9 @@ public interface IChatService
     Task<ChatSessionDto> CreateSessionAsync(int userId, CreateChatSessionRequest req, CancellationToken ct = default);
     Task<IReadOnlyList<ChatSessionDto>> GetSessionsAsync(int userId, CancellationToken ct = default);
     Task<IReadOnlyList<ChatMessageDto>> GetMessagesAsync(int userId, int sessionId, CancellationToken ct = default);
-    Task<ChatReplyDto> SendAsync(int userId, int sessionId, string content, CancellationToken ct = default);
+    /// <param name="onProgress">Tùy chọn: nhận từng bước xử lý (dùng cho endpoint SSE hiển thị tiến độ).</param>
+    Task<ChatReplyDto> SendAsync(int userId, int sessionId, string content, CancellationToken ct = default,
+        Func<ChatProgressDto, Task>? onProgress = null);
     Task DeleteSessionAsync(int userId, int sessionId, CancellationToken ct = default);
 }
 
@@ -81,9 +83,53 @@ public class ChatService : IChatService
             .ToListAsync(ct);
     }
 
-    public async Task<ChatReplyDto> SendAsync(int userId, int sessionId, string content, CancellationToken ct = default)
+    public const string StepContext = "context";
+    public const string StepSearch = "search";
+    public const string StepSelect = "select";
+    public const string StepCompose = "compose";
+    public const string StepCheck = "check";
+
+    private static readonly Dictionary<string, string> StepLabels = new()
     {
+        [StepContext] = "Đọc ngữ cảnh cuộc trò chuyện",
+        [StepSearch] = "Tìm trong kho công thức & dinh dưỡng",
+        [StepSelect] = "AI chọn nguồn phù hợp",
+        [StepCompose] = "Soạn câu trả lời từ dữ liệu đã duyệt",
+        [StepCheck] = "Kiểm tra an toàn & lưu tin nhắn",
+    };
+
+    public async Task<ChatReplyDto> SendAsync(int userId, int sessionId, string content, CancellationToken ct = default,
+        Func<ChatProgressDto, Task>? onProgress = null)
+    {
+        string? current = null;
+        async Task Report(string step, string status, string? detail = null)
+        {
+            current = step;
+            if (onProgress is not null)
+                await onProgress(new ChatProgressDto(step, status, StepLabels[step], detail));
+        }
+
+        try
+        {
+            return await SendCoreAsync(userId, sessionId, content, Report, ct);
+        }
+        catch (Exception) when (onProgress is not null && current is not null && !ct.IsCancellationRequested)
+        {
+            // Đánh dấu bước đang chạy bị lỗi để UI dừng spinner đúng chỗ; lỗi vẫn được ném lên controller.
+            try { await onProgress(new ChatProgressDto(current, "error", StepLabels[current])); } catch { /* client đã ngắt */ }
+            throw;
+        }
+    }
+
+    private async Task<ChatReplyDto> SendCoreAsync(int userId, int sessionId, string content,
+        Func<string, string, string?, Task> report, CancellationToken ct)
+    {
+        var text = content.Trim();
+        if (text.Length == 0) throw new AppException("Nội dung tin nhắn không được để trống.");
+
+        // Kiểm tra quyền trước bước đầu tiên → lỗi 404/403 vẫn trả JSON bình thường thay vì sự kiện SSE.
         var session = await EnsureOwnedAsync(userId, sessionId, ct);
+        await report(StepContext, "running", null);
         var history = await _db.ChatMessages.AsNoTracking()
             .Where(m => m.SessionId == sessionId)
             .OrderByDescending(m => m.CreatedAt)
@@ -91,25 +137,49 @@ public class ChatService : IChatService
             .Take(HistoryMessages)
             .ToListAsync(ct);
         history.Reverse();
+        await report(StepContext, "done", (history.Count == 0 ? "Cuộc trò chuyện mới" : $"{history.Count} tin nhắn trước")
+            + (session.PlanId is null ? "" : " · kèm thực đơn của bạn"));
 
-        var text = content.Trim();
-        if (text.Length == 0) throw new AppException("Nội dung tin nhắn không được để trống.");
-
+        await report(StepSearch, "running", null);
         var hits = await ChatKnowledge.RetrieveAsync(_db, userId, text, session.PlanId, ct);
-        var selected = await SelectSourcesAsync(userId, text, history, hits, ct);
+        var allergenCount = (await _db.AllergenIngredientIdsAsync(userId, ct)).Count;
+        await report(StepSearch, "done", (hits.Count == 0 ? "Chưa thấy mục liên quan" : $"Tìm thấy {hits.Count} mục liên quan")
+            + (allergenCount > 0 ? " · đã loại món có nguyên liệu bạn dị ứng" : ""));
+
+        List<KnowledgeHit> selected;
+        if (hits.Count == 0)
+        {
+            selected = [];
+            await report(StepSelect, "skipped", "Không có nguồn để chọn");
+        }
+        else
+        {
+            await report(StepSelect, "running", _llm.IsConfigured ? null : "Chọn theo độ khớp tên món");
+            selected = await SelectSourcesAsync(userId, text, history, hits, ct);
+            await report(StepSelect, "done", selected.Count == 0
+                ? "Không có mục đủ khớp"
+                : string.Join(", ", selected.Select(hit => hit.Title).Take(3)));
+        }
+
+        await report(StepCompose, "running", null);
         var answer = await RenderVerifiedAnswerAsync(selected, userId, ct);
+        await report(StepCompose, "done", selected.Count == 0 ? "Chưa có nguồn phù hợp để trích" : $"Dựa trên {selected.Count} nguồn trong kho");
         var citations = ChatKnowledge.ToCitations(selected);
+
+        await report(StepCheck, "running", null);
         var userMsg = new ChatMessage { SessionId = sessionId, Sender = "user", Content = text };
         _db.ChatMessages.Add(userMsg);
 
         // SDD 3.19 (LI-01): câu hỏi liên quan y tế → luôn kèm khuyến cáo không thay thế tư vấn y khoa
-        if (IsMedicalTopic(text) && !answer.Contains(Disclaimer, StringComparison.Ordinal))
+        var medical = IsMedicalTopic(text);
+        if (medical && !answer.Contains(Disclaimer, StringComparison.Ordinal))
             answer += "\n\n" + Disclaimer;
 
         answer += ChatKnowledge.ToFooter(citations);
         var aiMsg = new ChatMessage { SessionId = sessionId, Sender = "ai", Content = answer };
         _db.ChatMessages.Add(aiMsg);
         await _db.SaveChangesAsync(ct);
+        await report(StepCheck, "done", medical ? "Đã kèm lưu ý tham khảo ý kiến bác sĩ" : null);
 
         return new ChatReplyDto(
             new ChatMessageDto(userMsg.Id, userMsg.Sender, userMsg.Content, userMsg.CreatedAt),
@@ -132,6 +202,10 @@ public class ChatService : IChatService
     {
         if (hits.Count == 0) return [];
         var folded = ChatKnowledge.Fold(text);
+        // Câu gợi ý mở (kể cả tin nhắn kèm kết quả quét ảnh): nếu AI không chọn được hoặc lỗi,
+        // vẫn trả các công thức khớp nguyên liệu nhất thay vì báo "chưa tìm thấy".
+        var openSuggestion = ChatKnowledge.WantsIdeas(folded);
+        var fallback = hits.Where(hit => hit.Type == "recipe").Take(3).ToList();
         var exact = hits.Where(hit => folded.Contains(ChatKnowledge.Fold(hit.Title), StringComparison.Ordinal)).ToList();
         if (exact.Any(hit => hit.Type == "recipe"))
             return exact.Where(hit => hit.Type == "recipe").Take(3).ToList();
@@ -169,9 +243,12 @@ public class ChatService : IChatService
                 {
                     using var json = JsonDocument.Parse(raw[first..(last + 1)]);
                     if (json.RootElement.TryGetProperty("sources", out var sources) && sources.ValueKind == JsonValueKind.Array)
-                        return sources.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Number && x.TryGetInt32(out _))
+                    {
+                        var picked = sources.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Number && x.TryGetInt32(out _))
                             .Select(x => x.GetInt32()).Where(index => index >= 1 && index <= hits.Count).Distinct().Take(3)
                             .Select(index => hits[index - 1]).ToList();
+                        if (picked.Count > 0 || namedRecipe || !openSuggestion) return picked;
+                    }
                 }
             }
             catch (Exception ex) when (!ct.IsCancellationRequested &&
@@ -181,7 +258,9 @@ public class ChatService : IChatService
             }
         }
 
-        return (namedRecipe ? hits : exact).Take(3).ToList();
+        if (namedRecipe) return hits.Take(3).ToList();
+        if (exact.Count > 0) return exact.Take(3).ToList();
+        return openSuggestion ? fallback : new List<KnowledgeHit>();
     }
 
     private async Task<string> RenderVerifiedAnswerAsync(List<KnowledgeHit> selected, int userId, CancellationToken ct)

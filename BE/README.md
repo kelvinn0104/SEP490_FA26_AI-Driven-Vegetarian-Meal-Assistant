@@ -193,6 +193,7 @@ dotnet run --project VeggieAI.API/VeggieAI.API.csproj
 - `GET /api/ingredients?search=&limit=20`: Tra nguyên liệu theo tên (không phân biệt dấu)
 - 🔒 `GET /api/scans?page=&pageSize=`, `DELETE /api/scans/{id}` (xóa cả file ảnh)
 - 🔒 Chat: AI lỗi/chưa cấu hình → HTTP 503, `errors[0]` = `AI_UNAVAILABLE` | `AI_NOT_CONFIGURED`, không lưu câu báo lỗi như tin AI
+- 🔒 Chat có tiến độ: `POST /api/chat/sessions/{id}/messages/stream` (cùng body `{ content }`) trả Server-Sent Events — `event: step` `{ step, status, label, detail }` với `step` = `context` | `search` | `select` | `compose` | `check`, `status` = `running` | `done` | `skipped` | `error`; kết thúc bằng `event: done` (`ChatReplyDto` như endpoint thường) hoặc `event: error` `{ message, status, code }`. Lỗi trước bước đầu (401, 400, 404 phiên chat) vẫn trả JSON. Web tự quay về `POST .../messages` nếu BE chưa có route này.
 - 🔒 `GET /api/notifications?unreadOnly=&page=&pageSize=` — thông báo thật khi bài/công thức được duyệt, có bình luận mới, báo cáo được xử lý
 
 ### Phân trang & lỗi
