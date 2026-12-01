@@ -242,7 +242,7 @@ function CommunitySaved({ flash, go }) {
     </>
   );
 }
-export function Nutrition({ initialDate }) {
+export function Nutrition({ initialDate, go, flash }) {
   const [date, setDate] = useState(initialDate || vietnamDate());
   const resource = useResource(
     (signal) => request(`/nutrition/daily?date=${date}`, undefined, undefined, signal),
@@ -259,13 +259,14 @@ export function Nutrition({ initialDate }) {
         kcalBurned: data.kcalBurned ?? "",
       });
   }, [data]);
-  const act = async (fn) => {
+  const act = async (fn, okMessage) => {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
       await fn();
       resource.reload();
+      if (okMessage) flash?.(okMessage);
     } catch (e) {
       setError(userError(e));
     } finally {
@@ -369,25 +370,34 @@ export function Nutrition({ initialDate }) {
                     </article>
                   ))
                 ) : (
-                  <p>
-                    Chưa có bữa ăn nào. Ghi nhận bữa đã ăn từ trang thực đơn.
-                  </p>
+                  <div className="vp-meal-log-empty">
+                    <p>
+                      Chưa có bữa ăn nào. Ghi nhận bữa đã ăn từ trang thực đơn.
+                    </p>
+                    {go && (
+                      <Button secondary onClick={() => go("planner")}>
+                        Mở thực đơn
+                      </Button>
+                    )}
+                  </div>
                 )}
               </section>
               <form
                 className="vp-panel"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  act(() =>
-                    request(
-                      "/nutrition/activity",
-                      {
-                        activityDate: date,
-                        steps: Number(activity.steps),
-                        kcalBurned: Number(activity.kcalBurned),
-                      },
-                      "PUT",
-                    ),
+                  act(
+                    () =>
+                      request(
+                        "/nutrition/activity",
+                        {
+                          activityDate: date,
+                          steps: Number(activity.steps),
+                          kcalBurned: Number(activity.kcalBurned),
+                        },
+                        "PUT",
+                      ),
+                    "Đã lưu vận động trong ngày.",
                   );
                 }}
               >
@@ -473,31 +483,33 @@ export function Notifications() {
                 {!n.isRead && <span className="vp-unread-label">Chưa đọc</span>}
               </h3>
               <p>{n.content}</p>
-              <time dateTime={n.createdAt}>{new Date(n.createdAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time>
-              {!n.isRead && (
-                <button
-                  className="vp-text-button"
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    setError("");
-                    try {
-                      await request(
-                        `/notifications/${n.id}/read`,
-                        undefined,
-                        "PATCH",
-                      );
-                      resource.reload();
-                    } catch (e) {
-                      setError(userError(e));
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  Đánh dấu đã đọc
-                </button>
-              )}
+              <div className="vp-notification-foot">
+                <time dateTime={n.createdAt}>{new Date(n.createdAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time>
+                {!n.isRead && (
+                  <button
+                    className="vp-text-button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      setError("");
+                      try {
+                        await request(
+                          `/notifications/${n.id}/read`,
+                          undefined,
+                          "PATCH",
+                        );
+                        resource.reload();
+                      } catch (e) {
+                        setError(userError(e));
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Đánh dấu đã đọc
+                  </button>
+                )}
+              </div>
             </article>
           ))
         ) : (

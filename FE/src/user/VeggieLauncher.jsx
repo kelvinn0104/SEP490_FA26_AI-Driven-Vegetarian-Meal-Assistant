@@ -69,7 +69,7 @@ export function VeggieLauncher({ go, screen, user }) {
     };
   }, []);
 
-  const hideOnMobileForm = narrow && (typing || ["create-post", "create-video", "post-detail"].includes(screen));
+  const hideOnMobileForm = narrow && (typing || ["create-post", "create-video", "post-detail", "user-profile", "user-settings"].includes(screen));
 
   const inPlanner = ["planner", "create-plan", "create-mealplan", "meal-history"].includes(screen);
   const inCommunity = ["community", "post-detail", "video-detail"].includes(screen);

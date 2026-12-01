@@ -1,10 +1,11 @@
 import { useAuth } from "../context/AuthContext";
 import { setStoredUser } from "../api/client";
 import { useState, useEffect, useRef } from "react";
-import { Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff } from "lucide-react";
 import { useResource, Button, Notice, PageHeading } from "./ui";
 import { listOf, userError, amount } from "./data";
 import { request } from "./api";
+
 const allergyNames = {
   peanut: "Đậu phộng (lạc)",
   soy: "Đậu nành",
@@ -13,6 +14,19 @@ const allergyNames = {
   mushroom: "Nấm",
   gluten: "Gluten (lúa mì và một số ngũ cốc)",
 };
+
+const bmiCategoryLabels = {
+  underweight: "Thiếu cân",
+  normal: "Cân nặng bình thường",
+  overweight: "Thừa cân",
+  obese: "Béo phì",
+};
+
+function bmiLabel(category) {
+  if (!category) return "";
+  return bmiCategoryLabels[String(category).trim().toLowerCase()] || category;
+}
+
 function allergyLabel(allergy) {
   return (
     allergy.nameVi ||
@@ -38,12 +52,13 @@ export function Profile({ flash, go }) {
   const saving = useRef(false);
   const [stage, setStage] = useState(1);
   const stageHeading = useRef(null);
+  const formCard = useRef(null);
   useEffect(() => {
     if (stage !== 2) return;
     stageHeading.current?.focus({ preventScroll: true });
-    stageHeading.current?.scrollIntoView({
+    formCard.current?.scrollIntoView({
       block: "start",
-      behavior: "instant",
+      behavior: "smooth",
     });
   }, [stage]);
   const [saved, setSaved] = useState(false);
@@ -150,74 +165,94 @@ export function Profile({ flash, go }) {
       </section>
     );
   return (
-    <>
+    <div className="vp-narrow vp-profile-shell">
+      <button type="button" className="vp-back vp-desktop-back" onClick={() => go("me")}>
+        <ArrowLeft size={17} /> Cá nhân
+      </button>
       <PageHeading title="Hồ sơ sức khỏe" />
-      <div className="vp-narrow">
-        <p>
-          {resource.data
-            ? "Kiểm tra thông tin đã lưu trước khi cập nhật."
-            : "Thêm chỉ số và dị ứng để tạo thực đơn theo nhu cầu của bạn."}
-        </p>
-        {resource.data && (
-          <details className="vp-saved-profile" open>
-            <summary>Chỉ số từ hồ sơ đã lưu</summary>
-            <section className="vp-profile-summary">
-              <div>
-                <span>BMI</span>
-                <strong>{amount(resource.data.bmi)}</strong>
-                <small>{resource.data.bmiCategory}</small>
-              </div>
-              <div>
-                <span>Nhu cầu mỗi ngày</span>
-                <strong>
-                  {amount(resource.data.tdee)} <small>kcal</small>
-                </strong>
-              </div>
-              <div>
-                <span>Mục tiêu đạm</span>
-                <strong>
-                  {amount(resource.data.targets?.proteinG)} <small>g</small>
-                </strong>
-              </div>
-            </section>
-          </details>
-        )}
-        {resource.data?.needsUpdate && (
-          <Notice>
-            Hồ sơ đã lâu chưa cập nhật. Kiểm tra lại chỉ số để thực đơn phù hợp
-            hơn.
-          </Notice>
-        )}
-        {resource.error && resource.error.status !== 404 && (
-          <Notice error>
-            {userError(resource.error)}{" "}
-            <button onClick={resource.reload}>Thử tải lại</button>
-          </Notice>
-        )}
-        {allergens.error && (
-          <Notice error>
-            Chưa tải được danh mục dị ứng.{" "}
-            <button onClick={allergens.reload}>Thử lại</button>
-          </Notice>
-        )}
-        {resource.loading && <p role="status">Đang tải hồ sơ…</p>}
-        <form className="vp-panel vp-profile-form" onSubmit={save}>
-          <div className="vp-flow-step" aria-live="polite">
-            <span>Bước {stage}/2</span>
-            <h2
-              ref={stageHeading}
-              tabIndex={-1}
-              className="vp-profile-stage-heading"
-            >
-              {stage === 1 ? "Chỉ số cơ thể" : "Nhu cầu và dị ứng"}
-            </h2>
-          </div>
-          <progress
-            className="vp-profile-progress"
-            value={stage}
-            max={2}
-            aria-label="Tiến trình hồ sơ"
-          />
+      <p className="vp-profile-lead">
+        {resource.data
+          ? "Kiểm tra thông tin đã lưu trước khi cập nhật."
+          : "Thêm chỉ số và dị ứng để tạo thực đơn theo nhu cầu của bạn."}
+      </p>
+      {resource.data && (
+        <details className="vp-saved-profile" open>
+          <summary>Chỉ số từ hồ sơ đã lưu</summary>
+          <section className="vp-profile-summary">
+            <div>
+              <span>BMI</span>
+              <strong>{amount(resource.data.bmi)}</strong>
+              <small>{bmiLabel(resource.data.bmiCategory)}</small>
+            </div>
+            <div>
+              <span>Nhu cầu mỗi ngày</span>
+              <strong>
+                {amount(resource.data.tdee)} <small>kcal</small>
+              </strong>
+            </div>
+            <div>
+              <span>Mục tiêu đạm</span>
+              <strong>
+                {amount(resource.data.targets?.proteinG)} <small>g</small>
+              </strong>
+            </div>
+          </section>
+        </details>
+      )}
+      {resource.data?.needsUpdate && (
+        <Notice>
+          Hồ sơ đã lâu chưa cập nhật. Kiểm tra lại chỉ số để thực đơn phù hợp hơn.
+        </Notice>
+      )}
+      {resource.error && resource.error.status !== 404 && (
+        <Notice error>
+          {userError(resource.error)}{" "}
+          <button onClick={resource.reload}>Thử tải lại</button>
+        </Notice>
+      )}
+      {allergens.error && (
+        <Notice error>
+          Chưa tải được danh mục dị ứng.{" "}
+          <button onClick={allergens.reload}>Thử lại</button>
+        </Notice>
+      )}
+      {resource.loading && <p role="status">Đang tải hồ sơ…</p>}
+      <form ref={formCard} className="vp-panel vp-profile-form" onSubmit={save}>
+        <div className="vp-profile-stepper" role="tablist" aria-label="Các bước hồ sơ">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={stage === 1}
+            onClick={() => { setError(""); setStage(1); }}
+          >
+            01 · Chỉ số cơ thể
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={stage === 2}
+            disabled={!resource.data && stage === 1}
+            onClick={() => { if (resource.data) { setError(""); setStage(2); } }}
+          >
+            02 · Nhu cầu & dị ứng
+          </button>
+        </div>
+        <div className="vp-flow-step" aria-live="polite">
+          <span>Bước {stage}/2</span>
+          <h2
+            ref={stageHeading}
+            tabIndex={-1}
+            className="vp-profile-stage-heading"
+          >
+            {stage === 1 ? "Chỉ số cơ thể" : "Nhu cầu và dị ứng"}
+          </h2>
+        </div>
+        <progress
+          className="vp-profile-progress"
+          value={stage}
+          max={2}
+          aria-label="Tiến trình hồ sơ"
+        />
           <fieldset
             className="vp-profile-fields"
             disabled={
@@ -398,55 +433,65 @@ export function Profile({ flash, go }) {
             )}
           </fieldset>
           {error && <Notice error>{error}</Notice>}
-          <Button
-            disabled={
-              busy ||
-              resource.loading ||
-              (!!resource.error && resource.error.status !== 404) ||
-              allergens.loading ||
-              !!allergens.error
-            }
-          >
-            {busy ? "Đang lưu…" : stage === 1 ? "Tiếp tục" : "Lưu hồ sơ"}
-          </Button>
-          {stage === 2 && (
-            <button
-              type="button"
-              className="vp-text-button"
-              disabled={busy}
-              onClick={() => setStage(1)}
+          <div className="vp-actions vp-profile-actions">
+            <Button
+              disabled={
+                busy ||
+                resource.loading ||
+                (!!resource.error && resource.error.status !== 404) ||
+                allergens.loading ||
+                !!allergens.error
+              }
             >
-              Quay lại chỉ số
-            </button>
-          )}
+              {busy ? "Đang lưu…" : stage === 1 ? "Tiếp tục" : "Lưu hồ sơ"}
+            </Button>
+            {stage === 2 && (
+              <button
+                type="button"
+                className="vp-text-button"
+                disabled={busy}
+                onClick={() => setStage(1)}
+              >
+                Quay lại chỉ số
+              </button>
+            )}
+          </div>
         </form>
-      </div>
-    </>
+    </div>
   );
 }
-export function Account({ user }) {
+export function Account({ user, go }) {
   const { setUser } = useAuth();
   const [name, setName] = useState(user.displayName || user.name || "");
   const [password, setPassword] = useState({
     currentPassword: "",
     newPassword: "",
+    confirmNewPassword: "",
   });
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const save = async (e, changePassword) => {
     e.preventDefault();
     if (busy) return;
+    if (changePassword && password.newPassword !== password.confirmNewPassword) {
+      setError("Mật khẩu mới xác nhận không khớp.");
+      return;
+    }
     setBusy(true);
     setMessage("");
     setError("");
     try {
       if (changePassword) {
-        await request("/Auth/change-password", password);
-        setPassword({ currentPassword: "", newPassword: "" });
-        setMessage("Đã đổi mật khẩu.");
+        await request("/Auth/change-password", {
+          currentPassword: password.currentPassword,
+          newPassword: password.newPassword,
+        });
+        setPassword({ currentPassword: "", newPassword: "", confirmNewPassword: "" });
+        setMessage("Đã đổi mật khẩu thành công.");
       } else {
         const saved = await request(
           "/Auth/me",
@@ -467,7 +512,12 @@ export function Account({ user }) {
     }
   };
   return (
-    <>
+    <div className="vp-settings-shell">
+      {go && (
+        <button type="button" className="vp-back vp-desktop-back" onClick={() => go("me")}>
+          <ArrowLeft size={17} /> Cá nhân
+        </button>
+      )}
       <PageHeading title="Tài khoản" />
       <div className="vp-settings-layout">
         {error && <Notice error>{error}</Notice>}
@@ -477,6 +527,7 @@ export function Account({ user }) {
           <label>
             Email
             <input value={user.email || ""} readOnly autoComplete="email" />
+            <span className="vp-field-hint">Email dùng để đăng nhập và nhận thông báo, không thể đổi.</span>
           </label>
           <label>
             Tên hiển thị
@@ -485,6 +536,7 @@ export function Account({ user }) {
               minLength={2}
               maxLength={100}
               value={name}
+              placeholder="Tên hiển thị của bạn"
               onChange={(e) => setName(e.target.value)}
             />
           </label>
@@ -525,7 +577,7 @@ export function Account({ user }) {
                 type={showNewPassword ? "text" : "password"}
                 autoComplete="new-password"
                 value={password.newPassword}
-                placeholder="Nhập mật khẩu mới"
+                placeholder="Tối thiểu 8 ký tự"
                 onChange={(e) =>
                   setPassword((p) => ({ ...p, newPassword: e.target.value }))
                 }
@@ -541,9 +593,41 @@ export function Account({ user }) {
               </button>
             </div>
           </label>
-          <Button disabled={busy}>Đổi mật khẩu</Button>
+          <label>
+            Xác nhận mật khẩu mới
+            <div className="vp-password-wrapper">
+              <input
+                required
+                minLength={8}
+                type={showConfirmPassword ? "text" : "password"}
+                autoComplete="new-password"
+                value={password.confirmNewPassword}
+                placeholder="Nhập lại mật khẩu mới"
+                onChange={(e) =>
+                  setPassword((p) => ({ ...p, confirmNewPassword: e.target.value }))
+                }
+              />
+              <button
+                type="button"
+                className="vp-password-toggle"
+                aria-label={showConfirmPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                title={showConfirmPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                onClick={() => setShowConfirmPassword((v) => !v)}
+              >
+                {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
+            {password.confirmNewPassword.length > 0 && (
+              <span className={`vp-field-hint ${password.newPassword === password.confirmNewPassword ? "is-ok" : "is-error"}`}>
+                {password.newPassword === password.confirmNewPassword ? "✓ Mật khẩu mới trùng khớp" : "Mật khẩu xác nhận chưa khớp"}
+              </span>
+            )}
+          </label>
+          <Button disabled={busy || (password.confirmNewPassword.length > 0 && password.newPassword !== password.confirmNewPassword)}>
+            Đổi mật khẩu
+          </Button>
         </form>
       </div>
-    </>
+    </div>
   );
 }

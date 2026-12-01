@@ -328,7 +328,7 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
   else if (screen === "scan") content = <Vision open={open} flash={flash} go={go} />;
   else if (screen === "user-profile")
     content = <Profile flash={flash} go={go} />;
-  else if (screen === "user-settings") content = <Account user={user} />;
+  else if (screen === "user-settings") content = <Account user={user} go={go} />;
   else if (
     screen === "create-post" &&
     routeId
@@ -374,7 +374,7 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
   else if (screen === "user-collection")
     content = <Collection open={open} flash={flash} go={go} />;
   else if (screen === "user-nutrition")
-    content = <Nutrition key={routeId} initialDate={/^\d{4}-\d{2}-\d{2}$/.test(routeId) ? routeId : undefined} />;
+    content = <Nutrition key={routeId} initialDate={/^\d{4}-\d{2}-\d{2}$/.test(routeId) ? routeId : undefined} go={go} flash={flash} />;
   else if (screen === "notifications") content = <Notifications />;
   else
     content = (
