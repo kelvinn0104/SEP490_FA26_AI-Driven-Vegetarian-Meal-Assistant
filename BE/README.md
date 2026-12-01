@@ -204,7 +204,11 @@ dotnet run --project VeggieAI.API/VeggieAI.API.csproj
 
 ### Lưu file
 - Mặc định lưu ổ đĩa server (`Storage:LocalRoot`, phục vụ ở `/uploads/...`) — **mất khi Render redeploy**.
-- Production nên dùng Cloudinary: `Storage__Provider=cloudinary`, `Storage__Cloudinary__CloudName`, `Storage__Cloudinary__ApiKey`, `Storage__Cloudinary__ApiSecret` (tùy chọn `Storage__Cloudinary__Folder`, mặc định `veggieai`).
+- Production nên dùng **Cloudflare R2** (khuyên dùng) hoặc Cloudinary, vì ổ đĩa Render mất file mỗi lần redeploy/restart.
+  - R2: `Storage__Provider=r2`, `Storage__R2__AccountId`, `Storage__R2__AccessKeyId`, `Storage__R2__SecretAccessKey`, `Storage__R2__Bucket`, `Storage__R2__PublicBaseUrl` (URL công khai `https://pub-….r2.dev` hoặc custom domain), tùy chọn `Storage__R2__Prefix` (mặc định `veggieai`). File lưu tại `{Prefix}/{posts|avatars|recipes|scans}/{yyyyMM}/{guid}.{ext}`, header `Cache-Control: public, max-age=31536000, immutable`. Gọi S3 API trực tiếp bằng chữ ký AWS SigV4, không cần NuGet.
+  - Cloudinary: `Storage__Provider=cloudinary`, `Storage__Cloudinary__CloudName`, `Storage__Cloudinary__ApiKey`, `Storage__Cloudinary__ApiSecret` (tùy chọn `Storage__Cloudinary__Folder`, mặc định `veggieai`).
+  - Thiếu biến nào → BE ghi cảnh báo `[Storage CẢNH BÁO]` và quay về ổ đĩa local. Kiểm tra `GET /api/health` → `durableFileStorage: true`.
+  - Ảnh cũ đã lưu dạng `/uploads/...` vẫn đọc từ ổ đĩa như trước (có thể đã mất nếu Render đã redeploy); ảnh mới đi lên R2.
 
 ### JWT
 - `Jwt__ExpiryDays` (mặc định 7): hạn access token. `Jwt__RefreshTokenDays` (mặc định 30): hạn refresh token.
