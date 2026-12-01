@@ -4,6 +4,7 @@ import {
   X,
   ArrowRight,
   CalendarDays,
+  MessageCircle,
   Users,
 } from "lucide-react";
 import { useResource, Button, State, Card, PageHeading } from "./ui";

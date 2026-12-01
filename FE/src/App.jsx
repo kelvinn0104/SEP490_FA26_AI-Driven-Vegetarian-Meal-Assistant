@@ -328,7 +328,7 @@ export default function App() {
   }
 
   return (
-    <PortalBoundary>
+    <PortalBoundary resetKey={currentScreen}>
       <React.Suspense
         fallback={
           <div role="status" style={{ padding: 40 }}>

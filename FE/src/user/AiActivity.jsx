@@ -29,7 +29,7 @@ export function AiActivity({ kind }) {
   const [slow, setSlow] = useState(false);
   const status = useRef(null);
   useEffect(() => {
-    if (kind === "generate" && matchMedia("(max-width: 800px)").matches) {
+    if (kind === "generate" && window.matchMedia?.("(max-width: 800px)").matches) {
       status.current?.scrollIntoView({ block: "nearest" });
     }
     const timer = setTimeout(() => setSlow(true), 12000);
