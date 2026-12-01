@@ -40,9 +40,10 @@ public class UploadsController : AiApiControllerBase
         return Ok(ApiResponse<UploadResultDto>.Ok(result, "Tải file thành công"));
     }
 
-    /// <summary>Tải ảnh nhanh lên wwwroot/uploads.</summary>
+    /// <summary>Tải nhanh ảnh công thức (trang admin). Lưu qua IFileStorage nên dùng R2/Cloudinary khi đã cấu hình.</summary>
     [HttpPost("image")]
-    public async Task<ActionResult<ApiResponse<UploadResultDto>>> UploadImage(IFormFile? file, [FromServices] IWebHostEnvironment env, CancellationToken ct)
+    public async Task<ActionResult<ApiResponse<UploadResultDto>>> UploadImage(IFormFile? file,
+        [FromServices] VeggieAI.Service.Services.AI.IFileStorage storage, CancellationToken ct)
     {
         if (file == null || file.Length == 0) throw new AppException("Vui lòng chọn tệp hình ảnh hợp lệ.", 400, "INVALID_FILE");
         if (file.Length > 5 * 1024 * 1024) throw new AppException("Kích thước ảnh không được vượt quá 5MB.", 400, "FILE_TOO_LARGE");
@@ -52,19 +53,9 @@ public class UploadsController : AiApiControllerBase
         if (string.IsNullOrWhiteSpace(ext) || !allowed.Contains(ext))
             throw new AppException("Chỉ hỗ trợ định dạng ảnh .jpg, .jpeg, .png, .webp hoặc .gif.", 400, "INVALID_EXTENSION");
 
-        var webRoot = env.WebRootPath ?? Path.Combine(env.ContentRootPath, "wwwroot");
-        var uploadDir = Path.Combine(webRoot, "uploads");
-        Directory.CreateDirectory(uploadDir);
-
-        var safeFileName = $"{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}{ext.ToLowerInvariant()}";
-        var fullPath = Path.Combine(uploadDir, safeFileName);
-
-        await using (var stream = new FileStream(fullPath, FileMode.Create))
-        {
-            await file.CopyToAsync(stream, ct);
-        }
-
-        var publicUrl = $"/uploads/{safeFileName}";
-        return Ok(ApiResponse<UploadResultDto>.Ok(new UploadResultDto(publicUrl, file.ContentType ?? "image/jpeg", file.Length, "image", false), "Tải ảnh lên thành công"));
+        await using var stream = file.OpenReadStream();
+        var url = await storage.SaveAsync(stream, "upload" + ext.ToLowerInvariant(), "recipes", ct);
+        return Ok(ApiResponse<UploadResultDto>.Ok(
+            new UploadResultDto(url, file.ContentType ?? "image/jpeg", file.Length, "image", storage.IsDurable), "Tải ảnh lên thành công"));
     }
 }
