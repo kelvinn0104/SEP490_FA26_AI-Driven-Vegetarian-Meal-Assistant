@@ -13,7 +13,7 @@
 
 ## Thực đơn và linh vật
 
-- Tạo nhanh chọn 1, 3 hoặc 7 ngày, mặc định 3 ngày. BE ghép món trực tiếp từ kho đã duyệt theo hồ sơ và chế độ chọn món. Tùy chỉnh cho phép chọn mục tiêu riêng, số ngày khác và thêm lưu ý cho AI. Cả hai lưu bản nháp để người dùng duyệt trước khi áp dụng.
+- Tạo nhanh chọn 1, 3 hoặc 7 ngày, mặc định 3 ngày, với ba bữa chính từ hôm nay. Tùy chỉnh chọn ngày, bữa chính và cách chọn món. Mục tiêu và sở thích nằm trong mục thu gọn. Cả hai lưu bản nháp để người dùng duyệt trước khi áp dụng. Bữa phụ đã lưu vẫn hiện trong lịch sử.
 - Người dùng xác nhận trước khi kích hoạt hoặc dừng thực đơn. Khi kích hoạt, BE kiểm lại ngày kết thúc, món hợp lệ và dị ứng. Thực đơn active trùng ngày ngừng áp dụng. Nhật ký giữ nguyên. Web chỉ cho ghi bữa từ thực đơn đang dùng hoặc đã hoàn thành, tới ngày hiện tại.
 - Mỗi ngày có thể thêm món từ kho hoặc món đã lưu. Từng bữa có thể đổi ngày, loại bữa, khẩu phần, công thức hoặc nhờ Veggie đổi món. Bữa đã ghi chỉnh trong Nhật ký. Danh sách đi chợ cập nhật theo thực đơn mới.
 - Từ một ngày hoặc bữa, mở Chat với thực đơn được gắn và câu hỏi điền sẵn, chờ người dùng bấm gửi. Trong Chat có thể chọn thực đơn đã lưu và mở lại đúng lịch. Menu Veggie thay đổi thao tác theo trang, gồm kho món, cộng đồng, nhật ký và thực đơn.

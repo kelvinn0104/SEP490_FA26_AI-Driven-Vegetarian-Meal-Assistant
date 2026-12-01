@@ -312,7 +312,6 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
         hasProfile={user?.hasHealthProfile}
         create={["create-plan", "create-mealplan"].includes(screen)}
         scanId={screen === "create-plan" ? numericId : undefined}
-        initialQuick={screen === "create-plan" && routeId === "quick"}
         initialPlanId={screen === "planner" ? numericId : null}
         initialDate={routeDate}
       />

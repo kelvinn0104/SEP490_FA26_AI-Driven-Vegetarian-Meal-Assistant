@@ -349,10 +349,6 @@
   max-width: 980px;
   margin: auto;
 }
-.vp-plan-fields > legend {
-  font: 500 23px/1.35 var(--font-editorial);
-  margin: 0 0 16px;
-}
 .vp-plan-date-fields {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
@@ -371,17 +367,6 @@
   flex-wrap: wrap;
   gap: 8px 16px;
   margin-top: 16px;
-}
-.vp-plan-fields > small {
-  display: block;
-  font-size: 12px;
-  margin-top: 18px;
-}
-.vp-plan-form-actions > .vp-text-button {
-  font-size: 12px;
-}
-.vp-days-shortcuts {
-  margin: 0 0 16px;
 }
 .vp-plan-intro {
   padding: 30px;
@@ -2757,8 +2742,50 @@
   border-color: var(--line);
   color: var(--green);
 }
-.vp-plan-quick-summary { margin: 4px 0; color: var(--muted); font-size: 14px; }
-.vp-plan-settings > summary {
+.vp-planner-layout.vp-plan-create {
+  display: block;
+  max-width: 640px;
+  margin-inline: auto;
+}
+.vp-plan-quick-intro {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-block: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--theme-tint);
+}
+.vp-plan-quick-art {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 56px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--mint);
+  --veggie-size: 53px;
+}
+.vp-plan-quick-intro h2 { margin: 0; font-size: 20px; }
+.vp-plan-quick-intro p { margin: 3px 0 0; color: var(--muted); font-size: 14px; }
+.vp-plan-quick-days {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.vp-plan-quick-days button {
+  min-height: 48px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+}
+.vp-plan-quick-days button[aria-pressed="true"] { border-color: var(--green); background: var(--mint); color: var(--green); }
+.vp-plan-create .vp-plan-form-actions > .vp-button { width: 100%; }
+.vp-plan-settings { margin-top: 16px; }
+.vp-plan-preferences > summary {
   min-height: 44px;
   margin-bottom: 4px;
   padding-block: 11px;
@@ -2766,7 +2793,6 @@
   color: var(--green);
   cursor: pointer;
 }
-.vp-plan-settings > :is(label, .vp-plan-options, .vp-plan-date-fields) { margin-top: 12px; }
 .vp-plan-day-heading {
   display: flex;
   flex-wrap: wrap;
@@ -2896,8 +2922,7 @@
 .vp-veggie-menu-actions .vp-text-button { display: flex; align-items: center; gap: 7px; min-height: 44px; }
 .vp-plan-options { display: grid; gap: 8px; margin: 14px 0; }
 .vp-plan-options > span { color: var(--ink); font-weight: 650; }
-.vp-plan-slots, .vp-plan-styles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.vp-plan-styles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.vp-plan-slots, .vp-plan-styles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .vp-plan-options button {
   display: grid;
   justify-items: start;
@@ -2914,20 +2939,12 @@
 .vp-plan-options button svg { color: var(--green); }
 .vp-plan-options button[aria-pressed="true"] { background: var(--mint); border-color: var(--green); }
 .vp-plan-options button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
-.vp-plan-options button small { color: var(--muted); font-size: .73rem; line-height: 1.35; }
-.vp-plan-options button strong { font-size: .86rem; }
-.vp-veggie-plan-preview { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; padding: 18px; }
-.vp-plan-preview-art { display: grid; place-items: center; border-radius: 50%; background: var(--mint); }
-.vp-veggie-plan-preview h2, .vp-veggie-plan-preview p { margin: 0; }
-.vp-veggie-plan-preview ul { grid-column: 1 / -1; padding: 0; margin: 4px 0 0; list-style: none; font-size: .88rem; }
-.vp-veggie-plan-preview li, .vp-plan-recipe-facts span { display: flex; gap: 6px; align-items: center; }
-.vp-veggie-plan-preview li svg { color: var(--green); }
+.vp-plan-recipe-facts span { display: flex; gap: 6px; align-items: center; }
 .vp-plan-recipe-facts { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; }
 .vp-plan-recipe-facts span { color: var(--green); font-size: .75rem; }
 .vp-plan-target-note { color: var(--muted); font-size: .85rem; }
 @media (max-width: 420px) {
   .vp-plan-options button { padding: 8px; }
-  .vp-plan-options button small { font-size: .7rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .vp-veggie[data-pose="land"] { animation: none; background-position-x: 100%; }
@@ -2935,7 +2952,6 @@
 }
 
 .vp-plan-slots button[aria-pressed="true"]:disabled { opacity: 1; cursor: default; }
-.vp-veggie-plan-preview li { padding: 5px 0; border: 0; }
 @media (max-width: 480px) {
   .vp-veggie-launcher { --veggie-size: 44px; width: 50px; height: 50px; }
 }
