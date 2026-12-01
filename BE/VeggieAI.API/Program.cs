@@ -132,14 +132,21 @@ builder.Services.Configure<VeggieAI.Model.DTOs.AiOptions>(
 builder.Services.AddHttpClient<VeggieAI.Service.Services.AI.GeminiProvider>();
 builder.Services.AddHttpClient<VeggieAI.Service.Services.AI.OpenAiProvider>();
 builder.Services.AddScoped<VeggieAI.Service.Services.AI.ILlmClient, VeggieAI.Service.Services.AI.LlmClient>();
-// Lưu file: Storage:Provider = cloudinary (bền qua redeploy, nên dùng trên Render) | local (mặc định, ổ đĩa server)
+// Lưu file: Storage:Provider = r2 (Cloudflare R2) | cloudinary — bền qua redeploy, nên dùng trên Render
+//           | local (mặc định, ổ đĩa server — mất file khi Render redeploy/restart)
 var storageProvider = (builder.Configuration["Storage:Provider"] ?? "local").Trim().ToLowerInvariant();
-if (storageProvider == "cloudinary" && VeggieAI.Service.Services.AI.CloudinaryFileStorage.IsConfigured(builder.Configuration))
+if (storageProvider == "r2" && VeggieAI.Service.Services.AI.R2FileStorage.IsConfigured(builder.Configuration))
+{
+    builder.Services.AddSingleton<VeggieAI.Service.Services.AI.IFileStorage, VeggieAI.Service.Services.AI.R2FileStorage>();
+}
+else if (storageProvider == "cloudinary" && VeggieAI.Service.Services.AI.CloudinaryFileStorage.IsConfigured(builder.Configuration))
 {
     builder.Services.AddSingleton<VeggieAI.Service.Services.AI.IFileStorage, VeggieAI.Service.Services.AI.CloudinaryFileStorage>();
 }
 else
 {
+    if (storageProvider == "r2")
+        Console.WriteLine("[Storage CẢNH BÁO] Storage:Provider=r2 nhưng thiếu AccountId/AccessKeyId/SecretAccessKey/Bucket/PublicBaseUrl (https) → dùng ổ đĩa local.");
     if (storageProvider == "cloudinary")
         Console.WriteLine("[Storage CẢNH BÁO] Storage:Provider=cloudinary nhưng thiếu CloudName/ApiKey/ApiSecret → dùng ổ đĩa local.");
     builder.Services.AddSingleton<VeggieAI.Service.Services.AI.IFileStorage, VeggieAI.Service.Services.AI.LocalFileStorage>();
