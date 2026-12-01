@@ -267,7 +267,8 @@ builder.Services.AddCors(options =>
     {
         policy.AllowAnyOrigin()
               .AllowAnyMethod()
-              .AllowAnyHeader();
+              .AllowAnyHeader()
+              .WithExposedHeaders("Retry-After");
     });
 
     options.AddPolicy("ConfiguredCors", policy =>
@@ -277,6 +278,7 @@ builder.Services.AddCors(options =>
             policy.WithOrigins(configuredOrigins)
                   .AllowAnyMethod()
                   .AllowAnyHeader()
+                  .WithExposedHeaders("Retry-After")
                   .AllowCredentials();
         }
         else
@@ -284,6 +286,7 @@ builder.Services.AddCors(options =>
             policy.SetIsOriginAllowed(_ => true)
                   .AllowAnyMethod()
                   .AllowAnyHeader()
+                  .WithExposedHeaders("Retry-After")
                   .AllowCredentials();
         }
     });

@@ -214,6 +214,7 @@ CREATE TABLE "ChatMessage" (
     "SessionId"  INT NOT NULL REFERENCES "ChatSession"("Id") ON DELETE CASCADE,
     "Sender"     VARCHAR(10) NOT NULL CHECK ("Sender" IN ('user', 'ai')),
     "Content"    TEXT NOT NULL,
+    "CitationsJson" TEXT,
     "CreatedAt"  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

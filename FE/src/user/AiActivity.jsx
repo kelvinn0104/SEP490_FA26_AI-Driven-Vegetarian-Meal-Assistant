@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CalendarDays, MessageCircle, ScanLine, Shuffle } from "lucide-react";
+import { VeggieMascot } from "./VeggieMascot";
 
 const activities = {
   generate: [
@@ -28,7 +29,7 @@ export function AiActivity({ kind }) {
   const [slow, setSlow] = useState(false);
   const status = useRef(null);
   useEffect(() => {
-    if (kind === "generate" && matchMedia("(max-width: 800px)").matches) {
+    if (kind === "generate" && window.matchMedia?.("(max-width: 800px)").matches) {
       status.current?.scrollIntoView({ block: "nearest" });
     }
     const timer = setTimeout(() => setSlow(true), 12000);
@@ -44,12 +45,7 @@ export function AiActivity({ kind }) {
       aria-atomic="true"
     >
       <span className="vp-ai-art" aria-hidden="true">
-        <img
-          src="/images/brand/basil-sprout.webp"
-          alt=""
-          width="64"
-          height="64"
-        />
+        <VeggieMascot active />
         <Icon size={16} />
       </span>
       <div className="vp-ai-copy">

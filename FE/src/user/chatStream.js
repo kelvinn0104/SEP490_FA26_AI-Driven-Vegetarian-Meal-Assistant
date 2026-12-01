@@ -10,7 +10,7 @@ import { request } from "./api";
 /**
  * Gửi tin nhắn chat qua endpoint SSE `/chat/sessions/{id}/messages/stream` để nhận từng bước AI đang làm.
  * BE gửi: `event: step` (ChatProgressDto) nhiều lần → `event: done` (ChatReplyDto) hoặc `event: error`.
- * Nếu BE chưa có endpoint stream (bản deploy cũ → 404/405 hoặc không trả text/event-stream),
+ * Nếu BE chưa có endpoint stream (bản deploy cũ → 404/405),
  * tự gửi lại bằng POST `/chat/sessions/{id}/messages` như trước.
  */
 export async function sendChatMessage(sessionId, content, { onStep, signal } = {}) {
@@ -25,6 +25,7 @@ export async function sendChatMessage(sessionId, content, { onStep, signal } = {
 async function streamChat(sessionId, content, onStep, signal) {
   const controller = new AbortController();
   let timeout;
+  let reader;
   const arm = () => {
     clearTimeout(timeout);
     // Hết 90s không có sự kiện mới → hủy (cùng giới hạn với request thường).
@@ -52,19 +53,21 @@ async function streamChat(sessionId, content, onStep, signal) {
     const type = response.headers.get("content-type") || "";
     if (!response.ok) throw await httpError(response, type, token);
     if (!type.includes("text/event-stream") || !response.body) {
-      const error = new Error("Máy chủ chưa hỗ trợ hiển thị tiến độ.");
-      error.streamUnsupported = true;
-      throw error;
+      if (type.includes("json")) {
+        const reply = unwrap(await response.json());
+        if (reply?.aiMessage) return reply;
+      }
+      throw new Error("Máy chủ chưa xác nhận được câu trả lời.");
     }
 
-    const reader = response.body.getReader();
+    reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
     for (;;) {
       const { value, done } = await reader.read();
-      if (done) break;
-      arm();
-      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+      if (!done) arm();
+      buffer += decoder.decode(value, { stream: !done });
+      buffer = buffer.replace(/\r\n/g, "\n").replace(done ? /\r/g : /\r(?!$)/g, "\n");
       let cut;
       while ((cut = buffer.indexOf("\n\n")) >= 0) {
         const raw = buffer.slice(0, cut);
@@ -82,9 +85,11 @@ async function streamChat(sessionId, content, onStep, signal) {
           throw error;
         }
       }
+      if (done) break;
     }
     throw new Error("Kết nối bị ngắt trước khi trợ lý trả lời xong. Bạn có thể thử lại.");
   } finally {
+    reader?.cancel().catch(() => {});
     clearTimeout(timeout);
     signal?.removeEventListener("abort", abort);
   }

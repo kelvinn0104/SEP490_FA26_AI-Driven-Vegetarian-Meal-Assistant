@@ -84,9 +84,18 @@ public class MealPlanService : IMealPlanService
         if (!Statuses.Contains(s)) throw new AppException("Trạng thái không hợp lệ. Cho phép: " + string.Join(", ", Statuses));
 
         var plan = await OwnPlanAsync(userId, planId, ct);
-        plan.Status = s;
         if (s == "active")
         {
+            if (plan.EndDate < AiMappers.TodayVn())
+                throw AppException.Conflict("Thực đơn đã qua ngày kết thúc. Hãy tạo thực đơn cho các ngày sắp tới.");
+            var scheduled = await _db.MealPlanItems.Where(i => i.PlanId == plan.Id)
+                .Select(i => i.RecipeId).Distinct().ToListAsync(ct);
+            if (scheduled.Count == 0)
+                throw AppException.Conflict("Thêm ít nhất một món trước khi dùng thực đơn này.");
+            var allergens = await _db.AllergenIngredientIdsAsync(userId, ct);
+            var eligible = await _db.Recipes.EligibleForPlan(allergens).CountAsync(r => scheduled.Contains(r.Id), ct);
+            if (eligible != scheduled.Count)
+                throw AppException.Conflict("Thực đơn có món không còn phù hợp với hồ sơ hoặc kho đã duyệt. Đổi món trước khi áp dụng.");
             // SDD 3.15: kích hoạt thực đơn mới thì hủy các thực đơn active khác trùng khoảng ngày
             var overlapping = await _db.MealPlans
                 .Where(p => p.UserId == userId && p.Id != plan.Id && p.Status == "active"
@@ -94,6 +103,7 @@ public class MealPlanService : IMealPlanService
                 .ToListAsync(ct);
             foreach (var o in overlapping) o.Status = "cancelled";
         }
+        plan.Status = s;
         await _db.SaveChangesAsync(ct);
         return await AiMealPlanner.BuildDetailAsync(_db, userId, planId, ct);
     }
@@ -172,6 +182,9 @@ public class MealPlanService : IMealPlanService
         var plan = await OwnPlanAsync(userId, planId, ct);
         var item = await _db.MealPlanItems.FirstOrDefaultAsync(i => i.Id == itemId && i.PlanId == planId, ct)
                    ?? throw AppException.NotFound("Món trong thực đơn");
+
+        if (await _db.MealLogs.AnyAsync(l => l.UserId == userId && l.PlanItemId == item.Id, ct))
+            throw AppException.Conflict("Bữa này đã ghi vào nhật ký. Chỉnh khẩu phần đã ăn trong Nhật ký.");
 
         if (req.PlanDate is DateOnly d)
         {

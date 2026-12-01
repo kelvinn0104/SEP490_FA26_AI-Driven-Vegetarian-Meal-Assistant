@@ -43,6 +43,10 @@ public class AiMealPlanner : IAiMealPlanner
         var targets = goal == profile.HealthGoal ? profile.Targets() : await TargetsForGoalAsync(profile, goal, ct);
 
         var mealTypes = NormalizeMealTypes(req.MealTypes);
+        targets = targets.Scale(MealCoverage(mealTypes)).Rounded();
+        var style = req.SelectionStyle ?? "balanced";
+        if (style is not ("balanced" or "variety" or "saved"))
+            throw new AppException("Cách chọn món không hợp lệ.");
         var start = req.StartDate ?? AiMappers.TodayVn().AddDays(1);
         var dates = Enumerable.Range(0, req.Days).Select(start.AddDays).ToList();
 
@@ -52,9 +56,9 @@ public class AiMealPlanner : IAiMealPlanner
             foreach (var id in await ScanIngredientIdsAsync(userId, req.ScanId.Value, ct)) preferred.Add(id);
         }
 
-        var candidates = await LoadCandidatesAsync(userId, preferred, ct);
-        if (candidates.Count < 3)
-            throw new AppException("Chưa đủ công thức đã duyệt (published) phù hợp với dị ứng của bạn để lập thực đơn.");
+        var candidates = await LoadCandidatesAsync(userId, preferred, ct, style == "saved");
+        if (candidates.Count < mealTypes.Count)
+            throw new AppException("Chưa đủ món đã duyệt phù hợp với hồ sơ dị ứng để xếp riêng món cho từng bữa. Bạn có thể chọn ít bữa hơn.");
 
         var notices = new List<string>();
         var attempts = 0;
@@ -62,9 +66,12 @@ public class AiMealPlanner : IAiMealPlanner
         Dictionary<DateOnly, List<PlannedMeal>>? plan = null;
         List<string> lastErrors = new();
 
-        if (_llm.IsConfigured)
+        if (!req.Quick && _llm.IsConfigured)
         {
-            var llmCandidates = candidates.Take(MaxCandidatesForLlm).ToList();
+            var candidatesByMeal = mealTypes.Select(mt => RankForMeal(candidates, mt,
+                targets.Kcal * MealShare(mt, mealTypes), style: style).Take(MaxCandidatesForLlm / mealTypes.Count));
+            var llmCandidates = candidatesByMeal.SelectMany(x => x).DistinctBy(c => c.Id)
+                .Concat(candidates).DistinctBy(c => c.Id).Take(MaxCandidatesForLlm).ToList();
             var byId = llmCandidates.ToDictionary(c => c.Id);
 
             // Thực đơn dài được chia thành các lô <= LlmChunkDays ngày, gọi AI song song có giới hạn rồi ghép lại
@@ -78,7 +85,7 @@ public class AiMealPlanner : IAiMealPlanner
                 {
                     if (Volatile.Read(ref aiDown))
                         return new ChunkResult(null, new(), new(), null, null, 0);
-                    var r = await RunLlmChunkAsync(userId, profile, goal, targets, mealTypes, chunk, llmCandidates, byId, preferred, req.Note, ct);
+                    var r = await RunLlmChunkAsync(userId, profile, goal, targets, mealTypes, chunk, llmCandidates, byId, preferred, style, req.Note, ct);
                     if (r.Notices.Count > 0) Volatile.Write(ref aiDown, true);
                     return r;
                 }
@@ -106,11 +113,12 @@ public class AiMealPlanner : IAiMealPlanner
             if (plan is not null && lastErrors.Count > 0)
                 notices.Add($"AI chưa đạt đủ ràng buộc sau {attempts} lần ({lastErrors.Count} lỗi) — hệ thống đã tự chỉnh khẩu phần/bổ sung món.");
         }
-        else notices.Add("Chưa cấu hình API key AI → dùng thuật toán rule-based.");
+        else if (!req.Quick) notices.Add("Veggie đã xếp món trực tiếp từ kho công thức theo bữa và hồ sơ của bạn.");
 
         var fallbackUsed = plan is null;
         plan ??= new Dictionary<DateOnly, List<PlannedMeal>>();
-        FillMissing(plan, dates, mealTypes, candidates, targets.Kcal, ref fallbackUsed);
+        FillMissing(plan, dates, mealTypes, candidates, targets.Kcal, style, ref fallbackUsed);
+        if (style == "variety") DiversifyAdjacentDays(plan, dates, candidates);
         foreach (var d in dates) TuneServings(plan[d], targets.Kcal);
 
         var generatedBy = aiLabel is null ? "rule-based" : fallbackUsed ? $"ai:{aiLabel}+rule-based" : $"ai:{aiLabel}";
@@ -135,7 +143,10 @@ public class AiMealPlanner : IAiMealPlanner
         await _db.SaveChangesAsync(ct);
 
         var detail = await BuildDetailAsync(_db, userId, entity.Id, ct);
-        return new GeneratedMealPlanDto(detail, generatedBy, notes, attempts, finalWarnings);
+        var used = detail.Days.SelectMany(d => d.Meals).Select(m => m.RecipeId).ToHashSet();
+        var reasons = candidates.Where(c => used.Contains(c.Id) && (c.IsSaved || c.PreferredOverlap > 0))
+            .Select(c => new RecipeSelectionDto(c.Id, c.IsSaved, c.PreferredOverlap)).ToList();
+        return new GeneratedMealPlanDto(detail, generatedBy, notes, attempts, finalWarnings, new(style, reasons));
     }
 
     private sealed record ChunkResult(Dictionary<DateOnly, List<PlannedMeal>>? Plan, List<string> Errors, List<string> Notices,
@@ -143,7 +154,7 @@ public class AiMealPlanner : IAiMealPlanner
 
     private async Task<ChunkResult> RunLlmChunkAsync(int userId, HealthProfile profile, string goal, NutrientAmountsDto targets,
         List<string> mealTypes, List<DateOnly> dates, List<Candidate> llmCandidates, Dictionary<int, Candidate> byId,
-        HashSet<int> preferred, string? note, CancellationToken ct)
+        HashSet<int> preferred, string style, string? note, CancellationToken ct)
     {
         var attempts = 0;
         var notices = new List<string>();
@@ -164,7 +175,7 @@ public class AiMealPlanner : IAiMealPlanner
                     Temperature = 0.5,
                     MaxOutputTokens = 4096,
                     SystemPrompt = SystemPromptPlanner,
-                    Messages = BuildPlannerMessages(profile, goal, targets, mealTypes, dates, llmCandidates, preferred, note, feedback, lastRaw),
+                    Messages = BuildPlannerMessages(profile, goal, targets, mealTypes, dates, llmCandidates, preferred, style, note, feedback, lastRaw),
                 }, ct);
                 lastRaw = res.Text;
                 var parsed = LlmJson.Parse<LlmPlan>(res.Text) ?? throw new JsonException("empty");
@@ -194,6 +205,8 @@ public class AiMealPlanner : IAiMealPlanner
         var item = await _db.MealPlanItems.Include(i => i.Recipe).Include(i => i.MealPlan)
             .FirstOrDefaultAsync(i => i.Id == itemId && i.PlanId == planId && i.MealPlan!.UserId == userId, ct)
             ?? throw AppException.NotFound("Món trong thực đơn");
+        if (await _db.MealLogs.AnyAsync(log => log.UserId == userId && log.PlanItemId == itemId, ct))
+            throw AppException.Conflict("Bữa này đã được ghi vào nhật ký. Xóa bản ghi trước nếu cần đổi món trong thực đơn.");
         var sameDay = await _db.MealPlanItems.Where(i => i.PlanId == planId && i.PlanDate == item.PlanDate && i.Id != item.Id)
             .Select(i => i.RecipeId).ToListAsync(ct);
 
@@ -258,8 +271,7 @@ public class AiMealPlanner : IAiMealPlanner
 
             if (chosen is null)
             {
-                chosen = RankForMeal(candidates, item.MealType, kcalTarget).Skip(Random.Shared.Next(0, 3)).FirstOrDefault()
-                         ?? candidates.First();
+                chosen = RankForMeal(candidates, item.MealType, kcalTarget).First();
                 servings = ClampServings(kcalTarget / Math.Max(1, chosen.Kcal));
             }
             if (req.Servings is decimal s1) servings = ClampManualServings(s1);
@@ -337,8 +349,9 @@ public class AiMealPlanner : IAiMealPlanner
                     i.Recipe.ImageUrl, i.Recipe.PerServing().Scale(i.Servings).Rounded()))
                 .ToList();
             var total = meals.Aggregate(NutrientAmountsDto.Zero, (acc, m) => acc.Add(m.Nutrition)).Rounded();
-            var dev = targets.Kcal == 0 ? 0 : Math.Round((total.Kcal - targets.Kcal) / targets.Kcal * 100, 1);
-            days.Add(new MealPlanDayDto(d, meals, total, targets.Kcal, dev));
+            var dayTarget = Math.Round(targets.Kcal * MealCoverage(meals.Select(m => m.MealType)), 1);
+            var dev = dayTarget == 0 ? 0 : Math.Round((total.Kcal - dayTarget) / dayTarget * 100, 1);
+            days.Add(new MealPlanDayDto(d, meals, total, dayTarget, dev));
         }
         return new MealPlanDetailDto(plan.Id, plan.StartDate, plan.EndDate, plan.HealthGoal, plan.Status, plan.CreatedAt,
             targets, days, hasList);
@@ -352,7 +365,7 @@ public class AiMealPlanner : IAiMealPlanner
         "Ưu tiên công thức dùng nguyên liệu người dùng đang có (đánh dấu ★). Luôn trả lời bằng JSON hợp lệ đúng schema, không thêm văn bản khác.";
 
     private static List<LlmMessage> BuildPlannerMessages(HealthProfile p, string goal, NutrientAmountsDto t, List<string> mealTypes,
-        List<DateOnly> dates, List<Candidate> candidates, HashSet<int> preferred, string? note, string? feedback, string? lastRaw)
+        List<DateOnly> dates, List<Candidate> candidates, HashSet<int> preferred, string style, string? note, string? feedback, string? lastRaw)
     {
         var sb = new StringBuilder();
         sb.AppendLine("## Hồ sơ người dùng");
@@ -362,6 +375,8 @@ public class AiMealPlanner : IAiMealPlanner
         sb.AppendLine($"- Mục tiêu MỖI NGÀY: {t.Kcal:0} kcal, protein {t.ProteinG:0} g, carb {t.CarbG:0} g, fat {t.FatG:0} g, " +
                       $"sắt {t.IronMg} mg, B12 {t.B12Mcg} mcg, canxi {t.CalciumMg} mg, kẽm {t.ZincMg} mg");
         sb.AppendLine("- Danh sách đã loại sẵn các món chứa chất gây dị ứng của người dùng.");
+        if (style == "saved") sb.AppendLine("- Ưu tiên các món có nhãn [Đã lưu] khi phù hợp bữa và mục tiêu.");
+        if (style == "variety") sb.AppendLine("- Tránh lặp lại cùng công thức giữa hai ngày liên tiếp nếu có lựa chọn phù hợp.");
         if (!string.IsNullOrWhiteSpace(note)) sb.AppendLine($"- Yêu cầu thêm của người dùng: {note}");
         sb.AppendLine();
         sb.AppendLine("## Yêu cầu");
@@ -391,7 +406,7 @@ public class AiMealPlanner : IAiMealPlanner
     {
         sb.AppendLine("id | món | loại | kcal | P g | C g | F g | Fe mg | B12 mcg | Ca mg | Zn mg | nguyên liệu chính");
         foreach (var c in list)
-            sb.AppendLine($"{c.Id} | {(c.PreferredOverlap > 0 ? "★ " : "")}{c.Title} | {c.Category} | {c.Kcal:0} | {c.Nutrition.ProteinG:0.#} | " +
+            sb.AppendLine($"{c.Id} | {(c.PreferredOverlap > 0 ? "★ " : "")}{(c.IsSaved ? "[Đã lưu] " : "")}{c.Title} | {c.Category} | {c.Kcal:0} | {c.Nutrition.ProteinG:0.#} | " +
                           $"{c.Nutrition.CarbG:0.#} | {c.Nutrition.FatG:0.#} | {c.Nutrition.IronMg:0.#} | {c.Nutrition.B12Mcg:0.##} | " +
                           $"{c.Nutrition.CalciumMg:0} | {c.Nutrition.ZincMg:0.#} | {string.Join(", ", c.IngredientNames.Take(5))}");
     }
@@ -411,7 +426,7 @@ public class AiMealPlanner : IAiMealPlanner
                 if (!mealTypes.Contains(mt)) { errors.Add($"{d}: bữa '{m.MealType}' không nằm trong yêu cầu."); continue; }
                 if (m.RecipeId is null || !byId.ContainsKey(m.RecipeId.Value)) { errors.Add($"{d} {mt}: recipeId {m.RecipeId} không có trong danh sách."); continue; }
                 if (meals.Any(x => x.MealType == mt)) { errors.Add($"{d}: bữa {mt} bị lặp."); continue; }
-                if (meals.Any(x => x.RecipeId == m.RecipeId)) errors.Add($"{d}: món {m.RecipeId} xuất hiện 2 lần trong ngày.");
+                if (meals.Any(x => x.RecipeId == m.RecipeId)) { errors.Add($"{d}: món {m.RecipeId} xuất hiện 2 lần trong ngày."); continue; }
                 meals.Add(new PlannedMeal(mt, m.RecipeId.Value, ClampServings(m.Servings ?? 1), null));
             }
             foreach (var mt in mealTypes.Where(mt => meals.All(x => x.MealType != mt))) errors.Add($"{d}: thiếu bữa {mt}.");
@@ -425,7 +440,7 @@ public class AiMealPlanner : IAiMealPlanner
     }
 
     private static void FillMissing(Dictionary<DateOnly, List<PlannedMeal>> plan, List<DateOnly> dates, List<string> mealTypes,
-        List<Candidate> candidates, decimal kcalTarget, ref bool fallbackUsed)
+        List<Candidate> candidates, decimal kcalTarget, string style, ref bool fallbackUsed)
     {
         var weekUse = plan.Values.SelectMany(x => x).GroupBy(x => x.RecipeId).ToDictionary(g => g.Key, g => g.Count());
         foreach (var d in dates)
@@ -435,13 +450,40 @@ public class AiMealPlanner : IAiMealPlanner
             {
                 fallbackUsed = true;
                 var pick = RankForMeal(candidates.Where(c => meals.All(x => x.RecipeId != c.Id)), mt, kcalTarget * MealShare(mt, mealTypes),
-                        weekUse).FirstOrDefault() ?? candidates.First();
+                        weekUse, style).First();
                 weekUse[pick.Id] = weekUse.GetValueOrDefault(pick.Id) + 1;
                 meals.Add(new PlannedMeal(mt, pick.Id, 1, null));
             }
             meals.Sort((a, b) => Array.IndexOf(AiMealTypes.All, a.MealType).CompareTo(Array.IndexOf(AiMealTypes.All, b.MealType)));
         }
         foreach (var m in plan.Values.SelectMany(x => x)) m.Kcal = candidates.First(c => c.Id == m.RecipeId).Kcal;
+    }
+
+    private static void DiversifyAdjacentDays(Dictionary<DateOnly, List<PlannedMeal>> plan,
+        List<DateOnly> dates, List<Candidate> candidates)
+    {
+        var byId = candidates.ToDictionary(c => c.Id);
+        var previous = new HashSet<int>();
+        foreach (var date in dates)
+        {
+            var meals = plan[date];
+            for (var index = 0; index < meals.Count; index++)
+            {
+                var meal = meals[index];
+                if (!previous.Contains(meal.RecipeId)) continue;
+                var oldKcal = meal.Kcal * meal.Servings;
+                var usedToday = meals.Select(m => m.RecipeId).ToHashSet();
+                var options = candidates.Where(c => !previous.Contains(c.Id) && !usedToday.Contains(c.Id)
+                    && c.PreferredOverlap >= byId[meal.RecipeId].PreferredOverlap && c.Kcal > 0);
+                var replacement = RankForMeal(options, meal.MealType, meal.Kcal)
+                    .FirstOrDefault(c => Math.Abs(c.Kcal * ClampServings(oldKcal / c.Kcal) - oldKcal)
+                        <= Math.Max(25m, oldKcal * 0.10m));
+                if (replacement is not null)
+                    meals[index] = new PlannedMeal(meal.MealType, replacement.Id,
+                        ClampServings(oldKcal / replacement.Kcal), null) { Kcal = replacement.Kcal };
+            }
+            previous = meals.Select(m => m.RecipeId).ToHashSet();
+        }
     }
 
     private static void TuneServings(List<PlannedMeal> meals, decimal kcalTarget)
@@ -464,10 +506,11 @@ public class AiMealPlanner : IAiMealPlanner
         var byId = candidates.ToDictionary(c => c.Id);
         var totals = dates.Select(d => plan[d].Aggregate(NutrientAmountsDto.Zero, (a, m) => a.Add(byId[m.RecipeId].Nutrition.Scale(m.Servings)))).ToList();
         var avg = totals.Aggregate(NutrientAmountsDto.Zero, (a, x) => a.Add(x)).Scale(1m / Math.Max(1, totals.Count));
-        if (t.Kcal > 0 && Math.Abs(avg.Kcal - t.Kcal) / t.Kcal > MaxDeviation)
-            yield return $"Năng lượng trung bình {avg.Kcal:0} kcal/ngày vẫn lệch mục tiêu {t.Kcal:0} kcal (thư viện công thức còn hạn chế).";
+        var outlying = t.Kcal > 0 ? totals.Count(total => Math.Abs(total.Kcal - t.Kcal) / t.Kcal > MaxDeviation) : 0;
+        if (outlying > 0)
+            yield return $"{outlying}/{dates.Count} ngày có năng lượng dự kiến lệch hơn {MaxDeviation:P0} so với mục tiêu. Mở chi tiết từng ngày để xem số liệu.";
         if (t.ProteinG > 0 && avg.ProteinG < t.ProteinG * 0.8m)
-            yield return $"Protein trung bình {avg.ProteinG:0} g/ngày < 80% mục tiêu {t.ProteinG:0} g — nên thêm đậu phụ/đậu/sữa đậu nành.";
+            yield return $"Protein trung bình {avg.ProteinG:0} g/ngày < 80% mục tiêu {t.ProteinG:0} g.";
         if (t.B12Mcg > 0 && avg.B12Mcg < t.B12Mcg * 0.5m)
             yield return "Vitamin B12 từ thực đơn thấp — người ăn chay nên dùng thực phẩm tăng cường B12 hoặc viên bổ sung.";
         if (t.IronMg > 0 && avg.IronMg < t.IronMg * 0.6m)
@@ -477,7 +520,7 @@ public class AiMealPlanner : IAiMealPlanner
             yield return "Một số món lặp lại nhiều lần do thư viện công thức còn ít: " + string.Join(", ", repeated.Select(g => byId[g.Key].Title));
     }
 
-    private async Task<List<Candidate>> LoadCandidatesAsync(int userId, HashSet<int> preferred, CancellationToken ct)
+    private async Task<List<Candidate>> LoadCandidatesAsync(int userId, HashSet<int> preferred, CancellationToken ct, bool preferSaved = false)
     {
         var bad = await _db.AllergenIngredientIdsAsync(userId, ct);
         var rows = await _db.Recipes.AsNoTracking()
@@ -488,9 +531,10 @@ public class AiMealPlanner : IAiMealPlanner
                 r.Title,
                 Category = r.Category != null ? r.Category.Name : "Other",
                 R = r,
+                IsSaved = preferSaved && r.Favorites.Any(f => f.UserId == userId),
                 Ings = r.RecipeIngredients.OrderByDescending(ri => ri.QuantityG).Select(ri => new { ri.IngredientId, ri.Ingredient!.Name }).ToList(),
             })
-            .Take(400).ToListAsync(ct);
+            .OrderByDescending(x => x.IsSaved).ThenBy(x => x.Id).Take(400).ToListAsync(ct);
 
         return rows.Select(x => new Candidate
             {
@@ -500,6 +544,7 @@ public class AiMealPlanner : IAiMealPlanner
                 Kcal = x.R.KcalPerServing,
                 Nutrition = x.R.PerServing(),
                 IngredientNames = x.Ings.Select(i => i.Name).ToList(),
+                IsSaved = x.IsSaved,
                 PreferredOverlap = x.Ings.Count(i => preferred.Contains(i.IngredientId)),
             })
             .OrderByDescending(c => c.PreferredOverlap).ThenByDescending(c => c.Nutrition.ProteinG / Math.Max(1, c.Kcal))
@@ -507,14 +552,14 @@ public class AiMealPlanner : IAiMealPlanner
     }
 
     private static IEnumerable<Candidate> RankForMeal(IEnumerable<Candidate> list, string mealType, decimal mealKcal,
-        Dictionary<int, int>? used = null) =>
+        Dictionary<int, int>? used = null, string style = "balanced") =>
         list.OrderByDescending(c =>
         {
             var suit = Suitability(c.Category, mealType);
             var kcalFit = mealKcal <= 0 ? 0 : 1 - (double)Math.Min(1, Math.Abs(c.Kcal - mealKcal) / mealKcal);
             var protein = (double)Math.Min(1, c.Nutrition.ProteinG / Math.Max(1, c.Kcal) * 20);
-            var penalty = used is null ? 0 : used.GetValueOrDefault(c.Id) * 0.6;
-            return suit * 1.5 + kcalFit + protein * 0.7 + c.PreferredOverlap * 0.8 + c.DishBoost * 2 - penalty;
+            var penalty = used is null ? 0 : used.GetValueOrDefault(c.Id) * (style == "variety" ? 1.75 : 0.6);
+            return suit * 1.5 + kcalFit + protein * 0.7 + c.PreferredOverlap * 0.8 + c.DishBoost * 2 + (style == "saved" && c.IsSaved ? 1.25 : 0) - penalty;
         });
 
     private static double Suitability(string category, string mealType) => (category.ToLowerInvariant(), mealType) switch
@@ -530,6 +575,13 @@ public class AiMealPlanner : IAiMealPlanner
         (_, AiMealTypes.Breakfast) => 0,
         _ => 0.2,
     };
+
+    private static decimal MealCoverage(IEnumerable<string> mealTypes)
+    {
+        var mainMeals = AiMealTypes.KcalShare[AiMealTypes.Breakfast] +
+            AiMealTypes.KcalShare[AiMealTypes.Lunch] + AiMealTypes.KcalShare[AiMealTypes.Dinner];
+        return Math.Min(1m, mealTypes.Distinct().Sum(m => AiMealTypes.KcalShare.GetValueOrDefault(m)) / mainMeals);
+    }
 
     private static decimal MealShare(string mealType, List<string> chosen)
     {
@@ -558,7 +610,11 @@ public class AiMealPlanner : IAiMealPlanner
     private async Task<List<int>> ScanIngredientIdsAsync(int userId, int scanId, CancellationToken ct)
     {
         var json = await _db.IngredientScans.Where(s => s.Id == scanId && s.UserId == userId).Select(s => s.DetectedItems).FirstOrDefaultAsync(ct);
-        return ScanJson.Read(json).Items.Where(i => i.IngredientId != null && i.Freshness != "spoiled").Select(i => i.IngredientId!.Value).ToList();
+        if (json is null) throw AppException.NotFound("Lần quét");
+        var scan = ScanJson.Read(json);
+        if (!scan.ConfirmedByUser) throw new AppException("Xác nhận nguyên liệu từ ảnh trước khi dùng để tạo thực đơn.");
+        return scan.Items.Where(i => i.IngredientId != null && i.Freshness != "spoiled" && i.IsVegetarian != false)
+            .Select(i => i.IngredientId!.Value).Distinct().ToList();
     }
 
     private sealed class Candidate
@@ -570,6 +626,7 @@ public class AiMealPlanner : IAiMealPlanner
         public NutrientAmountsDto Nutrition { get; init; } = NutrientAmountsDto.Zero;
         public List<string> IngredientNames { get; init; } = new();
         public int PreferredOverlap { get; init; }
+        public bool IsSaved { get; init; }
         public int DishBoost { get; set; }
     }
 

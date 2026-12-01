@@ -1,9 +1,22 @@
 import { Component } from "react";
+
 export class PortalBoundary extends Component {
   state = { failed: false };
+
   static getDerivedStateFromError() {
     return { failed: true };
   }
+
+  componentDidCatch(error, info) {
+    console.error("[PortalBoundary]", error, info?.componentStack);
+  }
+
+  componentDidUpdate(prevProps) {
+    if (this.state.failed && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ failed: false });
+    }
+  }
+
   render() {
     if (this.state.failed)
       return (
