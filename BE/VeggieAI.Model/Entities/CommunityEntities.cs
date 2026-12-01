@@ -48,6 +48,75 @@ public class Post
     public virtual ICollection<Comment> Comments { get; set; } = new List<Comment>();
     public virtual ICollection<PostVote> Votes { get; set; } = new List<PostVote>();
     public virtual ICollection<ModerationLog> ModerationLogs { get; set; } = new List<ModerationLog>();
+
+    /// <summary>Công thức AI đọc từ nội dung bài (không thuộc kho công thức của app).</summary>
+    public virtual PostRecipe? ExtractedRecipe { get; set; }
+}
+
+/// <summary>
+/// Công thức AI trích từ bài viết cộng đồng. Chỉ để người dùng tham khảo/lưu riêng,
+/// không đưa vào bảng Recipe, không dùng cho lập thực đơn hay tính dinh dưỡng.
+/// </summary>
+[Table("PostRecipe", Schema = "veggieai")]
+public class PostRecipe
+{
+    [Key]
+    [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
+    public int Id { get; set; }
+
+    [Required]
+    public int PostId { get; set; }
+
+    /// <summary>pending (đang đọc) | ready (có công thức) | none (bài không có công thức) | failed (AI lỗi, thử lại được)</summary>
+    [Required]
+    [MaxLength(10)]
+    public string Status { get; set; } = "pending";
+
+    [MaxLength(200)]
+    public string? Title { get; set; }
+
+    [MaxLength(500)]
+    public string? Summary { get; set; }
+
+    public int? Servings { get; set; }
+
+    public int? CookMinutes { get; set; }
+
+    /// <summary>JSON: [{ "name": "đậu hũ", "amount": "200 g" }]</summary>
+    public string? IngredientsJson { get; set; }
+
+    /// <summary>JSON: ["Bước 1...", "Bước 2..."]</summary>
+    public string? StepsJson { get; set; }
+
+    /// <summary>ai | rule (đọc theo tiêu đề "Nguyên liệu"/"Cách làm" khi AI không dùng được)</summary>
+    [MaxLength(10)]
+    public string? Source { get; set; }
+
+    /// <summary>SHA-256 của tiêu đề + nội dung lúc trích, để bỏ qua kết quả cũ khi bài đã được sửa.</summary>
+    [MaxLength(64)]
+    public string? ContentHash { get; set; }
+
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    [ForeignKey(nameof(PostId))]
+    public virtual Post? Post { get; set; }
+
+    public virtual ICollection<SavedPostRecipe> Saves { get; set; } = new List<SavedPostRecipe>();
+}
+
+/// <summary>Người dùng lưu/thích công thức từ bài cộng đồng vào "Món đã lưu" của mình.</summary>
+[Table("SavedPostRecipe", Schema = "veggieai")]
+public class SavedPostRecipe
+{
+    public int UserId { get; set; }
+    public int PostRecipeId { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    [ForeignKey(nameof(UserId))]
+    public virtual User? User { get; set; }
+
+    [ForeignKey(nameof(PostRecipeId))]
+    public virtual PostRecipe? PostRecipe { get; set; }
 }
 
 [Table("Comment", Schema = "veggieai")]

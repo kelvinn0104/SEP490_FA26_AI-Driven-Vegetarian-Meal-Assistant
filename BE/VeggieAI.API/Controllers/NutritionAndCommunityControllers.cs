@@ -130,6 +130,34 @@ public class CommunityController : AiApiControllerBase
         return Ok(ApiResponse<PostDetailDto>.Ok(result, "Đã cập nhật bài viết, đang chờ kiểm duyệt lại"));
     }
 
+    /// <summary>
+    /// Lưu / bỏ lưu công thức AI đọc từ bài vào "Món đã lưu": { "saved": true | false }.
+    /// Chỉ để tham khảo, không thêm vào kho công thức của app.
+    /// </summary>
+    [HttpPut("posts/{id:int}/recipe/save")]
+    public async Task<ActionResult<ApiResponse<CommunityRecipeSaveDto>>> SaveRecipe(int id, [FromBody] CommunityRecipeSaveRequest req, CancellationToken ct)
+    {
+        var result = await _svc.SaveRecipeAsync(UserId, id, req.Saved, ct);
+        return Ok(ApiResponse<CommunityRecipeSaveDto>.Ok(result, req.Saved ? "Đã lưu công thức" : "Đã bỏ lưu công thức"));
+    }
+
+    /// <summary>Tác giả/staff yêu cầu AI đọc lại công thức trong bài (khi lần trước lỗi hoặc đọc chưa đúng).</summary>
+    [HttpPost("posts/{id:int}/recipe/extract")]
+    public async Task<ActionResult<ApiResponse<CommunityRecipeDto>>> ExtractRecipe(int id, CancellationToken ct)
+    {
+        var result = await _svc.ReExtractRecipeAsync(UserId, IsStaff, id, ct);
+        return Ok(ApiResponse<CommunityRecipeDto>.Ok(result, "AI đang đọc lại công thức"));
+    }
+
+    /// <summary>Công thức từ bài cộng đồng mà tôi đã lưu (mới → cũ): ?page=1&amp;pageSize=20.</summary>
+    [HttpGet("saved-recipes")]
+    public async Task<ActionResult<ApiResponse<PagedResult<SavedCommunityRecipeDto>>>> SavedRecipes(
+        [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
+    {
+        var result = await _svc.ListSavedRecipesAsync(UserId, this.Paging(page, pageSize), ct);
+        return Ok(ApiResponse<PagedResult<SavedCommunityRecipeDto>>.Ok(result));
+    }
+
     [HttpDelete("posts/{id:int}")]
     public async Task<ActionResult<ApiResponse<bool>>> Delete(int id, CancellationToken ct)
     {

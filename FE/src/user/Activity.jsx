@@ -1,4 +1,4 @@
-import { BookmarkMinus, CookingPot, Utensils, Bell } from "lucide-react";
+import { BookmarkMinus, CookingPot, Utensils, Bell, Sparkles } from "lucide-react";
 import { useState, useEffect } from "react";
 import {
   useResource,
@@ -20,7 +20,55 @@ import {
   safeImage,
 } from "./data";
 import { request } from "./api";
+import { RecipeBody, setCommunityRecipeSaved } from "./CommunityRecipe";
 export function Collection({ open, flash, go }) {
+  const [tab, setTab] = useState(() =>
+    new URLSearchParams(window.location.search).get("tab") === "community" ? "community" : "catalog",
+  );
+  const choose = (next) => {
+    setTab(next);
+    const url = new URL(window.location.href);
+    if (next === "community") url.searchParams.set("tab", "community");
+    else url.searchParams.delete("tab");
+    window.history.replaceState(window.history.state, "", url);
+  };
+  return (
+    <>
+      <PageHeading eyebrow="Một góc dành cho món bạn thích" title="Món đã lưu">
+        <Button secondary onClick={() => go(tab === "community" ? "community" : "discover")}>
+          {tab === "community" ? "Xem cộng đồng" : "Khám phá thêm"}
+        </Button>
+      </PageHeading>
+      <div className="vp-saved-tabs" role="tablist" aria-label="Nguồn món đã lưu">
+        {[
+          ["catalog", "Kho VeggieAI"],
+          ["community", "Từ cộng đồng"],
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            id={`saved-tab-${key}`}
+            aria-selected={tab === key}
+            aria-controls={`saved-panel-${key}`}
+            onClick={() => choose(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`saved-panel-${tab}`} aria-labelledby={`saved-tab-${tab}`}>
+        {tab === "catalog" ? (
+          <CatalogFavorites open={open} flash={flash} go={go} />
+        ) : (
+          <CommunitySaved flash={flash} go={go} />
+        )}
+      </div>
+    </>
+  );
+}
+
+function CatalogFavorites({ open, flash, go }) {
   const [page, setPage] = useState(1);
   const resource = useResource(
     () => request(`/recipes/favorites?page=${page}&pageSize=12`),
@@ -49,11 +97,6 @@ export function Collection({ open, flash, go }) {
   };
   return (
     <>
-      <PageHeading eyebrow="Một góc dành cho món bạn thích" title="Món đã lưu">
-        <Button secondary onClick={() => go("discover")}>
-          Khám phá thêm
-        </Button>
-      </PageHeading>
       <State
         resource={
           resource.loading || resource.error
@@ -104,6 +147,94 @@ export function Collection({ open, flash, go }) {
         setPage={setPage}
         disabled={resource.loading}
       />
+    </>
+  );
+}
+
+/** Công thức AI đọc từ bài cộng đồng mà người dùng đã lưu — chỉ để tham khảo, không thuộc kho VeggieAI. */
+function CommunitySaved({ flash, go }) {
+  const [page, setPage] = useState(1);
+  const resource = useResource(
+    (signal) => request(`/community/saved-recipes?page=${page}&pageSize=12`, undefined, undefined, signal),
+    [page],
+  );
+  const [busy, setBusy] = useState(null);
+  const [openId, setOpenId] = useState(null);
+  const items = listOf(resource.data).filter((item) => item?.recipe?.status === "ready");
+  const remove = async (item) => {
+    setBusy(item.postId);
+    try {
+      await setCommunityRecipeSaved(item.postId, false);
+      if (items.length === 1 && page > 1) setPage(page - 1);
+      else resource.reload();
+      flash("Đã bỏ lưu công thức.");
+    } catch (e) {
+      flash(userError(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const openPost = (event, item) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    go("post-detail", item.postId);
+    window.history.replaceState({}, "", `${location.pathname}${location.search}#post-recipe`);
+  };
+  return (
+    <>
+      <p className="vp-saved-note">
+        Công thức AI tóm từ bài chia sẻ của thành viên, để bạn tham khảo. Các món này không có trong kho VeggieAI
+        nên không dùng để lập thực đơn hay tính dinh dưỡng.
+      </p>
+      <State
+        resource={resource.loading || resource.error ? resource : { ...resource, data: items }}
+        empty="Bạn chưa lưu công thức nào từ cộng đồng"
+        emptyAction={<Button onClick={() => go("community")}>Xem bài chia sẻ</Button>}
+      >
+        <div className="vp-saved-list">
+          {items.map((item) => {
+            const recipe = item.recipe;
+            const expanded = openId === item.postId;
+            return (
+              <article className="vp-saved-recipe vp-saved-community" key={item.postId}>
+                <div className="vp-saved-thumb">
+                  <Sparkles size={22} aria-hidden="true" />
+                </div>
+                <div>
+                  <h2>
+                    <a className="vp-text-button" href={`/post-detail?id=${item.postId}#post-recipe`}
+                      onClick={(event) => openPost(event, item)}>
+                      {recipe.title || item.postTitle}
+                    </a>
+                  </h2>
+                  <small>
+                    Từ bài của {item.authorName || "một thành viên"} · {recipe.ingredients.length} nguyên liệu ·{" "}
+                    {recipe.steps.length} bước
+                  </small>
+                  <button type="button" className="vp-text-button vp-saved-toggle" aria-expanded={expanded}
+                    onClick={() => setOpenId(expanded ? null : item.postId)}>
+                    {expanded ? "Thu gọn" : "Xem công thức"}
+                  </button>
+                </div>
+                <button
+                  className="vp-icon"
+                  disabled={busy != null}
+                  onClick={() => remove(item)}
+                  aria-label={`Bỏ lưu công thức ${recipe.title || item.postTitle}`}
+                >
+                  <BookmarkMinus size={19} />
+                </button>
+                {expanded && (
+                  <div className="vp-crecipe vp-crecipe-inline">
+                    <RecipeBody recipe={recipe} />
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      </State>
+      <PageControls data={resource.data} page={page} setPage={setPage} disabled={resource.loading} />
     </>
   );
 }

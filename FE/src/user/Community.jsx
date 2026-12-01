@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Clock3, CookingPot, Film, Heart, Image, MessageCircle, PenLine, Search, Share2, Trash2, Users } from "lucide-react";
+import { ArrowUpRight, Clock3, CookingPot, Film, Heart, Image, MessageCircle, PenLine, Search, Share2, Sparkles, Trash2, Users } from "lucide-react";
 import { useResource, Button, State, PageControls, Notice } from "./ui";
 import { listOf, isTestContent, postStatusLabel, userError } from "./data";
 import { request } from "./api";
@@ -71,6 +71,15 @@ function FeedPost({ post, user, mine, go, remove, flash }) {
     {post.recipeId && post.recipeTitle && <a className="vp-thread-recipe" href={`/article-detail?id=r${post.recipeId}`}
       onClick={(event) => { event.preventDefault(); go("article-detail", `r${post.recipeId}`); }}>
       <CookingPot size={20} aria-hidden="true" /><span><small>Công thức đính kèm</small><strong>{post.recipeTitle}</strong></span><ArrowUpRight size={16} aria-hidden="true" />
+    </a>}
+    {post.communityRecipeTitle && <a className="vp-thread-recipe vp-thread-crecipe" href={`/post-detail?id=${post.id}#post-recipe`}
+      onClick={(event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        go("post-detail", post.id);
+        window.history.replaceState({}, "", `${location.pathname}${location.search}#post-recipe`);
+      }}>
+      <Sparkles size={18} aria-hidden="true" /><span><small>Công thức AI đọc từ bài · lưu được</small><strong>{post.communityRecipeTitle}</strong></span><ArrowUpRight size={16} aria-hidden="true" />
     </a>}
     {post.status === "published" && <div className="vp-social-stats">
       <span><Heart size={15} aria-hidden="true" /> {count ?? 0} {likes == null ? "điểm hữu ích" : "lượt thích"}</span>

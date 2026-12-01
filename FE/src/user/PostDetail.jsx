@@ -16,6 +16,7 @@ import { request } from "./api";
 import { isTestContent, postStatusLabel, userError } from "./data";
 import { postDate } from "./postData";
 import { PostMeta, PostMedia, PostBody, CommunityDialog, updatePostLike } from "./PostParts";
+import { CommunityRecipe } from "./CommunityRecipe";
 
 const reportCategories = [
   ["spam", "Spam hoặc quảng cáo"],
@@ -108,8 +109,8 @@ export function PostDetail({ id, go, user, flash }) {
   const published = post?.status === "published";
   const ownPost = !!post?.canEdit;
   useEffect(() => {
-    if (resource.data && window.location.hash === "#post-comments")
-      document.getElementById("post-comments")?.scrollIntoView();
+    if (resource.data && ["#post-comments", "#post-recipe"].includes(window.location.hash))
+      document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
     if (resource.data?.title)
       document.title = `${resource.data.title} · VeggieAI`;
   }, [resource.data]);
@@ -223,6 +224,7 @@ export function PostDetail({ id, go, user, flash }) {
                   <ArrowRight size={19} />
                 </a>
               )}
+              <CommunityRecipe post={post} user={user} go={go} flash={flash} update={setChanged} />
               <div className="vp-post-interactions vp-social-reader-actions">
                 {published && (
                   <div className="vp-thread-actions">

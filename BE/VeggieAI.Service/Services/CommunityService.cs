@@ -22,6 +22,9 @@ public interface ICommunityService
     Task<int> VoteAsync(int userId, int postId, int value, CancellationToken ct = default);
     Task<PostLikeDto> LikeAsync(int userId, int postId, bool liked, CancellationToken ct = default);
     Task<ReportDto> ReportAsync(int userId, CreateReportRequest req, CancellationToken ct = default);
+    Task<CommunityRecipeSaveDto> SaveRecipeAsync(int userId, int postId, bool saved, CancellationToken ct = default);
+    Task<PagedResult<SavedCommunityRecipeDto>> ListSavedRecipesAsync(int userId, PageQuery page, CancellationToken ct = default);
+    Task<CommunityRecipeDto> ReExtractRecipeAsync(int userId, bool isStaff, int postId, CancellationToken ct = default);
     Task<PagedResult<ReportDto>> ListMyReportsAsync(int userId, PageQuery page, CancellationToken ct = default);
 }
 
@@ -35,10 +38,12 @@ public class CommunityService : ICommunityService
 {
     private const int ExcerptLength = 200;
     private readonly VeggieAIDbContext _db;
+    private readonly IPostRecipeQueue? _recipes;
 
-    public CommunityService(VeggieAIDbContext db)
+    public CommunityService(VeggieAIDbContext db, IPostRecipeQueue? recipes = null)
     {
         _db = db;
+        _recipes = recipes;
     }
 
     public async Task<PagedResult<PostSummaryDto>> ListAsync(int? viewerId, string? keyword, string? postType, string? sort,
@@ -106,6 +111,11 @@ public class CommunityService : ICommunityService
                 CanEdit: c.UserId == vid, CanDelete: c.UserId == vid || viewerIsStaff))
             .ToList();
 
+        // Công thức AI đọc từ bài: người xem chỉ thấy bản đã đọc xong; tác giả/staff thấy cả trạng thái đang đọc/lỗi.
+        var communityRecipe = await LoadCommunityRecipeAsync(postId, vid, ct);
+        if (communityRecipe is not null && communityRecipe.Status != PostRecipeStatuses.Ready && !isAuthor && !viewerIsStaff)
+            communityRecipe = null;
+
         // Tác giả chỉ thấy quyết định của người duyệt, không thấy bản sàng lọc tự động (decision = pending)
         var showModeration = p.Moderation is not null && (viewerIsStaff || (isAuthor && p.Moderation.Decision != "pending"));
         return new PostDetailDto(p.Id, p.PostType, p.Title, p.MediaUrl, p.AuthorName, p.RecipeId, p.Status, p.Score,
@@ -115,7 +125,8 @@ public class CommunityService : ICommunityService
             CanEdit: isAuthor && CanAuthorEdit(p.Status, p.Moderation?.Decision),
             CanDelete: (isAuthor || viewerIsStaff) && p.Status != "removed",
             Moderation: showModeration ? new PostModerationDto(p.Moderation!.Decision, p.Moderation.Reason, p.Moderation.ReviewedAt) : null,
-            LikeCount: p.LikeCount);
+            LikeCount: p.LikeCount,
+            CommunityRecipe: communityRecipe);
     }
 
     public async Task<PostDetailDto> CreateAsync(int userId, CreatePostRequest req, CancellationToken ct = default)
@@ -137,6 +148,7 @@ public class CommunityService : ICommunityService
         _db.Posts.Add(post);
         await _db.SaveChangesAsync(ct);
         await QueueForReviewAsync(post, isResubmit: false, ct);
+        await QueueRecipeExtractionAsync(post, ct);
         return await GetAsync(userId, false, post.Id, ct);
     }
 
@@ -163,6 +175,7 @@ public class CommunityService : ICommunityService
         post.Status = "pending"; // nội dung mới → kiểm duyệt lại
         await _db.SaveChangesAsync(ct);
         await QueueForReviewAsync(post, isResubmit: true, ct);
+        await QueueRecipeExtractionAsync(post, ct);
         return await GetAsync(userId, false, post.Id, ct);
     }
 
@@ -257,6 +270,137 @@ public class CommunityService : ICommunityService
     {
         await SetVoteAsync(userId, postId, liked ? 1 : 0, ct);
         return new PostLikeDto(await _db.PostVotes.CountAsync(v => v.PostId == postId && v.Value == 1, ct), liked);
+    }
+
+    // ---------------- Công thức AI đọc từ bài viết ----------------
+
+    /// <summary>
+    /// Lưu/bỏ lưu công thức đọc từ bài vào "Món đã lưu" của người dùng. Chỉ để tham khảo —
+    /// không thêm vào kho Recipe nên không xuất hiện trong tìm kiếm công thức hay lập thực đơn.
+    /// Bỏ lưu luôn được phép (kể cả khi bài đã bị gỡ); lưu mới cần bài đã đăng và công thức đã đọc xong.
+    /// </summary>
+    public async Task<CommunityRecipeSaveDto> SaveRecipeAsync(int userId, int postId, bool saved, CancellationToken ct = default)
+    {
+        var recipe = await _db.PostRecipes.Where(r => r.PostId == postId)
+            .Select(r => new { r.Id, r.Status, PostStatus = r.Post!.Status }).FirstOrDefaultAsync(ct);
+        if (saved)
+        {
+            if (recipe is null || recipe.PostStatus != "published") throw AppException.NotFound("Công thức trong bài");
+            if (recipe.Status != PostRecipeStatuses.Ready)
+                throw new AppException("Bài viết này chưa có công thức để lưu.", 400, "RECIPE_NOT_READY");
+            if (!await _db.SavedPostRecipes.AnyAsync(x => x.UserId == userId && x.PostRecipeId == recipe.Id, ct))
+            {
+                _db.SavedPostRecipes.Add(new SavedPostRecipe { UserId = userId, PostRecipeId = recipe.Id, CreatedAt = DateTime.UtcNow });
+                try { await _db.SaveChangesAsync(ct); }
+                catch (DbUpdateException)
+                {
+                    // Bấm lưu 2 lần gần nhau: request kia đã lưu rồi thì coi như thành công.
+                    _db.ChangeTracker.Clear();
+                    if (!await _db.SavedPostRecipes.AnyAsync(x => x.UserId == userId && x.PostRecipeId == recipe.Id, ct)) throw;
+                }
+            }
+        }
+        else if (recipe is not null)
+        {
+            var existing = await _db.SavedPostRecipes.FirstOrDefaultAsync(x => x.UserId == userId && x.PostRecipeId == recipe.Id, ct);
+            if (existing is not null)
+            {
+                _db.SavedPostRecipes.Remove(existing);
+                try { await _db.SaveChangesAsync(ct); }
+                catch (DbUpdateConcurrencyException) { /* đã bỏ lưu ở request khác */ }
+            }
+        }
+        var count = recipe is null ? 0 : await _db.SavedPostRecipes.CountAsync(x => x.PostRecipeId == recipe.Id, ct);
+        return new CommunityRecipeSaveDto(saved, count);
+    }
+
+    public async Task<PagedResult<SavedCommunityRecipeDto>> ListSavedRecipesAsync(int userId, PageQuery page, CancellationToken ct = default)
+    {
+        var q = _db.SavedPostRecipes.AsNoTracking()
+            .Where(x => x.UserId == userId && x.PostRecipe!.Status == PostRecipeStatuses.Ready && x.PostRecipe.Post!.Status == "published");
+        var total = await q.CountAsync(ct);
+        var rows = await q.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.PostRecipeId)
+            .Skip(page.Skip).Take(page.PageSize)
+            .Select(x => new
+            {
+                x.CreatedAt,
+                Recipe = x.PostRecipe!,
+                PostTitle = x.PostRecipe!.Post!.Title,
+                AuthorName = x.PostRecipe.Post.User != null ? x.PostRecipe.Post.User.DisplayName : "",
+                SaveCount = x.PostRecipe.Saves.Count,
+            })
+            .ToListAsync(ct);
+        return new PagedResult<SavedCommunityRecipeDto>
+        {
+            Items = rows.Select(r => new SavedCommunityRecipeDto(r.Recipe.PostId, r.PostTitle, r.AuthorName, r.CreatedAt,
+                ToRecipeDto(r.Recipe, r.SaveCount, true))).ToList(),
+            TotalCount = total,
+            Page = page.Page,
+            PageSize = page.PageSize,
+        };
+    }
+
+    /// <summary>Tác giả hoặc staff yêu cầu AI đọc lại công thức (ví dụ khi lần trước AI quá tải).</summary>
+    public async Task<CommunityRecipeDto> ReExtractRecipeAsync(int userId, bool isStaff, int postId, CancellationToken ct = default)
+    {
+        var post = await _db.Posts.FirstOrDefaultAsync(p => p.Id == postId && p.Status != "removed", ct)
+                   ?? throw AppException.NotFound("Bài viết");
+        if (post.UserId != userId && !isStaff) throw AppException.Forbidden();
+        var row = await _db.PostRecipes.FirstOrDefaultAsync(r => r.PostId == postId, ct);
+        if (row?.Status == PostRecipeStatuses.Pending && row.UpdatedAt > DateTime.UtcNow.AddMinutes(-2))
+            return (await LoadCommunityRecipeAsync(postId, userId, ct))!; // đang đọc rồi
+        if (row is not null) row.ContentHash = null; // buộc đọc lại dù nội dung không đổi
+        await QueueRecipeExtractionAsync(post, ct, force: true);
+        return (await LoadCommunityRecipeAsync(postId, userId, ct))!;
+    }
+
+    private async Task QueueRecipeExtractionAsync(Post post, CancellationToken ct, bool force = false)
+    {
+        if (_recipes is null) return;
+        try
+        {
+            var hash = CommunityRecipeText.Hash(post.Title, post.Content);
+            var row = await _db.PostRecipes.FirstOrDefaultAsync(r => r.PostId == post.Id, ct);
+            if (!force && row is not null && row.ContentHash == hash && row.Status != PostRecipeStatuses.Failed) return;
+            if (row is null)
+            {
+                row = new PostRecipe { PostId = post.Id };
+                _db.PostRecipes.Add(row);
+            }
+            // Giữ nội dung cũ (nếu có) cho tới khi AI đọc xong bản mới; người khác chỉ thấy bản ready.
+            row.Status = PostRecipeStatuses.Pending;
+            row.ContentHash = hash;
+            row.UpdatedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
+            _recipes.Enqueue(post.Id);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Không chặn việc đăng/sửa bài nếu chưa xếp hàng được; tác giả có thể bấm "Đọc lại công thức".
+        }
+    }
+
+    private async Task<CommunityRecipeDto?> LoadCommunityRecipeAsync(int postId, int viewerId, CancellationToken ct)
+    {
+        var row = await _db.PostRecipes.AsNoTracking().Where(r => r.PostId == postId)
+            .Select(r => new
+            {
+                Recipe = r,
+                SaveCount = r.Saves.Count,
+                Saved = viewerId != 0 && r.Saves.Any(x => x.UserId == viewerId),
+            })
+            .FirstOrDefaultAsync(ct);
+        return row is null ? null : ToRecipeDto(row.Recipe, row.SaveCount, row.Saved);
+    }
+
+    private static CommunityRecipeDto ToRecipeDto(PostRecipe r, int saveCount, bool saved)
+    {
+        var ready = r.Status == PostRecipeStatuses.Ready;
+        return new CommunityRecipeDto(r.Id, r.Status, ready ? r.Title : null, ready ? r.Summary : null,
+            ready ? r.Servings : null, ready ? r.CookMinutes : null,
+            ready ? CommunityRecipeText.ReadIngredients(r.IngredientsJson) : [],
+            ready ? CommunityRecipeText.ReadSteps(r.StepsJson) : [],
+            ready ? r.Source : null, r.UpdatedAt, saveCount, saved);
     }
 
     private async Task SetVoteAsync(int userId, int postId, int value, CancellationToken ct)
@@ -518,6 +662,8 @@ public class CommunityService : ICommunityService
                 Score = p.Votes.Sum(v => (int)v.Value),
                 LikeCount = p.Votes.Count(v => v.Value == 1),
                 RecipeTitle = attachable.Where(r => r.Id == p.RecipeId).Select(r => r.Title).FirstOrDefault(),
+                CommunityRecipeTitle = p.ExtractedRecipe != null && p.ExtractedRecipe.Status == PostRecipeStatuses.Ready
+                    ? p.ExtractedRecipe.Title : null,
                 CommentCount = p.Comments.Count(c => c.Status == "visible"),
                 MyVote = p.Votes.Where(v => v.UserId == vid).Select(v => (int)v.Value).FirstOrDefault(),
                 Moderation = p.ModerationLogs.OrderByDescending(l => l.ReviewedAt).ThenByDescending(l => l.Id)
@@ -537,7 +683,7 @@ public class CommunityService : ICommunityService
                 CanDelete: isAuthor && p.Status != "removed",
                 Moderation: includeModeration && isAuthor && p.Moderation is not null && p.Moderation.Decision != "pending"
                     ? new PostModerationDto(p.Moderation.Decision, p.Moderation.Reason, p.Moderation.ReviewedAt)
-                    : null, LikeCount: p.LikeCount, RecipeTitle: p.RecipeTitle);
+                    : null, LikeCount: p.LikeCount, RecipeTitle: p.RecipeTitle, CommunityRecipeTitle: p.CommunityRecipeTitle);
         }).ToList();
 
         return new PagedResult<PostSummaryDto> { Items = items, TotalCount = total, Page = page.Page, PageSize = page.PageSize };

@@ -34,6 +34,8 @@ public class VeggieAIDbContext : DbContext
     public DbSet<Post> Posts => Set<Post>();
     public DbSet<Comment> Comments => Set<Comment>();
     public DbSet<PostVote> PostVotes => Set<PostVote>();
+    public DbSet<PostRecipe> PostRecipes => Set<PostRecipe>();
+    public DbSet<SavedPostRecipe> SavedPostRecipes => Set<SavedPostRecipe>();
     public DbSet<Report> Reports => Set<Report>();
     public DbSet<ModerationLog> ModerationLogs => Set<ModerationLog>();
     public DbSet<AiModel> AiModels => Set<AiModel>();
@@ -75,6 +77,23 @@ public class VeggieAIDbContext : DbContext
 
         modelBuilder.Entity<PostVote>()
             .HasKey(pv => new { pv.PostId, pv.UserId });
+
+        modelBuilder.Entity<PostRecipe>(e =>
+        {
+            e.HasIndex(r => r.PostId).IsUnique();
+            e.HasOne(r => r.Post).WithOne(p => p.ExtractedRecipe)
+                .HasForeignKey<PostRecipe>(r => r.PostId).OnDelete(DeleteBehavior.Cascade);
+            e.ToTable(t => t.HasCheckConstraint("CK_PostRecipe_Status", "\"Status\" IN ('pending', 'ready', 'none', 'failed')"));
+        });
+
+        modelBuilder.Entity<SavedPostRecipe>(e =>
+        {
+            e.HasKey(s => new { s.UserId, s.PostRecipeId });
+            e.HasOne(s => s.PostRecipe).WithMany(r => r.Saves)
+                .HasForeignKey(s => s.PostRecipeId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(s => s.User).WithMany()
+                .HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
 
         modelBuilder.Entity<RolePermission>()
             .HasKey(rp => new { rp.RoleId, rp.PermissionId });
