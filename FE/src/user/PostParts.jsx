@@ -1,10 +1,16 @@
 import { useState } from "react";
-import { Play, ExternalLink, VideoOff } from "lucide-react";
+import { Play, ExternalLink, VideoOff, ImageOff } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { postDate, postMedia, mediaLink } from "./postData";
 import { Dialog } from "./ui";
 import { imgUrl } from "../api/client";
 import { request } from "./api";
+
+export function authorTone(name = "") {
+  let hash = 0;
+  for (const ch of String(name || "")) hash = (hash * 31 + ch.charCodeAt(0)) % 5;
+  return hash;
+}
 
 export async function updatePostLike(post, liked) {
   if (post.likeCount == null) {
@@ -23,7 +29,7 @@ export function PostMeta({ post }) {
   const author = post.authorName || "Thành viên";
   return (
     <div className="vp-post-meta">
-      <span className="vp-author-initial" aria-hidden="true">
+      <span className="vp-author-initial" data-tone={authorTone(author)} aria-hidden="true">
         {author.trim().slice(0, 1).toUpperCase()}
       </span>
       <div>
@@ -73,7 +79,10 @@ export function PostMedia({ post }) {
     ) : null;
   if (post.postType !== "video")
     return failed ? (
-      <p className="vp-media-error">Ảnh đính kèm chưa tải được.</p>
+      <div className="vp-media-unavailable" role="status">
+        <ImageOff size={18} aria-hidden="true" />
+        <span>Ảnh đính kèm tạm thời không khả dụng.</span>
+      </div>
     ) : (
       <img
         className="vp-post-cover"
@@ -86,7 +95,7 @@ export function PostMedia({ post }) {
     );
   if (failed && media.src.startsWith(imgUrl("/uploads/"))) {
     return <div className="vp-media-unavailable">
-      <VideoOff size={22} aria-hidden="true" />
+      <VideoOff size={20} aria-hidden="true" />
       <span>Video đính kèm hiện không khả dụng.</span>
     </div>;
   }
@@ -111,17 +120,27 @@ export function PostMedia({ post }) {
           onError={() => setFailed(true)} aria-label={post.title || "Video đính kèm"} />
       </div>
     );
+  const ytId = media.src.match(/\/embed\/([\w-]{11})/)?.[1];
   if (!started)
     return (
       <button
         type="button"
-        className="vp-video-start"
+        className={`vp-video-start ${ytId ? "has-poster" : ""}`}
         onClick={() => setStarted(true)}
       >
-        <span>
-          <Play size={28} />
+        {ytId && (
+          <img
+            className="vp-video-poster"
+            src={`https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`}
+            alt=""
+            loading="lazy"
+            referrerPolicy="no-referrer"
+          />
+        )}
+        <span className="vp-video-play-btn">
+          <Play size={26} fill="currentColor" />
         </span>
-        Xem video
+        <strong>Xem video</strong>
         <small>Phát từ YouTube</small>
       </button>
     );

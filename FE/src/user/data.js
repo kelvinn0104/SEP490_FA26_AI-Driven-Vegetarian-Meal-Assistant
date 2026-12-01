@@ -136,3 +136,34 @@ export const mealLabels = {
   dinner: "Bữa tối",
   snack: "Bữa phụ",
 };
+
+/** Tách mục "Video tham khảo:" khỏi hướng dẫn nấu để hiển thị thẻ video bấm mở được thay vì URL thô. */
+export function splitRecipeInstructions(raw = "") {
+  const text = String(raw || "").trim();
+  if (!text) return { steps: "", videos: [] };
+  const idx = text.search(/\n?\s*Video tham khảo\s*:?/i);
+  if (idx === -1) return { steps: text, videos: [] };
+  const steps = text.slice(0, idx).trim();
+  const tail = text.slice(idx);
+  const videos = [];
+  const seen = new Set();
+  for (const line of tail.split(/\r?\n/)) {
+    const match = line.match(/(https:\/\/(?:www\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([\w-]{11})[^\s)]*)/i);
+    if (!match) continue;
+    const url = match[1].replace(/[.,;]+$/, "");
+    const youtubeId = match[2];
+    if (seen.has(youtubeId)) continue;
+    seen.add(youtubeId);
+    const label = line
+      .slice(0, match.index)
+      .replace(/^[\s\-*•]+/, "")
+      .replace(/:\s*$/, "")
+      .trim();
+    videos.push({
+      title: label || "Video hướng dẫn nấu món này",
+      url,
+      youtubeId,
+    });
+  }
+  return { steps: steps || text, videos };
+}

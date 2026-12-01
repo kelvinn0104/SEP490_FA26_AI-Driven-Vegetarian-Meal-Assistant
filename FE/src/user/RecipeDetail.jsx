@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { CookingPot, Bookmark, Check, ArrowLeft } from "lucide-react";
+import { CookingPot, Bookmark, Check, ArrowLeft, Play, ExternalLink, MessageCircle } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { KitchenView } from "./KitchenView";
 import { useResource, Button, State, RecipeImage } from "./ui";
-import { amount, userError, categoryLabel, isTestContent } from "./data";
+import { amount, userError, categoryLabel, isTestContent, splitRecipeInstructions } from "./data";
 import { request } from "./api";
 export function RecipeDetail({ id, go, user, flash }) {
   const resource = useResource(
@@ -138,11 +138,46 @@ export function RecipeDetail({ id, go, user, flash }) {
                   </p>
                 )}
                 <h2>Cách làm</h2>
-                {recipe.instructions ? (
-                  <div className="vp-prose">
-                    <ReactMarkdown>{recipe.instructions}</ReactMarkdown>
-                  </div>
-                ) : (
+                {recipe.instructions ? (() => {
+                  const { steps, videos } = splitRecipeInstructions(recipe.instructions);
+                  return (
+                    <>
+                      <div className="vp-prose">
+                        <ReactMarkdown>{steps}</ReactMarkdown>
+                      </div>
+                      {videos.length > 0 && (
+                        <section className="vp-ref-videos" aria-label="Video hướng dẫn tham khảo">
+                          <h3>Video hướng dẫn tham khảo</h3>
+                          <div className="vp-ref-video-list">
+                            {videos.map((v) => (
+                              <a
+                                key={v.youtubeId}
+                                className="vp-ref-video-card"
+                                href={v.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                <span className="vp-ref-video-thumb">
+                                  <img
+                                    src={`https://i.ytimg.com/vi/${v.youtubeId}/mqdefault.jpg`}
+                                    alt=""
+                                    loading="lazy"
+                                    referrerPolicy="no-referrer"
+                                  />
+                                  <i aria-hidden="true"><Play size={14} fill="currentColor" /></i>
+                                </span>
+                                <span className="vp-ref-video-copy">
+                                  <strong>{v.title}</strong>
+                                  <small>Xem trên YouTube <ExternalLink size={12} aria-hidden="true" /></small>
+                                </span>
+                              </a>
+                            ))}
+                          </div>
+                        </section>
+                      )}
+                    </>
+                  );
+                })() : (
                   <p>Chưa có hướng dẫn cho công thức này.</p>
                 )}
               </section>
@@ -173,6 +208,14 @@ export function RecipeDetail({ id, go, user, flash }) {
                     ))}
                   </dl>
                 </details>
+                <button
+                  type="button"
+                  className="vp-text-button vp-detail-ask-veggie"
+                  onClick={() => go(user ? "chatbot" : "login")}
+                >
+                  <MessageCircle size={15} aria-hidden="true" />
+                  Hỏi Veggie đổi nguyên liệu / biến tấu
+                </button>
                 <small>
                   Dấu — nghĩa là chưa có dữ liệu. Kiểm tra nguyên liệu và dị ứng
                   của bạn trước khi nấu.

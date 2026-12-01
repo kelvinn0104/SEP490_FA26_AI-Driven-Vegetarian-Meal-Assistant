@@ -55,8 +55,17 @@ test('explicit test markers are excluded without hiding ordinary recipes',()=>{
  assert.equal(isTestContent({mediaUrl:'/uploads/videos/dummy-pho.mp4'}),true);
  assert.equal(isTestContent({title:'Món chay cho bữa tối'}),false);
 });
-import { isUnavailableChat } from '../src/user/data.js';
+import { isUnavailableChat, splitRecipeInstructions } from '../src/user/data.js';
 test('backend busy fallback is not treated as a successful AI answer',()=>{
  assert.equal(isUnavailableChat('Xin lỗi, trợ lý AI đang bận. Bạn vui lòng thử lại sau ít phút.'),true);
  assert.equal(isUnavailableChat('Bạn có thể nấu canh đậu hũ.'),false);
+});
+test('splitRecipeInstructions extracts YouTube reference videos cleanly from cooking steps', () => {
+  const sample = '1. Luộc đậu.\n2. Rang tỏi.\n\nVideo tham khảo:\n- Garlic Edamame: https://www.youtube.com/watch?v=LCMGMp5OE8o\n- Quick Short: https://www.youtube.com/shorts/cdfwhprqcoA';
+  const parsed = splitRecipeInstructions(sample);
+  assert.equal(parsed.steps, '1. Luộc đậu.\n2. Rang tỏi.');
+  assert.equal(parsed.videos.length, 2);
+  assert.equal(parsed.videos[0].youtubeId, 'LCMGMp5OE8o');
+  assert.equal(parsed.videos[0].title, 'Garlic Edamame');
+  assert.equal(parsed.videos[1].youtubeId, 'cdfwhprqcoA');
 });

@@ -518,7 +518,7 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
             <span>Thông tin dinh dưỡng mang tính tham khảo.</span>
           </footer>
           <BottomNav screen={screen} go={go} user={user} />
-          {user && !["chatbot", "login", "register"].includes(screen) && <VeggieLauncher go={go} screen={screen} />}
+          {!["chatbot", "login", "register"].includes(screen) && <VeggieLauncher go={go} screen={screen} user={user} />}
           {toast && (
             <div className="vp-toast" role="status">
               {toast}

@@ -240,7 +240,9 @@ function PlanItemDialog({ plan, date, meal, busy, error, close, swap, askAbout, 
   const [servings, setServings] = useState(meal?.servings ?? 1);
   const [recipe, setRecipe] = useState(null);
   const [search, setSearch] = useState("");
-  const [lookup, setLookup] = useState(null);
+  const [lookup, setLookup] = useState(() =>
+    meal ? null : { path: "/recipes/paged?page=1&pageSize=6" },
+  );
   const [confirmRemove, setConfirmRemove] = useState(false);
   const recipes = useResource((signal) => lookup
     ? request(lookup.path, undefined, undefined, signal)
@@ -1027,7 +1029,10 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                   setItemEditor(null);
                 }, "Đã bỏ món khỏi thực đơn.")}
               />}
-              {shopping && shoppingOpen && (
+              {shopping && shoppingOpen && (() => {
+                const shopItems = listOf(shopping.items || shopping);
+                const boughtCount = shopItems.filter((item) => item.isBought).length;
+                return (
                 <Dialog
                   title="Danh sách đi chợ"
                   className="vp-sheet vp-plan-shopping"
@@ -1036,16 +1041,18 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                 >
                   {error && <Notice error>{error}</Notice>}
                   <p className="vp-shopping-summary">
-                    {
-                      listOf(shopping.items || shopping).filter(
-                        (item) => item.isBought,
-                      ).length
-                    }
-                    /{listOf(shopping.items || shopping).length} nguyên liệu đã
-                    mua
+                    {boughtCount}/{shopItems.length} nguyên liệu đã mua
                   </p>
-                  {listOf(shopping.items || shopping).map((item) => (
-                    <label className="vp-check" key={item.id}>
+                  {shopItems.length > 0 && (
+                    <progress
+                      className="vp-shopping-progress"
+                      value={boughtCount}
+                      max={shopItems.length}
+                      aria-label="Tiến độ đi chợ"
+                    />
+                  )}
+                  {shopItems.map((item) => (
+                    <label className={`vp-check ${item.isBought ? "is-ready" : ""}`} key={item.id}>
                       <input
                         type="checkbox"
                         checked={!!item.isBought}
@@ -1069,12 +1076,15 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                           });
                         }}
                       />
-                      {item.ingredientName || item.name} ·{" "}
-                      {amount(item.quantityG ?? item.quantity)} g
+                      <span>
+                        {item.ingredientName || item.name} ·{" "}
+                        {amount(item.quantityG ?? item.quantity)} g
+                      </span>
                     </label>
                   ))}
                 </Dialog>
-              )}
+                );
+              })()}
             </>
           )}
         </section>}

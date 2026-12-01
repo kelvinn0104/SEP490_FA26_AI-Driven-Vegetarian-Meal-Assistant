@@ -62,6 +62,7 @@ export function State({
   resource,
   children,
   empty = "Chưa có dữ liệu.",
+  emptyIcon,
   emptyAction,
 }) {
   if (resource.loading)
@@ -97,9 +98,11 @@ export function State({
   )
     return (
       <div className="vp-empty">
-        <span className="vp-state-icon">
-          <Leaf size={25} aria-hidden="true" />
-        </span>
+        {emptyIcon ?? (
+          <span className="vp-state-icon">
+            <Leaf size={25} aria-hidden="true" />
+          </span>
+        )}
         <h2>{empty}</h2>
         {emptyAction}
       </div>
@@ -116,6 +119,7 @@ export function RecipeImage({ recipe, priority = false, ...props }) {
       alt={recipe.title || "Món chay"}
       loading={priority ? "eager" : "lazy"}
       fetchPriority={priority ? "high" : "auto"}
+      referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
     />
   ) : (
