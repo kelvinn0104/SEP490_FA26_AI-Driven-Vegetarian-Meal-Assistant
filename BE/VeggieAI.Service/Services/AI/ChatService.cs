@@ -148,15 +148,21 @@ public class ChatService : IChatService
 
         await report(StepSearch, "running", null);
         var question = ChatKnowledge.Fold(text).Trim().TrimEnd('?', '.', '!').TrimEnd();
-        var contextAnswer = await TryAnswerNutritionAsync(userId, question, ct)
-            ?? await TryAnswerPlanAsync(userId, session.PlanId, question, ct)
+        var searchDetail = "Đã tra dữ liệu tài khoản";
+        var contextAnswer = await TryAnswerNutritionAsync(userId, question, ct);
+        if (contextAnswer is null && await TryAnswerProfileAsync(userId, question, ct) is { } profileAnswer)
+        {
+            contextAnswer = (profileAnswer.Text, profileAnswer.Citations);
+            searchDetail = profileAnswer.Detail;
+        }
+        contextAnswer ??= await TryAnswerPlanAsync(userId, session.PlanId, question, ct)
             ?? await TryAnswerRecipeFollowupAsync(userId, question, history.LastOrDefault(m => m.Sender == "ai"), ct);
         var hits = contextAnswer is null
             ? await ChatKnowledge.RetrieveAsync(_db, userId, text, session.PlanId, ct)
             : new List<KnowledgeHit>();
         if (contextAnswer is not null)
         {
-            await report(StepSearch, "done", "Đã tra dữ liệu tài khoản");
+            await report(StepSearch, "done", searchDetail);
         }
         else
         {
@@ -259,6 +265,192 @@ public class ChatService : IChatService
         if (result.Target.Kcal <= 0 || result.Target.ProteinG <= 0)
             text += "\n\nCác mục chưa có mục tiêu chỉ hiện số đã ghi. Bạn có thể đặt mục tiêu trong hồ sơ.";
         return (text, sources);
+    }
+
+    // ---------------- Câu hỏi cá nhân: dùng hồ sơ sức khỏe + món đã lưu ----------------
+
+    private sealed record NutrientInfo(string Label, string Unit, string[] Words, Func<NutrientAmountsDto, decimal> Pick);
+
+    private static readonly NutrientInfo[] PersonalNutrients =
+    {
+        new("Năng lượng", "kcal", ["calo", "calories", "calorie", "kcal", "nang luong"], n => n.Kcal),
+        new("Đạm (protein)", "g", ["protein", "dam", "chat dam"], n => n.ProteinG),
+        new("Tinh bột (carb)", "g", ["carb", "carbs", "tinh bot", "carbohydrate"], n => n.CarbG),
+        new("Chất béo", "g", ["chat beo", "fat", "lipid"], n => n.FatG),
+        new("Sắt", "mg", ["sat", "iron"], n => n.IronMg),
+        new("Vitamin B12", "mcg", ["b12", "vitamin b12"], n => n.B12Mcg),
+        new("Canxi", "mg", ["canxi", "calcium"], n => n.CalciumMg),
+        new("Kẽm", "mg", ["kem", "zinc"], n => n.ZincMg),
+    };
+
+    private static bool HasPhrase(string folded, string phrase) =>
+        Regex.IsMatch(folded, $@"(^|[^a-z0-9]){Regex.Escape(phrase)}($|[^a-z0-9])");
+
+    private static bool HasAny(string folded, params string[] phrases) => phrases.Any(p => HasPhrase(folded, p));
+
+    /// <summary>
+    /// "Tôi cần bao nhiêu gram protein 1 ngày?", "mục tiêu dinh dưỡng của tôi", "món đã lưu nào nhiều đạm"...
+    /// Trả lời bằng số liệu thật trong hồ sơ sức khỏe, nhật ký hôm nay và món người dùng đã lưu (không để AI tự đoán số).
+    /// </summary>
+    private async Task<(string Text, List<ChatCitationDto> Citations, string Detail)?> TryAnswerProfileAsync(
+        int userId, string folded, CancellationToken ct)
+    {
+        var personal = HasAny(folded, "toi", "minh", "tui", "ban than");
+        var perDay = HasAny(folded, "moi ngay", "1 ngay", "mot ngay", "hang ngay", "trong ngay", "ngay");
+        var asksAmount = HasAny(folded, "bao nhieu", "muc tieu", "nhu cau", "can nap", "nen nap", "nen an", "du chua", "bao nhieu la du");
+        var nutrients = PersonalNutrients.Where(n => HasAny(folded, n.Words)).ToList();
+        var askSaved = HasAny(folded, "mon da luu", "mon toi da luu", "mon toi luu", "mon minh da luu", "mon yeu thich",
+            "bo suu tap", "mon da thich", "mon toi thich");
+        var askProfile = HasAny(folded, "ho so suc khoe", "ho so cua toi", "bmi", "tdee", "bmr", "muc tieu dinh duong",
+            "chi so co the");
+
+        // Câu hỏi về lượng chất trong một món/nguyên liệu (không mang tính cá nhân) để RAG xử lý.
+        var aboutNeeds = nutrients.Count > 0 && asksAmount && (personal || perDay);
+        var aboutDailyTotal = nutrients.Count == 0 && asksAmount && personal && perDay && HasAny(folded, "an", "nap");
+        if (!aboutNeeds && !aboutDailyTotal && !askSaved && !askProfile) return null;
+
+        var culture = CultureInfo.GetCultureInfo("vi-VN");
+        string Num(decimal value) => value.ToString(value >= 100 ? "#,##0" : "0.#", culture);
+
+        var citations = new List<ChatCitationDto>();
+        void Cite(string type, int id, string title, DateOnly? date = null) =>
+            citations.Add(new(citations.Count + 1, type, id, title, date));
+
+        var profile = await _db.HealthProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == userId, ct);
+        var allergens = await _db.AllergenIngredientIdsAsync(userId, ct);
+        var savedIds = await _db.Favorites.AsNoTracking().Where(f => f.UserId == userId)
+            .OrderByDescending(f => f.CreatedAt).Select(f => f.RecipeId).ToListAsync(ct);
+        var savedRecipes = (await _db.Recipes.AsNoTracking().EligibleForPlan(allergens)
+                .Where(r => savedIds.Contains(r.Id))
+                .Select(r => new
+                {
+                    r.Id, r.Title,
+                    Per = new NutrientAmountsDto(r.KcalPerServing, r.ProteinG, r.CarbG, r.FatG,
+                        r.IronMg, r.B12Mcg, r.CalciumMg, r.ZincMg)
+                }).ToListAsync(ct))
+            .OrderBy(r => savedIds.IndexOf(r.Id)).ToList();
+        var detail = (profile is null ? "Chưa có hồ sơ sức khỏe" : "Đã đọc hồ sơ sức khỏe")
+            + (savedIds.Count == 0 ? " · chưa lưu món nào" : $" · {savedIds.Count} món đã lưu");
+
+        var lines = new List<string>();
+        if (profile is null && !askSaved)
+        {
+            var rule = await _db.GoalStandards.AsNoTracking().FirstOrDefaultAsync(g => g.HealthGoal == "maintain", ct);
+            lines.Add("Bạn chưa có **hồ sơ sức khỏe**, nên Veggie chưa tính được nhu cầu riêng của bạn. " +
+                      "Mở **Hồ sơ sức khỏe** và nhập giới tính, ngày sinh, chiều cao, cân nặng, mức vận động, mục tiêu — " +
+                      "hệ thống sẽ tự tính năng lượng, đạm và vi chất mỗi ngày.");
+            if (nutrients.Any(n => n.Words.Contains("protein")) && rule is not null)
+                lines.Add($"Để ước lượng trước: với mục tiêu giữ cân, VeggieAI dùng mức **{Num(rule.ProteinGPerKg)} g đạm cho mỗi kg cân nặng** mỗi ngày " +
+                          $"(ví dụ 60 kg ≈ {Num(rule.ProteinGPerKg * 60)} g).");
+            return (string.Join("\n\n", lines), citations, detail);
+        }
+
+        NutrientAmountsDto? target = null;
+        if (profile is not null)
+        {
+            target = profile.DailyKcalTarget is > 0m && profile.ProteinTargetG is > 0m
+                ? profile.Targets().Rounded()
+                : (await NutritionTargetsResolver.ResolveAsync(_db, profile.Gender, profile.DateOfBirth, profile.HeightCm,
+                    profile.WeightKg, profile.ActivityLevel, profile.HealthGoal, ct)).ToAmounts().Rounded();
+            var age = NutritionCalculator.AgeAt(profile.DateOfBirth, AiMappers.TodayVn());
+            var gender = profile.Gender == "male" ? "Nam" : "Nữ";
+            var activity = profile.ActivityLevel switch
+            {
+                "sedentary" => "ít vận động", "light" => "vận động nhẹ", "moderate" => "vận động vừa",
+                "active" => "vận động nhiều", "very_active" => "vận động rất nhiều", var other => other
+            };
+            var goal = profile.HealthGoal switch
+            {
+                "loss" => "giảm cân", "gain" => "tăng cân", "maintain" => "giữ cân", var other => other
+            };
+            Cite("profile", profile.Id, "Hồ sơ sức khỏe");
+            if (!askSaved || nutrients.Count > 0 || askProfile)
+                lines.Add($"Theo hồ sơ sức khỏe của bạn ({gender} · {age} tuổi · {Num(profile.HeightCm)} cm · " +
+                          $"{Num(profile.WeightKg)} kg · {activity} · mục tiêu {goal}):");
+        }
+
+        var shown = nutrients.Count > 0 ? nutrients
+            : askSaved && !askProfile && !aboutDailyTotal ? new List<NutrientInfo>()
+            : PersonalNutrients.ToList();
+        if (target is not null && shown.Count > 0)
+        {
+            var today = await _nutrition.GetDailyAsync(userId, AiMappers.TodayVn(), ct);
+            var block = new List<string>();
+            foreach (var n in shown)
+            {
+                var goalValue = n.Pick(target);
+                if (goalValue <= 0) continue;
+                var line = $"- **{n.Label}:** {Num(goalValue)} {n.Unit} mỗi ngày";
+                if (n.Unit == "g" && n.Words.Contains("protein") && profile!.WeightKg > 0)
+                    line += $" (≈ {Num(goalValue / profile.WeightKg)} g cho mỗi kg cân nặng)";
+                if (today.Logs.Count > 0)
+                {
+                    var eaten = n.Pick(today.Consumed);
+                    line += eaten >= goalValue
+                        ? $" · hôm nay đã ghi {Num(eaten)} {n.Unit}, đã đạt mục tiêu"
+                        : $" · hôm nay đã ghi {Num(eaten)} {n.Unit}, còn khoảng {Num(goalValue - eaten)} {n.Unit}";
+                }
+                block.Add(line);
+            }
+            if (askProfile && profile is not null && nutrients.Count == 0)
+            {
+                var bmi = profile.Bmi ?? (profile.HeightCm > 0 ? profile.WeightKg / (profile.HeightCm / 100m * (profile.HeightCm / 100m)) : 0);
+                if (bmi > 0)
+                {
+                    var category = NutritionTargetsResolver.BmiCategory(bmi) switch
+                    {
+                        "underweight" => "thiếu cân", "normal" => "bình thường", "overweight" => "thừa cân", _ => "béo phì"
+                    };
+                    block.Insert(0, $"- **BMI:** {Num(Math.Round(bmi, 1))} ({category}, theo ngưỡng châu Á)" +
+                                    (profile.Tdee is > 0m ? $" · TDEE ≈ {Num(profile.Tdee.Value)} kcal" : ""));
+                }
+                var allergyNames = await _db.UserAllergies.AsNoTracking().Where(a => a.UserId == userId)
+                    .Select(a => a.Allergy!.Name).ToListAsync(ct);
+                if (allergyNames.Count > 0) block.Add($"- **Dị ứng đã khai báo:** {string.Join(", ", allergyNames)}");
+            }
+            lines.Add(string.Join("\n", block));
+            if (today.Logs.Count > 0) Cite("nutrition", 0, "Nhật ký dinh dưỡng", today.Date);
+        }
+
+        // Món đã lưu: xếp theo chất được hỏi (trừ năng lượng giữ thứ tự lưu gần nhất).
+        var focus = nutrients.FirstOrDefault(n => n.Unit != "kcal") ?? nutrients.FirstOrDefault();
+        if (askSaved || aboutNeeds)
+        {
+            var ranked = focus is null || focus.Unit == "kcal"
+                ? savedRecipes
+                : savedRecipes.Where(r => focus.Pick(r.Per) > 0).OrderByDescending(r => focus.Pick(r.Per)).ToList();
+            var take = askSaved ? 6 : 3;
+            if (ranked.Count > 0)
+            {
+                lines.Add(askSaved
+                    ? (focus is null || focus.Unit == "kcal" ? "**Món bạn đã lưu:**" : $"**Món đã lưu nhiều {focus.Label.ToLower(culture)} nhất:**")
+                    : $"**Món bạn đã lưu giúp bổ sung {focus!.Label.ToLower(culture)}:**");
+                var items = new List<string>();
+                foreach (var r in ranked.Take(take))
+                {
+                    var item = $"- {r.Title} · {Num(r.Per.Kcal)} kcal · {Num(r.Per.ProteinG)} g đạm mỗi phần";
+                    if (focus is not null && focus.Unit != "kcal" && !focus.Words.Contains("protein"))
+                        item += $" · {Num(focus.Pick(r.Per))} {focus.Unit} {focus.Label.ToLower(culture)}";
+                    if (focus is not null && target is not null && focus.Pick(target) > 0)
+                        item += $" (≈ {Num(focus.Pick(r.Per) / focus.Pick(target) * 100)}% mục tiêu ngày)";
+                    items.Add(item);
+                    if (citations.Count < 6) Cite("recipe", r.Id, r.Title);
+                }
+                lines.Add(string.Join("\n", items));
+            }
+            else if (savedIds.Count > 0)
+                lines.Add(focus is not null && focus.Unit != "kcal"
+                    ? $"Các món bạn đã lưu chưa có {focus.Label.ToLower(culture)} đáng kể, hoặc chứa nguyên liệu bạn dị ứng / không còn trong kho."
+                    : "Các món bạn đã lưu hiện chứa nguyên liệu bạn dị ứng hoặc không còn trong kho đã duyệt.");
+            else
+                lines.Add("Bạn chưa lưu món nào. Vào **Kho món** và bấm lưu những món bạn thích, Veggie sẽ dùng chúng để gợi ý.");
+            if (savedRecipes.Count < savedIds.Count && ranked.Count > 0)
+                lines.Add($"_Veggie đã bỏ qua {savedIds.Count - savedRecipes.Count} món đã lưu vì chứa nguyên liệu bạn dị ứng hoặc không còn trong kho._");
+        }
+
+        if (profile is null)
+            lines.Add("Bạn chưa có hồ sơ sức khỏe. Cập nhật **Hồ sơ sức khỏe** để Veggie so các món với nhu cầu mỗi ngày của bạn.");
+        return (string.Join("\n\n", lines.Where(l => l.Length > 0)), citations, detail);
     }
 
     private async Task<(string Text, List<ChatCitationDto> Citations)?> TryAnswerPlanAsync(

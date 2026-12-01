@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { ArrowDown, ArrowRight, Send, History, Plus, Copy, Check, Camera, X, BookOpen, CalendarDays, CookingPot } from "lucide-react";
+import { ArrowDown, ArrowRight, Send, History, Plus, Copy, Check, Camera, X, BookOpen, CalendarDays, CookingPot, HeartPulse } from "lucide-react";
 import { ChatSteps, ChatStepsLog, usePacedSteps } from "./ChatSteps";
 import { sendChatMessage } from "./chatStream";
 import { VeggieMascot } from "./VeggieMascot";
@@ -59,13 +59,14 @@ function Answer({ content, steps, elapsedMs, citations, open, go }) {
         <ul>{sources.map((source) => {
           const recipe = source.type === "recipe" && Number.isSafeInteger(source.id) && source.id > 0;
           const journal = source.type === "nutrition" && /^\d{4}-\d{2}-\d{2}$/.test(source.date ?? "");
-          const route = recipe ? "article-detail" : "user-nutrition";
-          const id = recipe ? `r${source.id}` : source.date;
-          const Icon = recipe ? CookingPot : CalendarDays;
+          const profile = source.type === "profile";
+          const route = recipe ? "article-detail" : profile ? "user-profile" : "user-nutrition";
+          const id = recipe ? `r${source.id}` : profile ? undefined : source.date;
+          const Icon = recipe ? CookingPot : profile ? HeartPulse : CalendarDays;
           return (
             <li key={source.index}>
-              {recipe || journal
-                ? <a href={`/${route}?id=${id}`} onClick={(event) => {
+              {recipe || journal || profile
+                ? <a href={profile ? `/${route}` : `/${route}?id=${id}`} onClick={(event) => {
                   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
                   if (recipe) open(id);
