@@ -1412,6 +1412,145 @@
   }
 }
 
+/* ── Công thức tóm tắt từ video YouTube trong chat ───────────────────────── */
+.vp-vrecipe {
+  margin: 6px 0 4px;
+  container-type: inline-size;
+}
+.vp-vrecipe .vp-crecipe-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.vp-vrecipe-veg {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(70, 140, 80, 0.14);
+  font-size: 12px;
+}
+.vp-vrecipe-veg.warn { background: rgba(214, 120, 30, 0.16); }
+.vp-vrecipe-video {
+  display: grid;
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  margin: 10px 0 16px;
+}
+.vp-vrecipe-video:has(.vp-vrecipe-frame) { grid-template-columns: minmax(0, 1fr); }
+.vp-vrecipe-thumb {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  cursor: pointer;
+}
+.vp-vrecipe-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vp-vrecipe-thumb span {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+}
+.vp-vrecipe-thumb:hover span, .vp-vrecipe-thumb:focus-visible span { background: #c4302b; }
+.vp-vrecipe-frame { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #000; }
+.vp-vrecipe-frame iframe { width: 100%; height: 100%; border: 0; display: block; }
+.vp-vrecipe-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+}
+.vp-vrecipe-source { display: grid; gap: 4px; min-width: 0; }
+.vp-vrecipe-source strong { overflow-wrap: anywhere; }
+.vp-vrecipe-source small { color: var(--muted); }
+.vp-vrecipe-source a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  font-size: 13px;
+}
+.vp-vrecipe-note {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(214, 120, 30, 0.12);
+}
+.vp-vrecipe-note svg, .vp-vrecipe-alert svg { flex: none; margin-top: 3px; }
+.vp-vrecipe-alert {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(200, 40, 40, 0.12);
+}
+.vp-vrecipe .vp-vrecipe-alert ul { margin: 0; padding: 0; list-style: none; }
+.vp-vrecipe .vp-vrecipe-alert li { margin: 0; }
+.vp-vrecipe h3 { margin: 18px 0 8px; }
+.vp-vrecipe .vp-vrecipe-table { margin: 0; }
+.vp-vrecipe-table td:first-child { font-weight: 600; }
+.vp-vrecipe-table tr.is-nonveg td { background: rgba(214, 120, 30, 0.08); }
+.vp-vrecipe-tag {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(214, 120, 30, 0.18);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.vp-vrecipe-ok { color: var(--muted); font-size: 12px; }
+.vp-vrecipe .vp-vrecipe-steps { margin: 0; padding-left: 22px; }
+.vp-vrecipe-steps li { margin: 0 0 8px; }
+.vp-vrecipe-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 8px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--theme-border, #d6ddc9);
+  background: var(--surface);
+  color: var(--green);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+.vp-vrecipe-time:hover, .vp-vrecipe-time:focus-visible { border-color: var(--green); }
+.vp-vrecipe-tips { margin-top: 14px; }
+.vp-vrecipe-tips h3 { display: flex; align-items: center; gap: 6px; }
+@container (max-width: 560px) {
+  .vp-vrecipe-video { grid-template-columns: minmax(0, 1fr); }
+  .vp-vrecipe-table th,
+  .vp-vrecipe-table td { min-width: 0; padding: 7px 8px; overflow-wrap: normal; word-break: normal; }
+  .vp-vrecipe-table th:first-child,
+  .vp-vrecipe-table td:first-child { min-width: 84px; }
+  .vp-vrecipe-table th:nth-child(2),
+  .vp-vrecipe-table td:nth-child(2) { min-width: 76px; }
+  .vp-vrecipe-tag { white-space: normal; }
+}
+
 /* ── Community UX Upgrades (2026-12) ─────────────────────────────────────── */
 .vp-author-initial[data-tone="0"] { background: #e3f0df; color: #22543d; }
 .vp-author-initial[data-tone="1"] { background: #f6e7d8; color: #7b3f16; }

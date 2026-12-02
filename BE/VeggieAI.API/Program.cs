@@ -152,6 +152,11 @@ else
     builder.Services.AddSingleton<VeggieAI.Service.Services.AI.IFileStorage, VeggieAI.Service.Services.AI.LocalFileStorage>();
 }
 builder.Services.AddScoped<VeggieAI.Service.Services.AI.IAiMealPlanner, VeggieAI.Service.Services.AI.AiMealPlanner>();
+// Tóm tắt công thức từ link YouTube trong chat. YouTube:ApiKey (tùy chọn) để đọc mô tả + thời lượng video.
+builder.Services.Configure<VeggieAI.Model.DTOs.YouTubeOptions>(
+    builder.Configuration.GetSection(VeggieAI.Model.DTOs.YouTubeOptions.Section));
+builder.Services.AddHttpClient<VeggieAI.Service.Services.AI.IYouTubeRecipeService, VeggieAI.Service.Services.AI.YouTubeRecipeService>(
+    client => client.Timeout = TimeSpan.FromSeconds(20));
 builder.Services.AddScoped<VeggieAI.Service.Services.AI.IChatService, VeggieAI.Service.Services.AI.ChatService>();
 builder.Services.AddScoped<VeggieAI.Service.Services.AI.IIngredientScanService, VeggieAI.Service.Services.AI.IngredientScanService>();
 

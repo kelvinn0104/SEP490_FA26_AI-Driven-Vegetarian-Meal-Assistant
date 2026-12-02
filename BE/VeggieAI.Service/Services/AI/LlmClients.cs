@@ -95,7 +95,8 @@ public class LlmClient : ILlmClient
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             sw.Stop();
-            if (ex is HttpRequestException or TaskCanceledException) Breaker.Failure();
+            // Video lâu/khó đọc không được làm "ngắt mạch" cả chatbot → chỉ tính lỗi của các lần gọi thường.
+            if ((ex is HttpRequestException or TaskCanceledException) && request.Media.Count == 0) Breaker.Failure();
             _log.LogWarning(ex, "LLM call failed ({Task})", request.Task);
             await LogAsync(request, (int)sw.ElapsedMilliseconds, null, false, ex.Message);
             if (ex is AppException) throw;
@@ -142,7 +143,8 @@ public class GeminiProvider
     public GeminiProvider(HttpClient http, IOptions<AiOptions> opt)
     {
         _http = http; _opt = opt.Value;
-        _http.Timeout = TimeSpan.FromSeconds(_opt.TimeoutSeconds);
+        // Mỗi lần gọi đã có timeout riêng (PostTimedAsync); HttpClient chỉ cần đủ dài cho tác vụ đọc video.
+        _http.Timeout = TimeSpan.FromSeconds(Math.Max(_opt.TimeoutSeconds, 100));
     }
 
     /// <summary>Lỗi tạm thời của một model (quá tải/timeout/không tìm thấy) → chuyển sang model dự phòng.</summary>
@@ -229,8 +231,10 @@ public class GeminiProvider
     public async Task<(string text, int? tokens, string model)> CallAsync(LlmRequest req, CancellationToken ct)
     {
         var g = _opt.Gemini;
-        var primary = req.Images.Count > 0 ? g.VisionModel : g.Model;
+        var primary = req.Images.Count > 0 || req.Media.Count > 0 ? g.VisionModel : g.Model;
         var models = await BuildModelChainAsync(g, primary, ct);
+        // Đọc video lâu (30–80 giây/lần) → chỉ thử tối đa 2 model để người dùng không phải chờ quá lâu.
+        if (req.Media.Count > 0) models = models.Take(2).ToList();
 
         var codes = new List<string>();
         string? lastMsg = null;
@@ -249,7 +253,22 @@ public class GeminiProvider
         for (var i = 0; i < req.Messages.Count; i++)
         {
             var m = req.Messages[i];
-            var parts = new JsonArray { new JsonObject { ["text"] = m.Content } };
+            var parts = new JsonArray();
+            // Gemini khuyên đặt video trước phần chữ của prompt.
+            if (i == req.Messages.Count - 1 && m.Role == "user")
+                foreach (var media in req.Media)
+                {
+                    var fileData = new JsonObject { ["file_uri"] = media.Uri };
+                    if (!string.IsNullOrWhiteSpace(media.MimeType)) fileData["mime_type"] = media.MimeType;
+                    var part = new JsonObject { ["file_data"] = fileData };
+                    var meta = new JsonObject();
+                    if (!string.IsNullOrWhiteSpace(media.StartOffset)) meta["start_offset"] = media.StartOffset;
+                    if (!string.IsNullOrWhiteSpace(media.EndOffset)) meta["end_offset"] = media.EndOffset;
+                    if (media.Fps is > 0) meta["fps"] = media.Fps.Value;
+                    if (meta.Count > 0) part["video_metadata"] = meta;
+                    parts.Add(part);
+                }
+            parts.Add(new JsonObject { ["text"] = m.Content });
             if (i == req.Messages.Count - 1 && m.Role == "user")
                 foreach (var img in req.Images)
                     parts.Add(new JsonObject
@@ -265,6 +284,7 @@ public class GeminiProvider
             ["maxOutputTokens"] = req.MaxOutputTokens,
         };
         if (req.JsonOutput) genConfig["responseMimeType"] = "application/json";
+        if (!string.IsNullOrWhiteSpace(req.MediaResolution)) genConfig["mediaResolution"] = req.MediaResolution;
         // Gemini 2.5: thinkingBudget; Gemini 3+/"*-latest": thinkingLevel. Model không hỗ trợ → gọi lại không kèm cấu hình suy nghĩ.
         if (model.Contains("2.5") && g.ThinkingBudget >= -1)
             genConfig["thinkingConfig"] = new JsonObject { ["thinkingBudget"] = g.ThinkingBudget };
@@ -275,15 +295,17 @@ public class GeminiProvider
         if (!string.IsNullOrWhiteSpace(req.SystemPrompt))
             body["systemInstruction"] = new JsonObject { ["parts"] = new JsonArray { new JsonObject { ["text"] = req.SystemPrompt } } };
 
+        // Lần gọi thường: không quá Ai:TimeoutSeconds (như trước). Đọc video: theo yêu cầu (vd 80 giây).
+        var attemptSeconds = Math.Max(5, req.AttemptTimeoutSeconds ?? Math.Min(g.AttemptTimeoutSeconds, _opt.TimeoutSeconds));
         async Task<(int status, string raw)> PostTimedAsync()
         {
             // Mỗi lần gọi có timeout riêng (ngắn hơn HttpClient.Timeout) để model treo thì chuyển model dự phòng sớm
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(Math.Max(5, g.AttemptTimeoutSeconds)));
+            cts.CancelAfter(TimeSpan.FromSeconds(attemptSeconds));
             try { return await PostAsync(g, model, body, cts.Token); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                throw new TransientLlmException("hết thời gian chờ", $"{model}: quá thời gian chờ {g.AttemptTimeoutSeconds}s");
+                throw new TransientLlmException("hết thời gian chờ", $"{model}: quá thời gian chờ {attemptSeconds}s");
             }
             catch (HttpRequestException ex) { throw new TransientLlmException("lỗi kết nối", $"{model}: {ex.Message}"); }
         }
@@ -297,6 +319,13 @@ public class GeminiProvider
         if (status == 400 && genConfig.ContainsKey("thinkingConfig") && raw.Contains("thinking", StringComparison.OrdinalIgnoreCase))
         {
             genConfig.Remove("thinkingConfig");
+            (status, raw) = await PostTimedAsync();
+        }
+        if (status == 400 && genConfig.ContainsKey("mediaResolution") && raw.Contains("media", StringComparison.OrdinalIgnoreCase)
+            && raw.Contains("resolution", StringComparison.OrdinalIgnoreCase))
+        {
+            // Model không nhận mediaResolution → gọi lại với độ phân giải mặc định.
+            genConfig.Remove("mediaResolution");
             (status, raw) = await PostTimedAsync();
         }
         if (status is 429 or 404 or 408 or >= 500)
@@ -344,6 +373,8 @@ public class OpenAiProvider
 
     public async Task<(string text, int? tokens, string model)> CallAsync(LlmRequest req, CancellationToken ct)
     {
+        if (req.Media.Count > 0)
+            throw new AppException("Nhà cung cấp OpenAI chưa đọc được video theo link. Đặt Ai:Provider = Gemini để dùng tính năng này.", 501, "AI_MEDIA_UNSUPPORTED");
         var o = _opt.OpenAI;
         var model = req.Images.Count > 0 ? o.VisionModel : o.Model;
         var messages = new JsonArray();

@@ -41,13 +41,18 @@ public class ChatService : IChatService
     private readonly VeggieAIDbContext _db;
     private readonly ILlmClient _llm;
     private readonly INutritionService _nutrition;
+    private readonly IYouTubeRecipeService _videos;
 
-    public ChatService(VeggieAIDbContext db, ILlmClient llm, INutritionService nutrition)
+    public ChatService(VeggieAIDbContext db, ILlmClient llm, INutritionService nutrition, IYouTubeRecipeService videos)
     {
         _db = db;
         _llm = llm;
         _nutrition = nutrition;
+        _videos = videos;
     }
+
+    /// <summary>Báo một bước xử lý; label để trống = nhãn mặc định của bước.</summary>
+    private delegate Task Reporter(string step, string status, string? detail, string? label = null);
 
     public async Task<ChatSessionDto> CreateSessionAsync(int userId, CreateChatSessionRequest req, CancellationToken ct = default)
     {
@@ -85,8 +90,16 @@ public class ChatService : IChatService
             .ThenBy(m => m.Id)
             .Select(m => new { m.Id, m.Sender, m.Content, m.CreatedAt, m.CitationsJson })
             .ToListAsync(ct);
-        return messages.Select(m => new ChatMessageDto(m.Id, m.Sender, m.Content, m.CreatedAt,
-            m.CitationsJson is null ? null : JsonSerializer.Deserialize<List<ChatCitationDto>>(m.CitationsJson))).ToList();
+        var rows = messages.Select(m => (m, Citations: m.CitationsJson is null ? null : JsonSerializer.Deserialize<List<ChatCitationDto>>(m.CitationsJson))).ToList();
+        // Tin nhắn tóm tắt video: gắn lại công thức (thẻ bảng nguyên liệu + các bước) từ bảng VideoRecipe.
+        var videoIds = rows.SelectMany(r => r.Citations ?? []).Where(c => c.Type == "video").Select(c => c.Id).Distinct().ToList();
+        var videos = await _videos.LoadAsync(userId, videoIds, ct);
+        return rows.Select(r =>
+        {
+            var video = r.Citations?.FirstOrDefault(x => x.Type == "video") is { } cite && videos.TryGetValue(cite.Id, out var v)
+                && v.Status == VideoRecipeStatuses.Ready ? v : null;
+            return new ChatMessageDto(r.m.Id, r.m.Sender, r.m.Content, r.m.CreatedAt, r.Citations, video);
+        }).ToList();
     }
 
     public const string StepContext = "context";
@@ -108,11 +121,13 @@ public class ChatService : IChatService
         Func<ChatProgressDto, Task>? onProgress = null)
     {
         string? current = null;
-        async Task Report(string step, string status, string? detail = null)
+        string? currentLabel = null;
+        async Task Report(string step, string status, string? detail = null, string? label = null)
         {
             current = step;
+            currentLabel = label ?? StepLabels[step];
             if (onProgress is not null)
-                await onProgress(new ChatProgressDto(step, status, StepLabels[step], detail));
+                await onProgress(new ChatProgressDto(step, status, currentLabel, detail));
         }
 
         try
@@ -122,13 +137,13 @@ public class ChatService : IChatService
         catch (Exception) when (onProgress is not null && current is not null && !ct.IsCancellationRequested)
         {
             // Đánh dấu bước đang chạy bị lỗi để UI dừng spinner đúng chỗ; lỗi vẫn được ném lên controller.
-            try { await onProgress(new ChatProgressDto(current, "error", StepLabels[current])); } catch { /* client đã ngắt */ }
+            try { await onProgress(new ChatProgressDto(current, "error", currentLabel ?? StepLabels[current])); } catch { /* client đã ngắt */ }
             throw;
         }
     }
 
     private async Task<ChatReplyDto> SendCoreAsync(int userId, int sessionId, string content,
-        Func<string, string, string?, Task> report, CancellationToken ct)
+        Reporter report, CancellationToken ct)
     {
         var text = content.Trim();
         if (text.Length == 0) throw new AppException("Nội dung tin nhắn không được để trống.");
@@ -145,6 +160,10 @@ public class ChatService : IChatService
         history.Reverse();
         await report(StepContext, "done", (history.Count == 0 ? "Cuộc trò chuyện mới" : $"{history.Count} tin nhắn trước")
             + (session.PlanId is null ? "" : " · kèm thực đơn của bạn"));
+
+        // Tin nhắn có link YouTube → tóm tắt công thức từ video (bảng nguyên liệu + cách làm).
+        if (YouTubeLinks.FindVideoId(text) is { } videoId)
+            return await SendVideoAsync(userId, sessionId, text, videoId, report, ct);
 
         await report(StepSearch, "running", null);
         var question = ChatKnowledge.Fold(text).Trim().TrimEnd('?', '.', '!').TrimEnd();
@@ -192,6 +211,12 @@ public class ChatService : IChatService
         await report(StepCompose, "done", contextAnswer is not null ? "Đã đối chiếu với dữ liệu đã lưu"
             : selected.Count == 0 ? "Chưa có nguồn phù hợp để trích" : $"Dựa trên {selected.Count} nguồn trong kho");
 
+        return await SaveReplyAsync(sessionId, text, answer, citations, report, ct);
+    }
+
+    private async Task<ChatReplyDto> SaveReplyAsync(int sessionId, string text, string answer, List<ChatCitationDto> citations,
+        Reporter report, CancellationToken ct, VideoRecipeDto? video = null)
+    {
         await report(StepCheck, "running", null);
         var userMsg = new ChatMessage { SessionId = sessionId, Sender = "user", Content = text };
         _db.ChatMessages.Add(userMsg);
@@ -215,7 +240,66 @@ public class ChatService : IChatService
 
         return new ChatReplyDto(
             new ChatMessageDto(userMsg.Id, userMsg.Sender, userMsg.Content, userMsg.CreatedAt),
-            new ChatMessageDto(aiMsg.Id, aiMsg.Sender, aiMsg.Content, aiMsg.CreatedAt, citations), citations);
+            new ChatMessageDto(aiMsg.Id, aiMsg.Sender, aiMsg.Content, aiMsg.CreatedAt, citations, video), citations);
+    }
+
+    // ---------------- Link YouTube: tóm tắt công thức từ video ----------------
+
+    private const string VideoInfoLabel = "Đọc thông tin video YouTube";
+    private const string VideoWatchLabel = "Gemini xem video & nghe lời thoại";
+    private const string VideoComposeLabel = "Lập bảng nguyên liệu & cách làm";
+
+    private async Task<ChatReplyDto> SendVideoAsync(int userId, int sessionId, string text, string videoId,
+        Reporter report, CancellationToken ct)
+    {
+        await report(StepSearch, "running", null, VideoInfoLabel);
+        var analyzed = await _videos.FindAnalyzedAsync(videoId, ct);
+        var info = analyzed is not null ? YouTubeVideoInfo.FromRow(analyzed) : await _videos.GetInfoAsync(videoId, ct);
+        if (!info.Found)
+        {
+            await report(StepSearch, "done", "Không mở được video", VideoInfoLabel);
+            await report(StepSelect, "skipped", null, VideoWatchLabel);
+            await report(StepCompose, "skipped", null, VideoComposeLabel);
+            return await SaveReplyAsync(sessionId, text,
+                "Veggie không mở được video này — có thể video đã bị xóa, đang để riêng tư hoặc link chưa đúng. " +
+                "Bạn kiểm tra lại link (video phải ở chế độ công khai) rồi gửi lại nhé.", [], report, ct);
+        }
+        await report(StepSearch, "done", YouTubeLinks.Describe(info), VideoInfoLabel);
+
+        VideoRecipe row;
+        if (analyzed is not null)
+        {
+            row = analyzed;
+            await report(StepSelect, "skipped", "Video này đã được phân tích trước đó · dùng lại kết quả", VideoWatchLabel);
+        }
+        else
+        {
+            await report(StepSelect, "running", _llm.IsConfigured ? "Có thể mất 20–60 giây với video dài" : null, VideoWatchLabel);
+            // Không gắn với kết nối của người dùng: lỡ đóng trang thì kết quả vẫn được lưu cho lần hỏi sau.
+            using var work = new CancellationTokenSource(TimeSpan.FromSeconds(170));
+            row = await _videos.SummarizeAsync(userId, info, work.Token);
+            var count = row.Status == VideoRecipeStatuses.Ready
+                ? $"Tách được nguyên liệu và các bước" + (row.Source is "description" or "rule" ? " (từ phần mô tả video)" : "")
+                : row.Status == VideoRecipeStatuses.None ? "Video không hướng dẫn nấu một món cụ thể" : "Chưa đọc được video";
+            await report(StepSelect, "done", count, VideoWatchLabel);
+        }
+
+        await report(StepCompose, "running", null, VideoComposeLabel);
+        var dto = await _videos.ToDtoAsync(userId, row, ct);
+        var answer = _videos.RenderAnswer(dto);
+        var nonVegetarian = dto.Ingredients.Count(i => i.Vegetarian == false);
+        var composeDetail = dto.Status != VideoRecipeStatuses.Ready ? null
+            : $"{dto.Ingredients.Count} nguyên liệu · {dto.Steps.Count} bước · "
+              + (nonVegetarian > 0 ? $"{nonVegetarian} nguyên liệu không chay, đã gợi ý thay thế" : "toàn bộ nguyên liệu đều chay")
+              + (dto.AllergyWarnings.Count > 0 ? " · có cảnh báo dị ứng" : "");
+        await report(StepCompose, "done", composeDetail, VideoComposeLabel);
+
+        var citations = new List<ChatCitationDto>
+        {
+            new(1, "video", row.Id, string.IsNullOrWhiteSpace(dto.VideoTitle) ? "Video YouTube" : dto.VideoTitle!),
+        };
+        return await SaveReplyAsync(sessionId, text, answer, citations, report, ct,
+            dto.Status == VideoRecipeStatuses.Ready ? dto : null);
     }
 
     private async Task<(string Text, List<ChatCitationDto> Citations)?> TryAnswerRecipeFollowupAsync(

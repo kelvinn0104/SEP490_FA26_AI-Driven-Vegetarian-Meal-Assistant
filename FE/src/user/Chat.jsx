@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { ArrowDown, ArrowRight, Send, History, Plus, Copy, Check, Camera, X, BookOpen, CalendarDays, CookingPot, HeartPulse } from "lucide-react";
+import { ArrowDown, ArrowRight, Send, History, Plus, Copy, Check, Camera, X, BookOpen, CalendarDays, CookingPot, HeartPulse, CirclePlay, ExternalLink } from "lucide-react";
+import { VideoRecipeCard, videoAt } from "./VideoRecipeCard";
 import { ChatSteps, ChatStepsLog, usePacedSteps } from "./ChatSteps";
 import { sendChatMessage } from "./chatStream";
 import { VeggieMascot } from "./VeggieMascot";
@@ -41,25 +42,40 @@ const markdownComponents = {
   ),
 };
 
-function Answer({ content, steps, elapsedMs, citations, open, go }) {
+function Answer({ content, steps, elapsedMs, citations, videoRecipe, open, go }) {
   const [copyState, setCopyState] = useState("");
   const sources = Array.isArray(citations) ? citations.filter((source) => source?.title) : [];
   const body = sources.length ? content.split("\n\n**Nguồn tham khảo:**\n", 1)[0] : content;
+  // Tóm tắt video: hiện thẻ công thức (nguyên liệu + các bước, xem video ngay trong chat) thay cho bảng Markdown.
+  const videoCard = videoRecipe?.status === "ready";
   return (
     <>
       <ChatStepsLog steps={steps} elapsedMs={elapsedMs} />
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={markdownComponents}
-      >
-        {body}
-      </ReactMarkdown>
+      {videoCard ? (
+        <VideoRecipeCard recipe={videoRecipe} />
+      ) : (
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          components={markdownComponents}
+        >
+          {body}
+        </ReactMarkdown>
+      )}
       {sources.length > 0 && <div className="vp-veggie-sources">
         <span>Nguồn trong VeggieAI</span>
         <ul>{sources.map((source) => {
           const recipe = source.type === "recipe" && Number.isSafeInteger(source.id) && source.id > 0;
           const journal = source.type === "nutrition" && /^\d{4}-\d{2}-\d{2}$/.test(source.date ?? "");
           const profile = source.type === "profile";
+          const video = source.type === "video" && /^[A-Za-z0-9_-]{11}$/.test(videoRecipe?.videoId ?? "");
+          if (video)
+            return (
+              <li key={source.index}>
+                <a href={videoAt(videoRecipe.videoId, 0)} target="_blank" rel="noopener noreferrer">
+                  <CirclePlay size={16} aria-hidden="true" />{source.title}<ExternalLink size={14} aria-hidden="true" />
+                </a>
+              </li>
+            );
           const route = recipe ? "article-detail" : profile ? "user-profile" : "user-nutrition";
           const id = recipe ? `r${source.id}` : profile ? undefined : source.date;
           const Icon = recipe ? CookingPot : profile ? HeartPulse : CalendarDays;
@@ -491,7 +507,7 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
               <div className="vp-chat-welcome vp-veggie-welcome">
                 <div className="vp-veggie-portrait"><VeggieMascot /></div>
                 <h2>Bạn muốn nấu gì hôm nay?</h2>
-                <p>Hỏi Veggie về món chay, thực đơn hoặc nguyên liệu đang có.</p>
+                <p>Hỏi Veggie về món chay, thực đơn hoặc nguyên liệu đang có — hoặc dán link video YouTube nấu ăn để Veggie tóm tắt nguyên liệu và cách làm.</p>
                 {(planId ? [
                   "Tóm tắt thực đơn đã gắn",
                   "Thực đơn hôm nay có món gì?",
@@ -511,6 +527,16 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
                     <ArrowRight size={15} />
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setText("Tóm tắt công thức từ video: ");
+                    composer.current?.focus();
+                  }}
+                >
+                  Tóm tắt công thức từ link YouTube
+                  <CirclePlay size={15} />
+                </button>
                 <nav className="vp-veggie-shortcuts" aria-label="Tiện ích bếp chay">
                   <a href="/discover" onClick={(event) => {
                     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -546,6 +572,7 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
                         steps={m.steps}
                         elapsedMs={m.elapsedMs}
                         citations={m.citations}
+                        videoRecipe={m.videoRecipe}
                         open={open}
                         go={go}
                       />
