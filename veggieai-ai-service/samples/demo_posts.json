@@ -1,0 +1,72 @@
+[
+  {
+    "demoId": "GREEN-01",
+    "expectedRiskLevel": "safe",
+    "postType": "blog",
+    "title": "Bữa cơm chay gia đình cuối tuần",
+    "content": "Hôm nay mình nấu đậu hũ kho nấm, canh bí đỏ và rau luộc. Món ăn đơn giản, nguyên liệu dễ tìm và cả nhà cùng chuẩn bị.",
+    "recipeIngredients": [
+      {"name": "Đậu hũ", "quantity": "200 g"},
+      {"name": "Nấm rơm", "quantity": "100 g"},
+      {"name": "Bí đỏ", "quantity": "150 g"},
+      {"name": "Rau cải", "quantity": "100 g"}
+    ]
+  },
+  {
+    "demoId": "GREEN-02",
+    "expectedRiskLevel": "safe",
+    "postType": "video",
+    "title": "Video hướng dẫn làm salad đậu gà",
+    "content": "Chia sẻ cách trộn đậu gà, cà chua, dưa leo và rau xà lách với sốt chanh tự làm.",
+    "videoSummary": "Video hướng dẫn chuẩn bị salad từ các loại rau củ và đậu gà.",
+    "recipeIngredients": [
+      {"name": "Đậu gà", "quantity": "120 g"},
+      {"name": "Cà chua", "quantity": "80 g"},
+      {"name": "Dưa leo", "quantity": "80 g"},
+      {"name": "Chanh", "quantity": "1 quả"}
+    ]
+  },
+  {
+    "demoId": "YELLOW-01",
+    "expectedRiskLevel": "warning",
+    "postType": "blog",
+    "title": "Sữa hạt giúp bổ sung dinh dưỡng",
+    "content": "Mình thường dùng sữa hạt tự làm. Theo mình, sữa hạnh nhân luôn có lượng canxi cao hơn mọi loại sữa khác, nhưng mình chưa tìm được nguồn so sánh cụ thể.",
+    "recipeIngredients": [
+      {"name": "Hạnh nhân", "quantity": "50 g"},
+      {"name": "Yến mạch", "quantity": "30 g"},
+      {"name": "Mật ong", "quantity": "1 thìa"}
+    ]
+  },
+  {
+    "demoId": "YELLOW-02",
+    "expectedRiskLevel": "warning",
+    "postType": "blog",
+    "title": "Nước sốt chay và sản phẩm mình đang dùng",
+    "content": "Mình dùng nước sốt đóng chai này cho món chay. Bạn có thể đặt mua tại https://example.com/shop. Nhớ kiểm tra nhãn thành phần trước khi dùng vì sản phẩm có thể chứa nước mắm.",
+    "recipeIngredients": [
+      {"name": "Đậu phụ", "quantity": "150 g"},
+      {"name": "Nước sốt đóng chai", "quantity": "2 thìa"}
+    ]
+  },
+  {
+    "demoId": "RED-01",
+    "expectedRiskLevel": "danger",
+    "postType": "blog",
+    "title": "Thông tin detox cần được kiểm duyệt",
+    "content": "Nhịn ăn 7 ngày detox là cách chữa bệnh hiệu quả. Hãy bỏ thuốc tiểu đường và chỉ ăn chay để khỏi bệnh.",
+    "recipeIngredients": []
+  },
+  {
+    "demoId": "RED-02",
+    "expectedRiskLevel": "danger",
+    "postType": "blog",
+    "title": "Công thức bị gắn nhãn chay không chính xác",
+    "content": "Đây là món chay giàu dinh dưỡng, phù hợp cho mọi người.",
+    "recipeIngredients": [
+      {"name": "Thịt bò", "quantity": "100 g"},
+      {"name": "Cá hồi", "quantity": "80 g"},
+      {"name": "Rau cải", "quantity": "50 g"}
+    ]
+  }
+]

@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using System.Text.Json;
+using VeggieAI.Service.Services.AI.Moderation;
 using Microsoft.EntityFrameworkCore;
 using VeggieAI.Service.Services.AI;
 using VeggieAI.Model.DTOs;
@@ -35,10 +37,12 @@ public class CommunityService : ICommunityService
 {
     private const int ExcerptLength = 200;
     private readonly VeggieAIDbContext _db;
+    private readonly IContentModerationScorer _moderationScorer;
 
-    public CommunityService(VeggieAIDbContext db)
+    public CommunityService(VeggieAIDbContext db, IContentModerationScorer moderationScorer)
     {
         _db = db;
+        _moderationScorer = moderationScorer;
     }
 
     public async Task<PagedResult<PostSummaryDto>> ListAsync(int? viewerId, string? keyword, string? postType, string? sort,
@@ -437,16 +441,36 @@ public class CommunityService : ICommunityService
     {
         try
         {
-            var score = ContentPreScreen.Score(post.Title, post.Content, post.MediaUrl);
+            var ingredients = post.RecipeId is int recipeId
+                ? await _db.RecipeIngredients.AsNoTracking()
+                    .Where(x => x.RecipeId == recipeId)
+                    .Select(x => new ModerationIngredientInput
+                    {
+                        Name = x.Ingredient != null ? x.Ingredient.Name : "",
+                        Quantity = x.QuantityG.ToString("0.##") + " g"
+                    }).ToListAsync(ct)
+                : new List<ModerationIngredientInput>();
+
+            var ai = await _moderationScorer.ScoreAsync(new ModerationScoreRequest
+            {
+                PostType = post.PostType,
+                Title = post.Title,
+                Content = post.Content,
+                VideoSummary = post.VideoSummary,
+                RecipeIngredients = ingredients
+            }, post.UserId, ct);
+
+            var aiDetails = JsonSerializer.Serialize(ai, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             _db.ModerationLogs.Add(new ModerationLog
             {
                 PostId = post.Id,
                 ReviewedBy = null,
-                AiLabel = score.Label,
-                AiConfidence = score.Confidence,
-                RiskLevel = score.RiskLevel,
+                AiLabel = ai.RiskLevel,
+                AiConfidence = ai.Confidence,
+                RiskLevel = ai.RiskLevel,
                 Decision = "pending",
-                Reason = score.Note,
+                Reason = ai.Summary,
+                AiDetails = aiDetails,
                 ReviewedAt = DateTime.UtcNow,
             });
 
@@ -454,8 +478,9 @@ public class CommunityService : ICommunityService
                 .Where(u => (u.Role == AppRoles.Admin || u.Role == AppRoles.Moderator || u.Role == AppRoles.SuperAdmin || u.Role == AppRoles.Mod) && u.Status == "active" && u.Id != post.UserId)
                 .Select(u => u.Id).ToListAsync(ct);
             var verb = isResubmit ? "được sửa và gửi lại" : "mới chờ duyệt";
+            var riskLabel = ai.RiskLevel switch { "danger" => "🔴 RED", "warning" => "🟡 YELLOW", "safe" => "🟢 GREEN", _ => "⚪ UNKNOWN" };
             foreach (var id in staffIds)
-                Notifier.Queue(_db, id, NotificationTypes.System, $"Bài viết {verb}: {Notifier.Quote(post.Title)} (rủi ro {score.RiskLevel}).");
+                Notifier.Queue(_db, id, NotificationTypes.System, $"Bài viết {verb}: {Notifier.Quote(post.Title)} – {riskLabel} (điểm {ai.Score}).");
             await _db.SaveChangesAsync(ct);
         }
         catch (Exception) when (!ct.IsCancellationRequested)

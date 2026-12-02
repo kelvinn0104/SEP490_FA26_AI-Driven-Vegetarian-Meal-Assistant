@@ -130,6 +130,10 @@ builder.Services.Configure<VeggieAI.Model.DTOs.AiOptions>(
 builder.Services.AddHttpClient<VeggieAI.Service.Services.AI.GeminiProvider>();
 builder.Services.AddHttpClient<VeggieAI.Service.Services.AI.OpenAiProvider>();
 builder.Services.AddScoped<VeggieAI.Service.Services.AI.ILlmClient, VeggieAI.Service.Services.AI.LlmClient>();
+builder.Services.Configure<VeggieAI.Service.Services.AI.Moderation.ModerationAiOptions>(
+    builder.Configuration.GetSection(VeggieAI.Service.Services.AI.Moderation.ModerationAiOptions.Section));
+builder.Services.AddHttpClient<VeggieAI.Service.Services.AI.Moderation.IContentModerationScorer,
+    VeggieAI.Service.Services.AI.Moderation.ContentModerationScorer>();
 // Lưu file: Storage:Provider = cloudinary (bền qua redeploy, nên dùng trên Render) | local (mặc định, ổ đĩa server)
 var storageProvider = (builder.Configuration["Storage:Provider"] ?? "local").Trim().ToLowerInvariant();
 if (storageProvider == "cloudinary" && VeggieAI.Service.Services.AI.CloudinaryFileStorage.IsConfigured(builder.Configuration))

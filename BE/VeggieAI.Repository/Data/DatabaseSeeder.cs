@@ -152,7 +152,7 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
                 Email = "admin@veggie.vn",
                 DisplayName = "Linh Nguyen (Admin)",
                 PasswordHash = defaultPasswordHash,
-                Role = "admin",
+                Role = "SuperAdmin",
                 Status = "active",
                 CreatedAt = DateTime.UtcNow.AddMonths(-6)
             };
@@ -162,7 +162,7 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
                 Email = "mod@veggie.vn",
                 DisplayName = "Dr. Thao Nutrition",
                 PasswordHash = defaultPasswordHash,
-                Role = "moderator",
+                Role = "Mod",
                 Status = "active",
                 CreatedAt = DateTime.UtcNow.AddMonths(-4)
             };
@@ -172,7 +172,7 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
                 Email = "chef.maianh@gmail.com",
                 DisplayName = "Chef Mai Anh",
                 PasswordHash = defaultPasswordHash,
-                Role = "user",
+                Role = "User",
                 Status = "active",
                 CreatedAt = DateTime.UtcNow.AddMonths(-2)
             };
@@ -182,7 +182,7 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
                 Email = "spammer@veggie.vn",
                 DisplayName = "Spam Account",
                 PasswordHash = defaultPasswordHash,
-                Role = "user",
+                Role = "User",
                 Status = "locked",
                 CreatedAt = DateTime.UtcNow.AddMonths(-1)
             };
@@ -222,17 +222,18 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
             var defaultPasswordHash = BCrypt.Net.BCrypt.HashPassword("Password123!");
             var additionalUsers = new List<User>
             {
-                new() { Email = "mod.thanh@veggie.vn", DisplayName = "Mod Thanh", PasswordHash = defaultPasswordHash, Role = "moderator", Status = "active", CreatedAt = DateTime.UtcNow.AddMonths(-3) },
-                new() { Email = "nam.hoang@veggie.vn", DisplayName = "Hoàng Nam", PasswordHash = defaultPasswordHash, Role = "user", Status = "active", CreatedAt = DateTime.UtcNow.AddMonths(-2) },
-                new() { Email = "thao.tran@veggie.vn", DisplayName = "Trần Bích Thảo", PasswordHash = defaultPasswordHash, Role = "user", Status = "active", CreatedAt = DateTime.UtcNow.AddMonths(-2) },
-                new() { Email = "triet.le@veggie.vn", DisplayName = "Lê Minh Triết", PasswordHash = defaultPasswordHash, Role = "user", Status = "active", CreatedAt = DateTime.UtcNow.AddMonths(-1) },
-                new() { Email = "phuonganh@veggie.vn", DisplayName = "Phạm Phương Anh", PasswordHash = defaultPasswordHash, Role = "user", Status = "active", CreatedAt = DateTime.UtcNow.AddDays(-25) },
-                new() { Email = "huy.dang@veggie.vn", DisplayName = "Đặng Quốc Huy", PasswordHash = defaultPasswordHash, Role = "user", Status = "active", CreatedAt = DateTime.UtcNow.AddDays(-20) },
-                new() { Email = "hong.vu@veggie.vn", DisplayName = "Vũ Thị Hồng", PasswordHash = defaultPasswordHash, Role = "user", Status = "active", CreatedAt = DateTime.UtcNow.AddDays(-15) },
-                new() { Email = "kiet.nguyen@veggie.vn", DisplayName = "Nguyễn Tuấn Kiệt", PasswordHash = defaultPasswordHash, Role = "user", Status = "active", CreatedAt = DateTime.UtcNow.AddDays(-10) },
-                new() { Email = "lanchi@veggie.vn", DisplayName = "Đỗ Lan Chi", PasswordHash = defaultPasswordHash, Role = "user", Status = "active", CreatedAt = DateTime.UtcNow.AddDays(-5) },
-                new() { Email = "spammer2@veggie.vn", DisplayName = "Tài khoản Vi phạm", PasswordHash = defaultPasswordHash, Role = "user", Status = "locked", CreatedAt = DateTime.UtcNow.AddDays(-2) }
-            };
+
+    new() { Email = "mod.thanh@veggie.vn", DisplayName = "Mod Thanh", PasswordHash = defaultPasswordHash, Role = "Mod", Status = "active", CreatedAt = DateTime.UtcNow.AddMonths(-3) },
+    new() { Email = "nam.hoang@veggie.vn", DisplayName = "Hoàng Nam", PasswordHash = defaultPasswordHash, Role = "User", Status = "active", CreatedAt = DateTime.UtcNow.AddMonths(-2) },
+    new() { Email = "thao.tran@veggie.vn", DisplayName = "Trần Bích Thảo", PasswordHash = defaultPasswordHash, Role = "User", Status = "active", CreatedAt = DateTime.UtcNow.AddMonths(-2) },
+    new() { Email = "triet.le@veggie.vn", DisplayName = "Lê Minh Triết", PasswordHash = defaultPasswordHash, Role = "User", Status = "active", CreatedAt = DateTime.UtcNow.AddMonths(-1) },
+    new() { Email = "phuonganh@veggie.vn", DisplayName = "Phạm Phương Anh", PasswordHash = defaultPasswordHash, Role = "User", Status = "active", CreatedAt = DateTime.UtcNow.AddDays(-25) },
+    new() { Email = "huy.dang@veggie.vn", DisplayName = "Đặng Quốc Huy", PasswordHash = defaultPasswordHash, Role = "User", Status = "active", CreatedAt = DateTime.UtcNow.AddDays(-20) },
+    new() { Email = "hong.vu@veggie.vn", DisplayName = "Vũ Thị Hồng", PasswordHash = defaultPasswordHash, Role = "User", Status = "active", CreatedAt = DateTime.UtcNow.AddDays(-15) },
+    new() { Email = "kiet.nguyen@veggie.vn", DisplayName = "Nguyễn Tuấn Kiệt", PasswordHash = defaultPasswordHash, Role = "User", Status = "active", CreatedAt = DateTime.UtcNow.AddDays(-10) },
+    new() { Email = "lanchi@veggie.vn", DisplayName = "Đỗ Lan Chi", PasswordHash = defaultPasswordHash, Role = "User", Status = "active", CreatedAt = DateTime.UtcNow.AddDays(-5) },
+    new() { Email = "spammer2@veggie.vn", DisplayName = "Tài khoản Vi phạm", PasswordHash = defaultPasswordHash, Role = "User", Status = "locked", CreatedAt = DateTime.UtcNow.AddDays(-2) }
+};
 
             await context.Users.AddRangeAsync(additionalUsers);
             await context.SaveChangesAsync();
@@ -564,7 +565,7 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
                     PostId = post1.Id,
                     AiLabel = "Vegan Purity High",
                     AiConfidence = 0.982m,
-                    RiskLevel = "low",
+                    RiskLevel = "safe",
                     Decision = "pending",
                     Reason = "Công thức thuần thực vật 100%, tỷ lệ protein cao, cân bằng canxi.",
                     ReviewedAt = DateTime.UtcNow.AddMinutes(-30)
@@ -581,7 +582,7 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
             {
                 new() { Name = "Meal Planner LLM", Type = "meal_planner", Provider = "OpenAI", Version = "gpt-4o-mini", Status = "active" },
                 new() { Name = "Nutrition Chatbot", Type = "chatbot", Provider = "OpenAI", Version = "gpt-4o-mini", Status = "active" },
-                new() { Name = "Content Moderation", Type = "moderation", Provider = "OpenAI", Version = "omni-moderation", Status = "active" },
+                new() { Name = "Content Moderation", Type = "moderation", Provider = "Google", Version = "gemini-3.8-flash", Status = "active" },
                 new() { Name = "Ingredient Recognition", Type = "vision", Provider = "Google", Version = "gemini-flash", Status = "active" },
                 new() { Name = "Freshness Classifier", Type = "vision", Provider = "Self-hosted", Version = "mobilenetv3-v1", Status = "inactive" }
             };
@@ -721,12 +722,12 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
 
             var moreModLogs = new List<ModerationLog>
             {
-                new() { PostId = p1.Id, AiLabel = "Vegan Purity 100%", AiConfidence = 0.982m, RiskLevel = "low", Decision = "pending", Reason = "Công thức hoàn hảo, đầy đủ đạm thực vật từ đậu gà và cốt dừa.", ReviewedAt = DateTime.UtcNow.AddMinutes(-50) },
-                new() { PostId = p2.Id, AiLabel = "Vegan Purity 100%", AiConfidence = 0.965m, RiskLevel = "low", Decision = "pending", Reason = "Nguồn khoáng chất I-ốt và canxi dồi dào, an toàn với người dị ứng hạt.", ReviewedAt = DateTime.UtcNow.AddMinutes(-40) },
-                new() { PostId = p3.Id, AiLabel = "Vegan Purity 98%", AiConfidence = 0.950m, RiskLevel = "low", Decision = "pending", Reason = "Lưu ý cảnh báo dị ứng đậu phộng trong nước xốt.", ReviewedAt = DateTime.UtcNow.AddMinutes(-20) },
-                new() { PostId = p4.Id, AiLabel = "Vegan Purity 92%", AiConfidence = 0.880m, RiskLevel = "low", Decision = "pending", Reason = "Đạt tiêu chuẩn chay, cần hướng dẫn thêm về độ nóng của chảo.", ReviewedAt = DateTime.UtcNow.AddMinutes(-10) },
-                new() { PostId = p5.Id, AiLabel = "Vegan Purity 99.8%", AiConfidence = 0.974m, RiskLevel = "low", Decision = "pending", Reason = "Công thức thanh nhiệt giàu vitamin C tự nhiên từ tắc chín và ngó sen tươi.", ReviewedAt = DateTime.UtcNow.AddMinutes(-5) },
-                new() { PostId = pReport.Id, AiLabel = "Toxicity & Spam Alert", AiConfidence = 0.880m, RiskLevel = "high", Decision = "pending", Reason = "Phát hiện mã URL tiếp thị liên kết vi phạm quy định cộng đồng VeggieAI.", ReviewedAt = DateTime.UtcNow.AddMinutes(-2) }
+                new() { PostId = p1.Id, AiLabel = "Vegan Purity 100%", AiConfidence = 0.982m, RiskLevel = "safe", Decision = "pending", Reason = "Công thức hoàn hảo, đầy đủ đạm thực vật từ đậu gà và cốt dừa.", ReviewedAt = DateTime.UtcNow.AddMinutes(-50) },
+                new() { PostId = p2.Id, AiLabel = "Vegan Purity 100%", AiConfidence = 0.965m, RiskLevel = "safe", Decision = "pending", Reason = "Nguồn khoáng chất I-ốt và canxi dồi dào, an toàn với người dị ứng hạt.", ReviewedAt = DateTime.UtcNow.AddMinutes(-40) },
+                new() { PostId = p3.Id, AiLabel = "Vegan Purity 98%", AiConfidence = 0.950m, RiskLevel = "safe", Decision = "pending", Reason = "Lưu ý cảnh báo dị ứng đậu phộng trong nước xốt.", ReviewedAt = DateTime.UtcNow.AddMinutes(-20) },
+                new() { PostId = p4.Id, AiLabel = "Vegan Purity 92%", AiConfidence = 0.880m, RiskLevel = "safe", Decision = "pending", Reason = "Đạt tiêu chuẩn chay, cần hướng dẫn thêm về độ nóng của chảo.", ReviewedAt = DateTime.UtcNow.AddMinutes(-10) },
+                new() { PostId = p5.Id, AiLabel = "Vegan Purity 99.8%", AiConfidence = 0.974m, RiskLevel = "safe", Decision = "pending", Reason = "Công thức thanh nhiệt giàu vitamin C tự nhiên từ tắc chín và ngó sen tươi.", ReviewedAt = DateTime.UtcNow.AddMinutes(-5) },
+                new() { PostId = pReport.Id, AiLabel = "Toxicity & Spam Alert", AiConfidence = 0.880m, RiskLevel = "danger", Decision = "pending", Reason = "Phát hiện mã URL tiếp thị liên kết vi phạm quy định cộng đồng VeggieAI.", ReviewedAt = DateTime.UtcNow.AddMinutes(-2) }
             };
             await context.ModerationLogs.AddRangeAsync(moreModLogs);
             await context.SaveChangesAsync();

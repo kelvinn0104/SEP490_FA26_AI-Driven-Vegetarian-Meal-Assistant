@@ -336,7 +336,9 @@ CREATE TABLE "ModerationLog" (
     "ReviewedBy"    INT REFERENCES "User"("Id") ON DELETE SET NULL,   -- NULL = AI only
     "AiLabel"       VARCHAR(50),
     "AiConfidence"  NUMERIC(4,3) CHECK ("AiConfidence" BETWEEN 0 AND 1),
-    "RiskLevel"     VARCHAR(10) NOT NULL CHECK ("RiskLevel" IN ('low', 'medium', 'high')),
+    "RiskLevel"     VARCHAR(10) NOT NULL CHECK ("RiskLevel" IN ('safe', 'warning', 'danger', 'unknown')),
+    "AiDetails"     JSONB,
+    "AiDecisionMismatch" BOOLEAN,
     "Decision"      VARCHAR(20) NOT NULL DEFAULT 'pending'
                     CHECK ("Decision" IN ('pending', 'approved', 'rejected', 'revision')),
     "Reason"        TEXT,

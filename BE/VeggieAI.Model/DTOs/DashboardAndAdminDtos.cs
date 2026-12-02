@@ -26,7 +26,22 @@ public class ModerationItemDto
     public string? ReviewedBy { get; set; }
     public string? ReviewedAt { get; set; }
     public string? Decision { get; set; }
+    public string RiskLevel { get; set; } = "unknown";
+    public int RiskScore { get; set; }
+    public List<string> RiskCategories { get; set; } = new();
+    public string? AiSummary { get; set; }
+    public List<ModerationHighlightDto> Highlights { get; set; } = new();
+    public string SuggestedAction { get; set; } = "review";
 }
+
+public class ModerationHighlightDto
+{
+    public string Quote { get; set; } = string.Empty;
+    public string Category { get; set; } = "other";
+    public string Reason { get; set; } = string.Empty;
+}
+
+public record ModerationRiskCountsDto(int Safe, int Warning, int Danger, int Unknown, int Total);
 
 public class ModerationActionRequest
 {

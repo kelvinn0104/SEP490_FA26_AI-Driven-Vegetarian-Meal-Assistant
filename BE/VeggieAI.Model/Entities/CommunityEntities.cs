@@ -155,13 +155,21 @@ public class ModerationLog
 
     [Required]
     [MaxLength(10)]
-    public string RiskLevel { get; set; } = "low"; // 'low', 'medium', 'high'
+    public string RiskLevel { get; set; } = "unknown"; // safe | warning | danger | unknown
 
     [Required]
     [MaxLength(20)]
-    public string Decision { get; set; } = "pending"; // 'pending', 'approved', 'rejected'
+    public string Decision { get; set; } = "pending"; // pending | approved | rejected | revision
 
     public string? Reason { get; set; }
+
+    /// <summary>Full AI moderation payload (score/categories/summary/highlights), stored as PostgreSQL jsonb.</summary>
+    [Column(TypeName = "jsonb")]
+    public string? AiDetails { get; set; }
+
+    /// <summary>True when the human decision differs from the latest AI risk recommendation.</summary>
+    public bool? AiDecisionMismatch { get; set; }
+
     public DateTime ReviewedAt { get; set; } = DateTime.UtcNow;
 
     [ForeignKey(nameof(PostId))]

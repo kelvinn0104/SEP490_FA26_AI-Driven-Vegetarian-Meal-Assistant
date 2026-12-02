@@ -26,6 +26,21 @@ public class ModerationController : ControllerBase
         return Ok(ApiResponse<List<ModerationItemDto>>.Ok(result));
     }
 
+    [HttpGet("queue")]
+    public async Task<ActionResult<ApiResponse<PagedResult<ModerationItemDto>>>> GetQueue(
+        [FromQuery] string? type, [FromQuery] string? riskLevel, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
+    {
+        var result = await _moderationService.GetQueueAsync(type, riskLevel, this.Paging(page, pageSize), ct);
+        return Ok(ApiResponse<PagedResult<ModerationItemDto>>.Ok(result));
+    }
+
+    [HttpGet("counts")]
+    public async Task<ActionResult<ApiResponse<ModerationRiskCountsDto>>> GetRiskCounts([FromQuery] string? type, CancellationToken ct)
+    {
+        var result = await _moderationService.GetRiskCountsAsync(type, ct);
+        return Ok(ApiResponse<ModerationRiskCountsDto>.Ok(result));
+    }
+
     [HttpGet("history")]
     public async Task<ActionResult<ApiResponse<List<ModerationItemDto>>>> GetHistory([FromQuery] int limit = 30)
     {

@@ -265,6 +265,11 @@ public class GeminiProvider
             ["maxOutputTokens"] = req.MaxOutputTokens,
         };
         if (req.JsonOutput) genConfig["responseMimeType"] = "application/json";
+        if (!string.IsNullOrWhiteSpace(req.JsonSchema))
+        {
+            try { genConfig["responseSchema"] = JsonNode.Parse(req.JsonSchema); }
+            catch (JsonException ex) { throw new AppException($"JSON schema không hợp lệ: {ex.Message}", 400, "INVALID_AI_JSON_SCHEMA"); }
+        }
         // Gemini 2.5: thinkingBudget; Gemini 3+/"*-latest": thinkingLevel. Model không hỗ trợ → gọi lại không kèm cấu hình suy nghĩ.
         if (model.Contains("2.5") && g.ThinkingBudget >= -1)
             genConfig["thinkingConfig"] = new JsonObject { ["thinkingBudget"] = g.ThinkingBudget };

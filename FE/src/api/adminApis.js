@@ -185,6 +185,18 @@ export const categoriesApi = {
 };
 
 export const moderationApi = {
+  getQueue: async ({ type = null, riskLevel = null, page = 1, pageSize = 100 } = {}) => {
+    const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (type && type !== 'all') query.set('type', type);
+    if (riskLevel && riskLevel !== 'all') query.set('riskLevel', riskLevel);
+    const res = await apiRequest(`/moderation/queue?${query.toString()}`);
+    return unwrap(res);
+  },
+  getRiskCounts: async (type = null) => {
+    const qs = type && type !== 'all' ? `?type=${encodeURIComponent(type)}` : '';
+    const res = await apiRequest(`/moderation/counts${qs}`);
+    return unwrap(res);
+  },
   getPending: async (type = null) => {
     const qs = type && type !== 'all' ? `?type=${encodeURIComponent(type)}` : '';
     const res = await apiRequest(`/moderation/pending${qs}`);

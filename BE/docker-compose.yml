@@ -18,10 +18,30 @@ services:
       interval: 5s
       retries: 10
 
+  moderation-ai:
+    build:
+      context: ../veggieai-ai-service
+    environment:
+      GOOGLE_API_KEY: ${GEMINI_API_KEY}
+      GEMINI_MODEL: ${MODERATION_GEMINI_MODEL:-gemini-3.8-flash}
+      MODERATION_API_KEY: ${MODERATION_API_KEY}
+      MODERATION_TIMEOUT_SECONDS: ${MODERATION_TIMEOUT_SECONDS:-8}
+      MODERATION_SAFE_MAX_SCORE: ${MODERATION_SAFE_MAX_SCORE:-20}
+      MODERATION_WARNING_MAX_SCORE: ${MODERATION_WARNING_MAX_SCORE:-59}
+    ports:
+      - "8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
   api:
     build: .
     depends_on:
       db:
+        condition: service_healthy
+      moderation-ai:
         condition: service_healthy
     ports:
       - "8080:8080"
@@ -33,6 +53,12 @@ services:
       Ai__Gemini__ApiKey: ${GEMINI_API_KEY}
       Ai__Gemini__Model: gemini-flash-latest
       Ai__Gemini__VisionModel: gemini-flash-latest
+      ModerationAi__BaseUrl: http://moderation-ai:8001
+      ModerationAi__ApiKey: ${MODERATION_API_KEY}
+      ModerationAi__FastApiTimeoutSeconds: ${MODERATION_FASTAPI_TIMEOUT_SECONDS:-4}
+      ModerationAi__FallbackTimeoutSeconds: ${MODERATION_FALLBACK_TIMEOUT_SECONDS:-5}
+      ModerationAi__SafeMaxScore: ${MODERATION_SAFE_MAX_SCORE:-20}
+      ModerationAi__WarningMaxScore: ${MODERATION_WARNING_MAX_SCORE:-59}
       Auth__AdminInviteCodes: ${ADMIN_INVITE_CODES:-}
       Auth__ModeratorInviteCodes: ${MODERATOR_INVITE_CODES:-}
     volumes:

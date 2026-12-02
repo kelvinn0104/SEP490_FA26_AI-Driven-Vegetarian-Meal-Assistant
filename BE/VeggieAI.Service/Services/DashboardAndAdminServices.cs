@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 using VeggieAI.Model.Constants;
 using VeggieAI.Model.DTOs;
 using VeggieAI.Model.Entities;
@@ -12,6 +13,8 @@ public interface IModerationService
     Task<List<ModerationItemDto>> GetModerationHistoryAsync(int limit = 30);
     Task<bool> ModerateAsync(string id, ModerationActionRequest request, int reviewerId);
     Task<int> GetPendingCountAsync();
+    Task<PagedResult<ModerationItemDto>> GetQueueAsync(string? type, string? riskLevel, PageQuery page, CancellationToken ct = default);
+    Task<ModerationRiskCountsDto> GetRiskCountsAsync(string? type, CancellationToken ct = default);
 
     /// <summary>Danh sách báo cáo vi phạm cho staff. status: open (mặc định) | resolved | dismissed | all.</summary>
     Task<PagedResult<StaffReportDto>> GetReportsAsync(string? status, PageQuery page, CancellationToken ct = default);
@@ -43,16 +46,22 @@ public class ModerationService : IModerationService
                 AuthorAvatar = $"https://ui-avatars.com/api/?name={Uri.EscapeDataString(p.User?.DisplayName ?? "Author")}&background=006948&color=ffffff",
                 Category = p.Recipe?.Category?.Name ?? (p.PostType == "video" ? "Video Thực dưỡng" : "Blog Chia sẻ"),
                 SubmittedAt = p.CreatedAt.ToString("yyyy-MM-dd HH:mm"),
-                Type = p.PostType == "video" ? "video" : (p.PostType == "report" || p.Title.Contains("Báo cáo") || p.Title.Contains("Bình luận") || p.Title.Contains("vi phạm") ? "report" : "recipe"),
+                Type = p.PostType == "video" ? "video" : "blog",
                 Status = p.Status,
-                AiScore = (int)((log?.AiConfidence ?? 0.95m) * 100),
-                NutritionalScore = log?.RiskLevel == "high" ? 0 : 92,
-                PlantBasedScore = log?.RiskLevel == "high" ? 0 : 100,
+                AiScore = (int)((log?.AiConfidence ?? 0m) * 100),
+                NutritionalScore = log?.RiskLevel == "danger" ? 0 : 92,
+                PlantBasedScore = log?.RiskLevel == "danger" ? 0 : 100,
                 FlagReason = log?.Reason,
-                Calories = (int)(p.Recipe?.KcalPerServing ?? 320),
-                Protein = $"{p.Recipe?.ProteinG ?? 16.5m}g",
-                Carbs = $"{p.Recipe?.CarbG ?? 45.0m}g",
-                Fat = $"{p.Recipe?.FatG ?? 8.0m}g",
+                RiskLevel = log?.RiskLevel is "safe" or "warning" or "danger" or "unknown" ? log.RiskLevel : "unknown",
+                RiskScore = ReadAiDetails(log?.AiDetails)?.Score ?? 0,
+                RiskCategories = ReadAiDetails(log?.AiDetails)?.Categories ?? new List<string>(),
+                AiSummary = ReadAiDetails(log?.AiDetails)?.Summary ?? log?.Reason,
+                Highlights = ReadAiDetails(log?.AiDetails)?.Highlights ?? new List<ModerationHighlightDto>(),
+                SuggestedAction = ReadAiDetails(log?.AiDetails)?.SuggestedAction ?? "review",
+                Calories = p.Recipe is null ? 0 : (int)p.Recipe.KcalPerServing,
+                Protein = p.Recipe is null ? "0g" : $"{p.Recipe.ProteinG}g",
+                Carbs = p.Recipe is null ? "0g" : $"{p.Recipe.CarbG}g",
+                Fat = p.Recipe is null ? "0g" : $"{p.Recipe.FatG}g",
                 Content = p.Content,
                 MediaUrl = p.MediaUrl
             };
@@ -98,7 +107,7 @@ public class ModerationService : IModerationService
             }
         }
 
-        return result;
+        return result.OrderBy(x => RiskOrder(x.RiskLevel)).ThenBy(x => x.SubmittedAt).ToList();
     }
 
     public async Task<List<ModerationItemDto>> GetModerationHistoryAsync(int limit = 30)
@@ -134,8 +143,8 @@ public class ModerationService : IModerationService
                 ReviewedBy = l.Reviewer?.DisplayName ?? "Điều phối viên (Mod)",
                 ReviewedAt = l.ReviewedAt.ToString("yyyy-MM-dd HH:mm"),
                 AiScore = (int)((log?.AiConfidence ?? 0.90m) * 100),
-                NutritionalScore = log?.RiskLevel == "high" ? 0 : 90,
-                PlantBasedScore = log?.RiskLevel == "high" ? 0 : 100,
+                NutritionalScore = log?.RiskLevel == "danger" ? 0 : 90,
+                PlantBasedScore = log?.RiskLevel == "danger" ? 0 : 100,
                 Calories = (int)(p.Recipe?.KcalPerServing ?? 0),
                 Protein = p.Recipe != null ? $"{p.Recipe.ProteinG}g" : "0g",
                 Carbs = p.Recipe != null ? $"{p.Recipe.CarbG}g" : "0g",
@@ -156,6 +165,9 @@ public class ModerationService : IModerationService
         if (decision is not ("approved" or "rejected" or "revision"))
             throw new AppException("Quyết định không hợp lệ. Cho phép: approved, rejected, revision.");
 
+        if (decision == "rejected" && string.IsNullOrWhiteSpace(request.Reason))
+            throw new AppException("Bắt buộc nhập lý do từ chối bài viết.", 400, "MODERATION_REASON_REQUIRED");
+
         post.Status = decision switch
         {
             "approved" => "published",
@@ -172,12 +184,25 @@ public class ModerationService : IModerationService
             }
             : request.Reason.Trim();
 
+        var aiLog = await _unitOfWork.Context.ModerationLogs.AsNoTracking()
+            .Where(x => x.PostId == post.Id && x.ReviewedBy == null)
+            .OrderByDescending(x => x.ReviewedAt).ThenByDescending(x => x.Id)
+            .FirstOrDefaultAsync();
+        var aiSuggested = aiLog?.RiskLevel switch
+        {
+            "safe" => "approved", "danger" => "rejected", "warning" => "revision", _ => null
+        };
+        var mismatch = aiSuggested is not null && aiSuggested != decision;
         var log = new ModerationLog
         {
             PostId = post.Id,
             ReviewedBy = reviewerId,
+            AiLabel = aiLog?.AiLabel,
+            AiConfidence = aiLog?.AiConfidence,
+            RiskLevel = aiLog?.RiskLevel ?? "unknown",
+            AiDetails = aiLog?.AiDetails,
+            AiDecisionMismatch = mismatch,
             Decision = decision,
-            RiskLevel = "low",
             Reason = reason,
             ReviewedAt = DateTime.UtcNow
         };
@@ -342,6 +367,43 @@ public class ModerationService : IModerationService
             _ => null
         };
         return text is { Length: > 160 } ? text[..160] + "…" : text;
+    }
+
+    public async Task<PagedResult<ModerationItemDto>> GetQueueAsync(string? type, string? riskLevel, PageQuery page, CancellationToken ct = default)
+    {
+        var items = await GetPendingItemsAsync(type);
+        var risk = (riskLevel ?? "all").Trim().ToLowerInvariant();
+        if (risk is "safe" or "warning" or "danger" or "unknown")
+            items = items.Where(x => x.RiskLevel == risk).ToList();
+        var total = items.Count;
+        var pageItems = items.Skip(page.Skip).Take(page.PageSize).ToList();
+        return new PagedResult<ModerationItemDto> { Items = pageItems, TotalCount = total, Page = page.Page, PageSize = page.PageSize };
+    }
+
+    public async Task<ModerationRiskCountsDto> GetRiskCountsAsync(string? type, CancellationToken ct = default)
+    {
+        var items = await GetPendingItemsAsync(type);
+        return new ModerationRiskCountsDto(items.Count(x => x.RiskLevel == "safe"),
+            items.Count(x => x.RiskLevel == "warning"), items.Count(x => x.RiskLevel == "danger"),
+            items.Count(x => x.RiskLevel == "unknown"), items.Count);
+    }
+
+    private static int RiskOrder(string? risk) => risk switch { "danger" => 0, "warning" => 1, "safe" => 2, _ => 3 };
+
+    private static ModerationAiDetailsDto? ReadAiDetails(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try { return JsonSerializer.Deserialize<ModerationAiDetailsDto>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)); }
+        catch { return null; }
+    }
+
+    private sealed class ModerationAiDetailsDto
+    {
+        public int Score { get; set; }
+        public List<string> Categories { get; set; } = new();
+        public string? Summary { get; set; }
+        public List<ModerationHighlightDto> Highlights { get; set; } = new();
+        public string SuggestedAction { get; set; } = "review";
     }
 
     public async Task<int> GetPendingCountAsync()

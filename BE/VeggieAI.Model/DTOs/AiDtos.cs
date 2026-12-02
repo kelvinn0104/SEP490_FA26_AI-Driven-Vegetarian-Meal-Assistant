@@ -99,6 +99,8 @@ public class LlmRequest
     public List<LlmMessage> Messages { get; set; } = new();
     public List<LlmImage> Images { get; set; } = new();
     public bool JsonOutput { get; set; }
+    /// <summary>Optional JSON schema passed to providers that support constrained JSON output (Gemini responseSchema).</summary>
+    public string? JsonSchema { get; set; }
 }
 
 public record LlmMessage(string Role, string Content)
