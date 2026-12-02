@@ -21,6 +21,13 @@ public class GeminiOptions
 {
     public string ApiKey { get; set; } = "";
     public string BaseUrl { get; set; } = "https://generativelanguage.googleapis.com/v1beta";
+
+    /// <summary>
+    /// Trạm trung chuyển Gemini đặt ở vùng được hỗ trợ (api/gemini.js trên Vercel, chạy ở Mỹ).
+    /// Khi Gemini trả 400 "User location is not supported" (Google chặn IP máy chủ, vd Render Singapore),
+    /// client tự chuyển sang gọi qua địa chỉ này cho tới khi khởi động lại. Để trống = không dùng.
+    /// </summary>
+    public string ProxyBaseUrl { get; set; } = "";
     public string Model { get; set; } = "gemini-3.8-flash";
     public string VisionModel { get; set; } = "gemini-3.8-flash";
     /// <summary>Gemini 2.5: số token suy nghĩ (0 = tắt, -1 = tự động). Chỉ gửi cho model có "2.5" trong tên.</summary>

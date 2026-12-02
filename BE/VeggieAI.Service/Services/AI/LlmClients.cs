@@ -104,6 +104,8 @@ public class LlmClient : ILlmClient
             throw new AppException(ex switch
             {
                 GeminiProvider.LlmUnavailableException u => $"Dịch vụ AI đang quá tải hoặc không phản hồi ({u.Summary}).",
+                HttpRequestException h when h.Message.Contains("User location is not supported", StringComparison.OrdinalIgnoreCase)
+                    => "Gemini chặn vùng đặt máy chủ (User location is not supported) — cần chạy API ở vùng Gemini hỗ trợ (vd Render Oregon).",
                 HttpRequestException h when System.Text.RegularExpressions.Regex.Match(h.Message, @"Gemini (\d{3})") is { Success: true } m
                     => $"Gemini từ chối yêu cầu (HTTP {m.Groups[1].Value}) — kiểm tra API key/quyền/cấu hình model.",
                 _ => "Dịch vụ AI đang quá tải hoặc không phản hồi, vui lòng thử lại sau.",
@@ -165,6 +167,25 @@ public class GeminiProvider
     private static readonly SemaphoreSlim ModelsGate = new(1, 1);
     private static (DateTime At, HashSet<string>? Names)? _modelsCache;
 
+    /// <summary>true sau khi Gemini chặn theo vùng IP máy chủ → các lần gọi sau đi qua Gemini:ProxyBaseUrl.</summary>
+    private static volatile bool _viaProxy;
+
+    private static bool ProxyActive(GeminiOptions g) => _viaProxy && !string.IsNullOrWhiteSpace(g.ProxyBaseUrl);
+
+    private static string BaseFor(GeminiOptions g) => (ProxyActive(g) ? g.ProxyBaseUrl : g.BaseUrl).TrimEnd('/');
+
+    internal static bool IsLocationBlocked(string raw) =>
+        raw.Contains("User location is not supported", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Bật đường proxy (một lần). Trả false nếu chưa cấu hình proxy hoặc đã đang dùng proxy.</summary>
+    private static bool SwitchToProxy(GeminiOptions g)
+    {
+        if (_viaProxy || string.IsNullOrWhiteSpace(g.ProxyBaseUrl)) return false;
+        _viaProxy = true;
+        Console.WriteLine($"[Gemini] Google chặn theo vùng IP máy chủ (User location is not supported) → chuyển sang proxy {g.ProxyBaseUrl}");
+        return true;
+    }
+
     private static readonly System.Text.RegularExpressions.Regex ExcludedModel = new(
         "preview|exp|image|tts|audio|live|embedding|thinking|vision|robotics|computer|customtools|8b|gemma|aqa|learnlm",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
@@ -181,10 +202,16 @@ public class GeminiProvider
             {
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 cts.CancelAfter(TimeSpan.FromSeconds(8));
-                using var msg = new HttpRequestMessage(HttpMethod.Get, $"{g.BaseUrl.TrimEnd('/')}/models?pageSize=200");
+                using var msg = new HttpRequestMessage(HttpMethod.Get, $"{BaseFor(g)}/models?pageSize=200");
                 msg.Headers.Add("x-goog-api-key", g.ApiKey);
                 using var resp = await _http.SendAsync(msg, cts.Token);
-                if (!resp.IsSuccessStatusCode) { _modelsCache = (DateTime.UtcNow, null); return null; }
+                if (!resp.IsSuccessStatusCode)
+                {
+                    if ((int)resp.StatusCode == 400 && IsLocationBlocked(await resp.Content.ReadAsStringAsync(cts.Token)))
+                        SwitchToProxy(g); // lần dò sau (sau 2 phút) sẽ đi qua proxy
+                    _modelsCache = (DateTime.UtcNow, null);
+                    return null;
+                }
                 using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(cts.Token));
                 var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 if (doc.RootElement.TryGetProperty("models", out var arr))
@@ -301,7 +328,8 @@ public class GeminiProvider
         {
             // Mỗi lần gọi có timeout riêng (ngắn hơn HttpClient.Timeout) để model treo thì chuyển model dự phòng sớm
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(attemptSeconds));
+            // Proxy trên Vercel Hobby tự dừng ở ~58 giây → không chờ lâu hơn khi đang đi qua proxy.
+            cts.CancelAfter(TimeSpan.FromSeconds(ProxyActive(g) ? Math.Min(attemptSeconds, 59) : attemptSeconds));
             try { return await PostAsync(g, model, body, cts.Token); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
@@ -311,6 +339,8 @@ public class GeminiProvider
         }
 
         var (status, raw) = await PostTimedAsync();
+        if (status == 400 && IsLocationBlocked(raw) && SwitchToProxy(g))
+            (status, raw) = await PostTimedAsync(); // gọi lại ngay qua proxy
         if (status == 503 && retryOnOverload)
         {
             await Task.Delay(TimeSpan.FromSeconds(1.5), ct);
@@ -347,7 +377,7 @@ public class GeminiProvider
 
     private async Task<(int status, string raw)> PostAsync(GeminiOptions g, string model, JsonObject body, CancellationToken ct)
     {
-        using var msg = new HttpRequestMessage(HttpMethod.Post, $"{g.BaseUrl.TrimEnd('/')}/models/{model}:generateContent")
+        using var msg = new HttpRequestMessage(HttpMethod.Post, $"{BaseFor(g)}/models/{model}:generateContent")
         {
             Content = new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json"),
         };
