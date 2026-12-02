@@ -1,5 +1,5 @@
 import { BookmarkMinus, CookingPot, Utensils, Bell, Sparkles } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   useResource,
   Button,
@@ -21,6 +21,7 @@ import {
 } from "./data";
 import { request } from "./api";
 import { RecipeBody, setCommunityRecipeSaved } from "./CommunityRecipe";
+import { markNotificationRead, notificationTitle } from "./NotificationBell";
 export function Collection({ open, flash, go }) {
   const [tab, setTab] = useState(() =>
     new URLSearchParams(window.location.search).get("tab") === "community" ? "community" : "catalog",
@@ -439,32 +440,42 @@ export function Nutrition({ initialDate, go, flash }) {
     </>
   );
 }
-export function Notifications() {
+export function Notifications({ selectedId, revision, onChange }) {
   const [page, setPage] = useState(1);
   const resource = useResource(
-    () => request(`/notifications?page.Page=${page}&page.PageSize=20`),
-    [page],
+    (signal) => request(`/notifications?page=${page}&pageSize=20`, undefined, undefined, signal),
+    [page, revision],
   );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const target = useRef(null);
+  const focusedItem = useRef(null);
+  useEffect(() => {
+    if (page !== 1 || !selectedId || focusedItem.current === selectedId || !target.current) return;
+    focusedItem.current = selectedId;
+    target.current.scrollIntoView({ block: "center" });
+    target.current.focus({ preventScroll: true });
+  }, [page, resource.data, selectedId]);
+  async function mark(id) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await markNotificationRead(id);
+      onChange();
+    } catch (exception) {
+      setError(userError(exception));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <>
       <PageHeading title="Thông báo">
         <Button
           secondary
           disabled={busy || resource.loading || !listOf(resource.data).length}
-          onClick={async () => {
-            setBusy(true);
-            setError("");
-            try {
-              await request("/notifications/read-all", undefined, "PATCH");
-              resource.reload();
-            } catch (e) {
-              setError(userError(e));
-            } finally {
-              setBusy(false);
-            }
-          }}
+          onClick={() => mark()}
         >
           Đánh dấu tất cả đã đọc
         </Button>
@@ -476,10 +487,12 @@ export function Notifications() {
             <article
               className={`vp-list-card vp-notification ${n.isRead ? "is-read" : "is-unread"}`}
               key={n.id}
+              ref={n.id === selectedId ? target : undefined}
+              tabIndex={n.id === selectedId ? -1 : undefined}
             >
               <h3>
                 <Bell size={17} aria-hidden="true" />{" "}
-                {n.title || "Thông báo VeggieAI"}
+                {notificationTitle(n)}
                 {!n.isRead && <span className="vp-unread-label">Chưa đọc</span>}
               </h3>
               <p>{n.content}</p>
@@ -489,22 +502,7 @@ export function Notifications() {
                   <button
                     className="vp-text-button"
                     disabled={busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      setError("");
-                      try {
-                        await request(
-                          `/notifications/${n.id}/read`,
-                          undefined,
-                          "PATCH",
-                        );
-                        resource.reload();
-                      } catch (e) {
-                        setError(userError(e));
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
+                    onClick={() => mark(n.id)}
                   >
                     Đánh dấu đã đọc
                   </button>

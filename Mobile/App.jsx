@@ -13,7 +13,6 @@ import { AppState, Platform } from 'react-native';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { useAuthStore } from './src/store/useAuthStore';
 import { AppNavigator } from './src/navigation/AppNavigator';
-import { c } from './src/styles/theme';
 
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({
@@ -58,7 +57,7 @@ export default function App() {
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <KeyboardProvider enabled={Platform.OS !== 'web'}>
         <QueryClientProvider client={client}>
-          <StatusBar style="dark" backgroundColor={c.background} translucent={false} />
+          <StatusBar style="dark" />
           <AppNavigator key={token ? 'user' : 'guest'} fontsReady={fontsLoaded || !!fontError} />
         </QueryClientProvider>
       </KeyboardProvider>

@@ -87,6 +87,13 @@ export function loggedMealIds(daily, day) {
 export const mealNames = { breakfast: 'Bữa sáng', lunch: 'Bữa trưa', dinner: 'Bữa tối', snack: 'Bữa phụ' };
 export const planNames = { draft: 'Bản nháp', active: 'Đang dùng', completed: 'Hoàn thành', cancelled: 'Đã hủy' };
 
+export function planQuestion(date, meal) {
+  if (!validDate(date)) return 'Tóm tắt thực đơn đã gắn';
+  const day = date.split('-').reverse().join('/');
+  const label = Object.hasOwn(mealNames, meal) ? mealNames[meal] : null;
+  return label ? `${label} ngày ${day} trong thực đơn có món gì?` : `Thực đơn ngày ${day} có món gì?`;
+}
+
 export function planDisplayStatus(plan, currentDay = today()) {
   if (!plan) return { label: 'Thực đơn', expired: false };
   const expired = Boolean(plan.endDate && plan.endDate < currentDay && plan.status === 'active');
@@ -99,7 +106,7 @@ export function allowedIngredient(item) {
 }
 
 export function chatUnavailable(content) {
-  return !content?.trim() || [
+  return typeof content !== 'string' || !content.trim() || [
     '...',
     'Xin lỗi, trợ lý AI đang bận. Bạn vui lòng thử lại sau ít phút.',
     'Trợ lý AI chưa được cấu hình (thiếu API key). Vui lòng liên hệ quản trị viên.',

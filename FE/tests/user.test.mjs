@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { amount, listOf, safeImage, userError, validatePhoto } from '../src/user/data.js';
+import { amount, listOf, publishedRecipes, safeImage, userError, validatePhoto } from '../src/user/data.js';
+
+test('random picks can only use visible catalog entries carrying a real id', () => {
+  const approved = { id: 'r4', title: 'Canh nấm', status: 'Published' };
+  assert.deepEqual(publishedRecipes({ items: [
+    approved, { id: 'r1', title: 'Đậu hũ', status: 'draft' },
+    { id: 'r2', title: 'Món (demo)', status: 'published' }, { title: 'Thiếu ID' },
+  ] }), [approved]);
+});
 
 test('missing nutrients stay unknown; zero remains zero; portions scale', () => {
   assert.equal(amount(null), '—'); assert.equal(amount(undefined), '—');

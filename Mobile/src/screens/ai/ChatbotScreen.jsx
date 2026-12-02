@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import {
   ArrowRight,
+  ArrowDown,
   ArrowUpRight,
   BookOpen,
   CalendarDays,
@@ -26,8 +27,6 @@ import { useIsFocused } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { chatService } from '../../api/services/chatService';
 import { mealPlanService } from '../../api/services/mealPlanService';
-import { healthProfileService } from '../../api/services/healthProfileService';
-import { notificationService } from '../../api/services/notificationService';
 import { useAuthStore } from '../../store/useAuthStore';
 import {
   Empty,
@@ -38,14 +37,16 @@ import {
   Pending,
   QueryState,
   RowLink,
+  Sheet,
   ui,
 } from '../../components/ui/Kit';
 import { Button } from '../../components/ui/Button';
 import { IconButton } from '../../components/ui/Header';
 import { BowlChopsticksIcon } from '../../components/ui/Gauges';
 import { Readable } from '../../components/ui/Readable';
+import { Veggie } from '../../components/ui/Veggie';
 import { c, font, r, sh } from '../../styles/theme';
-import { chatContent, chatUnavailable, formatPostDate, listOf, number, today } from '../../styles/content.mjs';
+import { chatContent, chatUnavailable, formatPostDate, listOf, planDisplayStatus, planQuestion, shortDate, validDate } from '../../styles/content.mjs';
 
 const LIMIT = 2000;
 const scanFooter = '\n\nNguyên liệu đã xác nhận từ ảnh: ';
@@ -68,73 +69,15 @@ export function ChatbotScreen(props) {
   return <Chat {...props} />;
 }
 
-function buildContextualPrompts({ diary, profile, notifications, latestPlan }) {
-  const prompts = [];
-  const alerts = [
-    ...(diary?.alerts || []).map(a => a?.message || ''),
-    ...listOf(notifications).filter(n => !n.isRead).map(n => n?.content || ''),
-  ].join(' ');
-
-  if (/b12/i.test(alerts)) {
-    prompts.push({
-      label: 'Món chay có vitamin B12',
-      prompt:
-        'Lượng Vitamin B12 những ngày qua của tôi chưa đạt mục tiêu. Hãy gợi ý 3 món chay Việt dễ nấu giúp bổ sung B12 và sắt hiệu quả.',
-    });
-  } else if (/sắt|iron/i.test(alerts)) {
-    prompts.push({
-      label: 'Bữa chay giàu sắt',
-      prompt:
-        'Gợi ý cách kết hợp rau xanh, các loại đậu và vitamin C trong bữa cơm chay Việt để hấp thu sắt tốt nhất.',
-    });
-  } else if (profile?.tdee > 0) {
-    const kcalText = number(profile.tdee, 'kcal');
-    const proText = profile?.targets?.proteinG > 0 ? ` và ${number(profile.targets.proteinG, 'g')} đạm` : '';
-    prompts.push({
-      label: `Ba bữa khoảng ${kcalText}`,
-      prompt: `Dựa trên mục tiêu khoảng ${kcalText}${proText}/ngày của tôi, hãy gợi ý mâm cơm chay 3 bữa Sáng - Trưa - Tối thuần Việt, ít dầu mỡ.`,
-    });
-  } else {
-    prompts.push({
-      label: 'Phối món cho đủ đạm',
-      prompt: 'Ăn chay hàng ngày cần kết hợp những nhóm thực phẩm nào trong bữa cơm Việt để đủ đạm, sắt và B12?',
-    });
-  }
-
-  const allergyNames = (profile?.allergies || [])
-    .map(a => a.nameVi || a.name)
-    .filter(Boolean);
-
-  if (allergyNames.length > 0) {
-    const joined = allergyNames.slice(0, 2).join(', ');
-    prompts.push({
-      label: `Bữa tối tránh ${joined.toLowerCase()}`,
-      prompt: `Tôi cần tránh ${joined}. Hãy gợi ý 3 món chay mặn đưa cơm cho bữa tối, dễ chuẩn bị trong 25 phút.`,
-    });
-  } else if (latestPlan?.title) {
-    prompts.push({
-      label: 'Đổi vị với đậu hũ và nấm',
-      prompt: 'Gợi ý 2 cách kho hoặc áp chảo đậu hũ với nấm tươi sao cho săn ngon, thấm vị mà ít dầu.',
-    });
-  } else {
-    prompts.push({
-      label: 'Bữa tối chay nấu nhanh',
-      prompt: 'Gợi ý mâm cơm tối chay nhanh gọn dưới 25 phút gồm 1 món mặn từ đậu hũ/nấm và 1 bát canh thanh mát.',
-    });
-  }
-
-  prompts.push({
-    label: 'Nấu nước dùng chay',
-    prompt: 'Chia sẻ tỷ lệ củ quả nướng và nấm khô để nấu nồi nước dùng chay trong, ngọt thanh tự nhiên không cần bột ngọt.',
-  });
-
-  return prompts.slice(0, 3);
-}
+const starterPrompts = [
+  ['Thực đơn hôm nay', 'Thực đơn hôm nay có món gì?'],
+  ['Nhật ký hôm nay', 'Hôm nay tôi đã ăn thế nào?'],
+  ['Bữa tối với đậu hũ', 'Gợi ý bữa tối chay với đậu hũ'],
+];
 
 function Chat({ navigation, route }) {
   const client = useQueryClient();
   const focused = useIsFocused();
-  const user = useAuthStore(state => state.user);
   const list = useRef(null);
   const input = useRef(null);
   const atBottom = useRef(true);
@@ -143,11 +86,13 @@ function Chat({ navigation, route }) {
 
   const [session, setSession] = useState(null);
   const [planId, setPlanId] = useState(null);
+  const [linkedDate, setLinkedDate] = useState(null);
+  const [showPlans, setShowPlans] = useState(false);
+  const [readAbove, setReadAbove] = useState(false);
   const [history, setHistory] = useState(false);
   const [drafts, setDrafts] = useState({});
   const [attachments, setAttachments] = useState({});
 
-  const currentToday = today();
   const key = session ?? 'new';
   const draft = drafts[key] || '';
   const attachment = attachments[key];
@@ -155,32 +100,15 @@ function Chat({ navigation, route }) {
   const maxQuestion = Math.max(0, LIMIT - (attachment ? chatContent('x', attachment).length - 1 : 0));
   const canFit = content.length <= LIMIT;
 
-  // Lightweight contextual queries so Assistant knows user's live kitchen & nutrition state
-  const diaryQuery = useQuery({
-    queryKey: ['diary', currentToday],
-    queryFn: ({ signal }) => mealPlanService.daily(currentToday, signal),
-    enabled: focused && !session && !history,
-  });
-  const profileQuery = useQuery({
-    queryKey: ['profile'],
-    queryFn: ({ signal }) => healthProfileService.getProfile(signal),
-    enabled: focused && !session && !history && user?.hasHealthProfile !== false,
-  });
-  const notifQuery = useQuery({
-    queryKey: ['notifications', false, 1],
-    queryFn: ({ signal }) => notificationService.getNotifications(1, false, signal),
-    enabled: focused && !session && !history,
-  });
-  const plansQuery = useQuery({
-    queryKey: ['plan-history', 1],
-    queryFn: ({ signal }) => mealPlanService.getHistory(1, signal),
-    enabled: focused && !session && !history,
-  });
-
   const sessions = useQuery({
     queryKey: ['chat-sessions'],
     queryFn: ({ signal }) => chatService.getSessions(signal),
     enabled: history && focused,
+  });
+  const plans = useQuery({
+    queryKey: ['plan-history', 1],
+    queryFn: ({ signal }) => mealPlanService.getHistory(1, signal),
+    enabled: showPlans && focused,
   });
 
   const transcript = useQuery({
@@ -190,20 +118,9 @@ function Chat({ navigation, route }) {
     staleTime: Infinity,
   });
 
-  const messages = listOf(transcript.data).filter(
+  const messages = useMemo(() => listOf(transcript.data).filter(
     message => message.sender === 'user' || !chatUnavailable(message.content)
-  );
-
-  const contextualPrompts = useMemo(
-    () =>
-      buildContextualPrompts({
-        diary: diaryQuery.data,
-        profile: profileQuery.data,
-        notifications: notifQuery.data,
-        latestPlan: listOf(plansQuery.data)[0],
-      }),
-    [diaryQuery.data, profileQuery.data, notifQuery.data, plansQuery.data]
-  );
+  ), [transcript.data]);
 
   useEffect(() => {
     if (!route.params?.scanAttachment) return;
@@ -258,7 +175,7 @@ function Chat({ navigation, route }) {
         }
         return { id, reply };
       } catch (error) {
-        if (error.status && ![502, 504].includes(error.status)) unsettled.current.delete(id);
+        if (error.status >= 400 && error.status < 500 && error.status !== 408) unsettled.current.delete(id);
         throw error;
       }
     },
@@ -269,12 +186,16 @@ function Chat({ navigation, route }) {
             message => message.id !== reply.userMessage.id && message.id !== reply.aiMessage.id
           ),
           reply.userMessage,
-          { ...reply.aiMessage, citations: reply.citations },
+          { ...reply.aiMessage, citations: reply.aiMessage.citations ?? reply.citations },
         ]);
       } else {
         client.setQueryData(['chat', id], saved);
       }
       unsettled.current.delete(id);
+      if ((reply?.aiMessage?.content ?? saved?.at(-1)?.content ?? '').length > 650) {
+        atBottom.current = false;
+        setReadAbove(true);
+      }
       setDrafts(previous => ({ ...previous, [id]: '' }));
       setAttachments(previous => ({ ...previous, [id]: undefined }));
     },
@@ -286,20 +207,21 @@ function Chat({ navigation, route }) {
 
   useEffect(() => {
     if (!route.params?.planId || send.isPending) return;
-    setSession(null);
-    setPlanId(route.params.planId);
-    setHistory(false);
-    atBottom.current = true;
-    send.reset();
-    navigation.setParams({ planId: undefined });
-  }, [route.params?.planId, send.isPending, navigation]);
+    startNew(route.params.planId, route.params.planDate, route.params.mealType);
+    navigation.setParams({ planId: undefined, planDate: undefined, mealType: undefined });
+  }, [route.params?.planId, route.params?.planDate, route.params?.mealType, send.isPending, navigation]);
 
-  function startNew() {
+  function startNew(nextPlanId = null, date = null, meal = null) {
     Keyboard.dismiss();
     send.reset();
     setSession(null);
-    setPlanId(null);
+    setPlanId(nextPlanId);
+    setLinkedDate(date);
     setHistory(false);
+    setShowPlans(false);
+    setReadAbove(false);
+    setDrafts(previous => ({ ...previous, new: nextPlanId ? planQuestion(date, meal) : '' }));
+    setAttachments(previous => ({ ...previous, new: undefined }));
     atBottom.current = true;
   }
 
@@ -307,14 +229,14 @@ function Chat({ navigation, route }) {
     if (sending.current || !draft.trim() || !canFit || (session && transcript.data === undefined)) return;
     sending.current = true;
     atBottom.current = true;
-    Keyboard.dismiss();
+    setReadAbove(false);
     send.mutate({ text: content, original: draft, scan: attachment, id: session, linkedPlan: planId });
   }
 
   if (history) {
     return (
       <Page title="Sổ tay hỏi đáp" back={() => setHistory(false)} tab>
-        <Button title="Mở cuộc trò chuyện mới" icon={Plus} onPress={startNew} />
+        <Button title="Cuộc trò chuyện mới" icon={Plus} onPress={() => startNew()} />
         <QueryState query={sessions} skeletonCount={4}>
           {!listOf(sessions.data).length ? (
             <Empty
@@ -339,6 +261,8 @@ function Chat({ navigation, route }) {
                     atBottom.current = true;
                     setSession(item.id);
                     setPlanId(item.planId);
+                    setLinkedDate(null);
+                    setReadAbove(false);
                     setHistory(false);
                   }}
                 />
@@ -350,12 +274,12 @@ function Chat({ navigation, route }) {
     );
   }
 
-  const openScan = () => {
-    Keyboard.dismiss();
-    navigation.navigate('VisionScan');
-  };
   const openPlanner = () =>
     navigation.navigate('PlannerTab', { createRequestedAt: Date.now(), scanId: undefined });
+  const choosePlan = () => {
+    Keyboard.dismiss();
+    setShowPlans(true);
+  };
   const change = text => setDrafts(previous => ({ ...previous, [key]: text }));
   const scrollToEnd = () => {
     if (atBottom.current) list.current?.scrollToEnd({ animated: false });
@@ -388,7 +312,7 @@ function Chat({ navigation, route }) {
             icon={Plus}
             tone="surface"
             disabled={send.isPending}
-            onPress={startNew}
+            onPress={() => startNew()}
           />
         </View>
       }
@@ -399,6 +323,8 @@ function Chat({ navigation, route }) {
         data={messages}
         style={ui.fill}
         showsVerticalScrollIndicator={false}
+        keyboardDismissMode="on-drag"
+        initialNumToRender={10}
         contentContainerStyle={s.timeline}
         keyboardShouldPersistTaps="handled"
         onContentSizeChange={scrollToEnd}
@@ -413,7 +339,11 @@ function Chat({ navigation, route }) {
           ) : undefined
         }
         onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
-          atBottom.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 90;
+          const nearby = contentSize.height - layoutMeasurement.height - contentOffset.y < 90;
+          if (atBottom.current !== nearby) {
+            atBottom.current = nearby;
+            setReadAbove(!nearby);
+          }
         }}
         scrollEventThrottle={32}
         keyExtractor={item => String(item.id)}
@@ -423,31 +353,31 @@ function Chat({ navigation, route }) {
           ) : !send.isPending ? (
             <View style={s.editorialIntro}>
               <View style={s.motifBadge}>
-                <BowlChopsticksIcon size={22} color={c.terracotta} strokeWidth={1.9} />
+                <Veggie size={82} greeting />
               </View>
 
               <Text accessibilityRole="header" style={ui.hero}>
-                Nấu gì hôm nay?
+                Hỏi Veggie
               </Text>
 
               {/* Single Focal Surface: Personalized Contextual Prompts */}
               <View style={[ui.card, { paddingVertical: 6, gap: 0 }]}>
-                {contextualPrompts.map((item, idx) => (
+                {(planId ? [['Xem thực đơn đã gắn', planQuestion(linkedDate)], ...starterPrompts.slice(1)] : starterPrompts).map(([label, prompt], idx) => (
                   <Pressable
-                    key={item.label}
+                    key={label}
                     accessibilityRole="button"
                     onPress={() => {
-                      change(item.prompt);
+                      change(prompt);
                       input.current?.focus();
                     }}
                     style={({ pressed }) => [
                       s.promptRow,
-                      idx < contextualPrompts.length - 1 && s.promptBorder,
+                      idx < starterPrompts.length - 1 && s.promptBorder,
                       pressed && { opacity: 0.7 },
                     ]}
                   >
                     <View style={ui.fill}>
-                      <Text style={s.promptLabel}>{item.label}</Text>
+                      <Text style={s.promptLabel}>{label}</Text>
                     </View>
                     <ArrowRight size={17} color={c.terracotta} strokeWidth={1.9} />
                   </Pressable>
@@ -458,11 +388,11 @@ function Chat({ navigation, route }) {
               <View style={s.utilityRow}>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={openScan}
+                  onPress={choosePlan}
                   style={({ pressed }) => [s.utilityLink, pressed && { opacity: 0.7 }]}
                 >
-                  <ScanLine size={16} color={c.inkSoft} strokeWidth={1.8} />
-                  <Text style={s.utilityText}>Quét ảnh</Text>
+                  <CalendarDays size={16} color={c.inkSoft} strokeWidth={1.8} />
+                  <Text style={s.utilityText}>Gắn thực đơn</Text>
                 </Pressable>
                 <View style={s.utilityDot} />
                 <Pressable
@@ -483,7 +413,7 @@ function Chat({ navigation, route }) {
             <View style={{ gap: 10 }}>
               <Message item={{ sender: 'user', content: send.variables?.text }} navigation={navigation} />
               <View style={s.thinkingBubble}>
-                <Pending label="Trợ lý đang tìm món…" />
+                <Veggie size={40} working /><Pending label="Veggie đang đọc câu hỏi…" />
               </View>
             </View>
           ) : send.isPending ? (
@@ -493,21 +423,30 @@ function Chat({ navigation, route }) {
           ) : null
         }
       />
+      {readAbove && messages.length > 0 && <Button title="Tin mới nhất" icon={ArrowDown} size="sm" variant="outline"
+        style={s.latest} onPress={() => {
+          atBottom.current = true;
+          setReadAbove(false);
+          list.current?.scrollToEnd({ animated: false });
+        }} />}
 
       <View style={s.tray}>
         <View style={s.composer}>
           <Notice error>
-            {send.error?.message || (!canFit ? 'Câu hỏi hơi dài, hãy rút gọn để gửi kèm nguyên liệu.' : '')}
+            {send.error?.status === 429 ? (send.error.retryAfterSeconds > 0
+              ? 'Thử lại sau ' + Math.ceil(send.error.retryAfterSeconds) + ' giây.'
+              : 'Bạn gửi hơi nhanh. Thử lại sau ít phút.')
+              : send.error?.message || (!canFit ? 'Câu hỏi hơi dài, hãy rút gọn để gửi kèm nguyên liệu.' : '')}
           </Notice>
 
           {planId != null ? (
             <View style={s.contextChip}>
               <CalendarDays size={15} color={c.ink} strokeWidth={1.8} />
-              <Text style={[ui.small, ui.fill, { color: c.ink }]}>
-                Đang dùng thực đơn này
-              </Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Bỏ thực đơn đính kèm" hitSlop={8} onPress={() => setPlanId(null)}>
-                <X size={15} color={c.muted} />
+              <Pressable accessibilityRole="button" style={[ui.fill, s.contextLink]} onPress={() => {
+                Keyboard.dismiss();
+                navigation.navigate('PlannerTab', { planId, planDate: linkedDate });
+              }}>
+                <Text style={[ui.label, { color: c.ink }]}>Thực đơn đã gắn{linkedDate ? ' · ' + shortDate(linkedDate) : ''}</Text>
               </Pressable>
             </View>
           ) : null}
@@ -533,12 +472,12 @@ function Chat({ navigation, route }) {
 
           <View style={s.inputRow}>
             <IconButton
-              label="Quét nguyên liệu bằng ảnh"
-              icon={ScanLine}
+              label="Chọn thực đơn để hỏi"
+              icon={CalendarDays}
               size={44}
               tone="surface"
               disabled={send.isPending}
-              onPress={openScan}
+              onPress={choosePlan}
             />
             <View style={s.inputShell}>
               <TextInput
@@ -568,13 +507,25 @@ function Chat({ navigation, route }) {
           </View>
         </View>
       </View>
+      {showPlans && <Sheet title="Chọn thực đơn" visible close={() => setShowPlans(false)}>
+        <QueryState query={plans}>
+          {listOf(plans.data).length ? (
+            <FlatList style={s.planChoices} data={listOf(plans.data)} keyExtractor={item => String(item.id)}
+              renderItem={({ item }) => <RowLink
+                label={shortDate(item.startDate) + ' – ' + shortDate(item.endDate)}
+                rightText={planDisplayStatus(item).label} onPress={() => startNew(item.id)} />} />
+          ) : <Empty title="Chưa có thực đơn" icon={CalendarDays}>
+            <Button title="Tạo nhanh" onPress={() => { setShowPlans(false); openPlanner(); }} />
+          </Empty>}
+        </QueryState>
+      </Sheet>}
     </Frame>
   );
 }
 
 function Message({ item, navigation }) {
   const own = item.sender === 'user';
-  const cites = item.citations || [];
+  const cites = Array.isArray(item.citations) ? item.citations.filter(source => source?.title) : [];
   const [text, ingredients] = own ? String(item.content ?? '').split(scanFooter, 2) : [item.content];
 
   if (own) {
@@ -595,14 +546,14 @@ function Message({ item, navigation }) {
     <View style={[s.bubble, s.answer]}>
       <View style={s.botHeader}>
         <View style={s.botAvatar}>
-          <BowlChopsticksIcon color={c.terracotta} size={15} strokeWidth={1.9} />
+          <Veggie size={26} />
         </View>
-        <Text style={s.botName}>Sổ tay bếp VeggieAI</Text>
+        <Text style={s.botName}>Veggie</Text>
       </View>
       <Readable content={cites.length ? String(text).split(sourcesFooter, 1)[0] : text} />
       {cites.length > 0 ? (
         <View style={s.sources}>
-          <Text style={ui.eyebrow}>Công thức liên quan</Text>
+          <Text style={ui.eyebrow}>Nguồn trong VeggieAI</Text>
           {cites.map(source =>
             source.type === 'recipe' ? (
               <Pressable
@@ -617,6 +568,9 @@ function Message({ item, navigation }) {
                 </Text>
                 <ArrowUpRight size={16} color={c.terracotta} />
               </Pressable>
+            ) : source.type === 'nutrition' && validDate(source.date) ? (
+              <RowLink key={source.index} label={source.title} detail={shortDate(source.date)}
+                onPress={() => navigation.navigate('Nutrition', { date: source.date })} />
             ) : (
               <Text key={source.index} style={ui.small}>
                 • {source.title}
@@ -637,13 +591,16 @@ const s = StyleSheet.create({
     paddingTop: 4,
   },
   motifBadge: {
-    width: 48,
-    height: 48,
+    width: 82,
+    height: 82,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: c.primaryLight,
-    borderRadius: r.lg,
+    borderRadius: r.pill,
   },
+  contextLink: { minHeight: 44, justifyContent: 'center' },
+  planChoices: { maxHeight: 440 },
+  latest: { alignSelf: 'center', marginBottom: 6 },
   promptRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -764,6 +721,9 @@ const s = StyleSheet.create({
     borderColor: c.line,
   },
   thinkingBubble: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     alignSelf: 'flex-start',
     paddingHorizontal: 14,
     borderRadius: r.lg,

@@ -18,10 +18,18 @@ import {
   nutrientRatio,
   parseSteps,
   planDisplayStatus,
+  planQuestion,
   sortRecipes,
   today,
   validDate,
 } from '../src/styles/content.mjs';
+
+test('hỏi thực đơn dùng đúng ngày và bữa theo hợp đồng chat', () => {
+  assert.equal(planQuestion('2026-12-03'), 'Thực đơn ngày 03/12/2026 có món gì?');
+  assert.equal(planQuestion('2026-12-03', 'dinner'), 'Bữa tối ngày 03/12/2026 trong thực đơn có món gì?');
+  assert.equal(planQuestion('2026-02-29'), 'Tóm tắt thực đơn đã gắn');
+  assert.equal(chatUnavailable({ content: 'Dữ liệu sai' }), true);
+});
 
 test('dữ liệu thiếu không được hiển thị như giá trị 0 và kcal làm tròn số nguyên', () => {
   assert.equal(number(null, 'g'), '—');

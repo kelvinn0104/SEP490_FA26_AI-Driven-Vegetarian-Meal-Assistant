@@ -12,7 +12,6 @@ import {
   ArrowRight,
   X,
   User,
-  Bell,
   MessageCircle,
   ArrowLeft,
   Moon,
@@ -22,6 +21,7 @@ import { useAuth } from "../context/AuthContext";
 import { normalizeRole } from "../api";
 import { Button } from "./ui";
 import { VeggieLauncher } from "./VeggieLauncher";
+import { NotificationBell } from "./NotificationBell";
 import { VeggieMascot } from "./VeggieMascot";
 import { mealLabels } from "./data";
 import { Discover } from "./Recipes";
@@ -175,6 +175,8 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
     ["community", "Cộng đồng"],
   ];
   const [toast, setToast] = useState("");
+  const [notificationRevision, setNotificationRevision] = useState(0);
+  const refreshNotifications = useCallback(() => setNotificationRevision((value) => value + 1), []);
   const [routeSearch, setRouteSearch] = useState(() => window.location.search);
   const toastTimer = useRef();
   const returnTo = useRef(null);
@@ -377,7 +379,8 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
     content = <Collection open={open} flash={flash} go={go} />;
   else if (screen === "user-nutrition")
     content = <Nutrition key={routeId} initialDate={/^\d{4}-\d{2}-\d{2}$/.test(routeId) ? routeId : undefined} go={go} flash={flash} />;
-  else if (screen === "notifications") content = <Notifications />;
+  else if (screen === "notifications") content = <Notifications key={routeId || "inbox"}
+    selectedId={numericId} revision={notificationRevision} onChange={refreshNotifications} />;
   else
     content = (
       <div className="vp-empty">
@@ -451,13 +454,7 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
                 </button>
                 {user ? (
                   <>
-                    <button
-                      className="vp-icon"
-                      aria-label="Thông báo"
-                      onClick={() => go("notifications")}
-                    >
-                      <Bell size={20} />
-                    </button>
+                    <NotificationBell key={user.id ?? user.email} go={go} revision={notificationRevision} onChange={refreshNotifications} />
                     <button
                       className="vp-account vp-desktop-account"
                       onClick={() => go("me")}
