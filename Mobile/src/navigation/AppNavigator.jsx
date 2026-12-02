@@ -8,7 +8,7 @@ import { Compass, CalendarDays, Leaf, Users, UserRound } from 'lucide-react-nati
 import { c, font, r } from '../styles/theme';
 import { useAuthStore } from '../store/useAuthStore';
 import { Frame, Pending } from '../components/ui/Kit';
-import { BowlChopsticksIcon } from '../components/ui/Gauges';
+import { Veggie } from '../components/ui/Veggie';
 import { HomeScreen } from '../screens/home/HomeScreen';
 import { RecipeDetailScreen } from '../screens/home/RecipeDetailScreen';
 import { VisionScanScreen } from '../screens/ai/VisionScanScreen';
@@ -44,13 +44,13 @@ const navTheme = {
 const tabs = [
   ['HomeTab', 'Khám phá', Compass, HomeScreen],
   ['PlannerTab', 'Thực đơn', CalendarDays, PlannerScreen],
-  ['ChatTab', 'Trợ lý', BowlChopsticksIcon, ChatbotScreen],
+  ['ChatTab', 'Veggie', null, ChatbotScreen],
   ['CommunityTab', 'Cộng đồng', Users, CommunityScreen],
   ['ProfileTab', 'Cá nhân', UserRound, ProfileScreen],
 ];
 
 function MainTabs() {
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
 
   return (
@@ -62,7 +62,7 @@ function MainTabs() {
         tabBarLabelPosition: 'below-icon',
         tabBarActiveTintColor: c.primaryDark,
         tabBarInactiveTintColor: c.muted,
-        tabBarStyle: [s.bar, { height: 60 + bottom }],
+        tabBarStyle: [s.bar, { height: Math.max(62, 52 + Math.ceil(10 * fontScale)) + bottom }],
         tabBarItemStyle: s.tabItem,
       }}
     >
@@ -73,8 +73,8 @@ function MainTabs() {
             <Text style={[s.tabLabel, { color, fontSize: width < 390 ? 10 : 11 }, focused && s.tabLabelActive]} numberOfLines={1}>{label}</Text>
           ),
           tabBarIcon: ({ focused, color }) => (
-            <View style={[s.iconWrap, focused && s.activePill]}>
-              <Icon color={color} size={20} strokeWidth={focused ? 2.15 : 1.7} />
+            <View style={[s.iconWrap, focused && s.activePill, !Icon && s.assistantPill]}>
+              {Icon ? <Icon color={color} size={21} strokeWidth={focused ? 2.15 : 1.7} /> : <Veggie size={35} greeting={focused} />}
             </View>
           ),
         }} />
@@ -146,6 +146,7 @@ const s = StyleSheet.create({
   activePill: {
     backgroundColor: c.primaryLight,
   },
+  assistantPill: { backgroundColor: c.limeSoft },
   iconWrap: {
     height: 30,
     width: 53,

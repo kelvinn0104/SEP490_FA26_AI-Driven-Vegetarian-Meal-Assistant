@@ -1012,3 +1012,90 @@
     padding: 16px 0 36px;
   }
 }
+.vp-bell-button {
+  position: relative;
+}
+.vp-bell-count {
+  position: absolute;
+  inset: -3px -4px auto auto;
+  min-width: 19px;
+  height: 19px;
+  display: grid;
+  place-items: center;
+  padding: 0 4px;
+  border: 2px solid var(--surface);
+  border-radius: 999px;
+  color: var(--theme-inverse, #fffefa);
+  background: var(--green);
+  font: 650 10px/1 var(--font-body);
+}
+.vp-notification-dialog[open] {
+  position: fixed;
+  inset: 96px max(24px, calc((100vw - 1280px) / 2 + 104px)) auto auto;
+  display: flex;
+  flex-direction: column;
+  width: min(420px, calc(100vw - 48px));
+  max-height: min(540px, calc(100dvh - 124px));
+  margin: 0;
+  padding: 16px;
+  gap: 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.vp-notification-dialog::backdrop { background: #10221833; }
+.vp-notification-dialog .vp-dialog-heading { margin: 0; flex-shrink: 0; }
+.vp-notification-dialog .vp-notice { padding: 10px; }
+.vp-bell-toolbar { display: flex; justify-content: flex-end; }
+.vp-bell-toolbar > button { min-height: 40px; }
+.vp-bell-inbox { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.vp-bell-inbox > p, .vp-bell-state { padding: 20px 8px; text-align: center; color: var(--muted); }
+.vp-bell-inbox ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.vp-bell-inbox li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.vp-bell-inbox li[data-unread] { border-inline-start: 3px solid var(--green); background: var(--theme-tint, #eef4e6); }
+.vp-bell-inbox li > a { display: grid; flex: 1; min-width: 0; gap: 2px; padding: 6px 0; color: var(--ink); }
+.vp-bell-inbox li > a:hover strong { color: var(--green); }
+.vp-bell-inbox li strong { font-size: 14px; line-height: 1.4; }
+.vp-bell-inbox li span {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.vp-bell-inbox li time { color: var(--muted); font-size: 11px; }
+.vp-bell-inbox .vp-bell-mark { flex-shrink: 0; width: 40px; height: 40px; }
+.vp-bell-footer {
+  flex-shrink: 0;
+  min-height: 44px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--green);
+  font-weight: 600;
+}
+.vp-notification[tabindex]:focus { outline: 2px solid var(--green); outline-offset: -2px; }
+@media (max-width: 700px) {
+  .vp-notification-dialog[open] {
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    max-height: 78dvh;
+    border-radius: 20px 20px 0 0;
+    padding: 14px 14px calc(12px + env(safe-area-inset-bottom));
+  }
+  .vp-notification-dialog .vp-bell-mark { width: 44px; height: 44px; }
+}

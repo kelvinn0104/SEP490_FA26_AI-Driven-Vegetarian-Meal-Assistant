@@ -20,6 +20,7 @@ import {
 } from "./ui";
 import { request } from "./api";
 import { VeggieMascot } from "./VeggieMascot";
+import { RecipeRoll } from "./RecipeRoll";
 import {
   amount,
   vietnamDate,
@@ -27,6 +28,7 @@ import {
   mealLabels,
   userError,
   isTestContent,
+  publishedRecipes,
 } from "./data";
 
 export function Today({ user, go, open, flash }) {
@@ -48,6 +50,10 @@ export function Today({ user, go, open, flash }) {
     (signal) =>
       request(`/nutrition/daily?date=${date}`, undefined, undefined, signal),
     [user.id, date],
+  );
+  const recipes = useResource(
+    async (signal) => publishedRecipes(await request("/Recipes", undefined, undefined, signal)),
+    [],
   );
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState("");
@@ -237,6 +243,7 @@ export function Today({ user, go, open, flash }) {
           )}
         </section>
       </div>
+      <RecipeRoll resource={recipes} open={open} />
       {user.hasHealthProfile === false && (
         <button
           className="vp-profile-reminder"

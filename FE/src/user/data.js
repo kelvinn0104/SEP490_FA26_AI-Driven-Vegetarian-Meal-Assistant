@@ -5,6 +5,10 @@ export function listOf(value) {
       ? value.items
       : [];
 }
+export function publishedRecipes(value) {
+  return listOf(value).filter((recipe) => recipe?.id && recipe.title &&
+    (!recipe.status || String(recipe.status).toLowerCase() === "published") && !isTestContent(recipe));
+}
 export function amount(value, factor = 1) {
   return value == null || value === "" || !Number.isFinite(Number(value))
     ? "—"

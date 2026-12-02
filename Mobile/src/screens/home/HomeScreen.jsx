@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -15,7 +15,6 @@ import {
   ChevronRight,
   HeartPulse,
   LogIn,
-  ScanLine,
 } from 'lucide-react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -33,6 +32,7 @@ import { Button } from '../../components/ui/Button';
 import { IconButton } from '../../components/ui/Header';
 import { CeramicBowlGauge, MealTrayAxis } from '../../components/ui/Gauges';
 import { RecipeCard } from '../../components/recipe/RecipeCard';
+import { RecipeRoll } from './RecipeRoll';
 import { recipeService } from '../../api/services/recipeService';
 import { mealPlanService } from '../../api/services/mealPlanService';
 import { notificationService } from '../../api/services/notificationService';
@@ -76,7 +76,7 @@ function MamComHomNay({ user, navigation }) {
   });
 
   const logMeal = useMutation({
-    mutationFn: itemId => mealPlanService.log(itemId),
+    mutationFn: itemId => mealPlanService.log(itemId, currentDay),
     onSuccess: () => {
       client.invalidateQueries({ queryKey: ['diary', currentDay] });
     },
@@ -146,7 +146,9 @@ function MamComHomNay({ user, navigation }) {
         onToggleLog={meal => {
           if (!daily.isPending && !daily.isError) logMeal.mutate(meal.id);
         }}
-        onOpenPlanner={() => navigation.navigate('PlannerTab')}
+        onOpenPlanner={() => navigation.navigate('PlannerTab', plan.data?.id
+          ? { planId: plan.data.id, planDate: currentDay }
+          : { createRequestedAt: Date.now() })}
       />
     </View>
   );
@@ -174,7 +176,7 @@ export function HomeScreen({ navigation }) {
   });
 
   const recipes = useMemo(
-    () => listOf(query.data).filter(recipe => recipe.status === 'published' && !isDemo(recipe)),
+    () => listOf(query.data).filter(recipe => recipe?.id && recipe.title && recipe.status === 'published' && !isDemo(recipe)),
     [query.data]
   );
   const dupes = useMemo(() => duplicateImageUrls(recipes), [recipes]);
@@ -182,7 +184,7 @@ export function HomeScreen({ navigation }) {
     () => [...new Set(recipes.map(recipe => recipe.category).filter(Boolean))],
     [recipes]
   );
-  const term = fold(search);
+  const term = fold(useDeferredValue(search));
   const results = useMemo(() => {
     const filtered = recipes.filter(
       recipe => (!category || recipe.category === category) && fold(recipe.title).includes(term)
@@ -190,7 +192,6 @@ export function HomeScreen({ navigation }) {
     return sortRecipes(filtered, sort);
   }, [recipes, category, term, sort]);
 
-  const openScan = () => navigation.navigate(signedIn ? 'VisionScan' : 'Login');
 
   return (
     <Frame
@@ -219,6 +220,7 @@ export function HomeScreen({ navigation }) {
         contentContainerStyle={[ui.content, { gap: 10 }]}
         renderScrollComponent={props => <FormScroll {...props} />}
         data={results}
+        initialNumToRender={8}
         keyExtractor={item => String(item.id)}
         refreshControl={
           <RefreshControl
@@ -246,30 +248,22 @@ export function HomeScreen({ navigation }) {
               placeholder="Tìm đậu hũ, nấm kho, canh…"
               value={search}
               onChangeText={setSearch}
-              trailing={
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Quét nguyên liệu"
-                  hitSlop={6}
-                  onPress={openScan}
-                  style={({ pressed }) => [s.scanPill, pressed && { opacity: 0.75 }]}
-                >
-                  <ScanLine size={15} color={c.ink} strokeWidth={1.9} />
-                </Pressable>
-              }
             />
 
-            {!term && !category && (signedIn ? (
-              user ? <MamComHomNay user={user} navigation={navigation} /> : null
-            ) : (
-              <View style={s.guestHero}>
-                <Image source={require('../../../assets/editorial-kitchen.webp')} style={s.editorialImage} resizeMode="cover" accessible={false} />
-                <View style={s.guestCopy}>
-                  <Text accessibilityRole="header" style={s.guestHeroTitle}>{'Hôm nay\nnấu gì?'}</Text>
-                  <Button title="Lên thực đơn" size="sm" variant="primary" onPress={() => navigation.navigate('PlannerTab')} />
+            {!search.trim() && !category && <>
+              {signedIn ? (
+                user ? <MamComHomNay user={user} navigation={navigation} /> : null
+              ) : (
+                <View style={s.guestHero}>
+                  <Image source={require('../../../assets/editorial-kitchen.webp')} style={s.editorialImage} resizeMode="cover" accessible={false} />
+                  <View style={s.guestCopy}>
+                    <Text accessibilityRole="header" style={s.guestHeroTitle}>{'Hôm nay\nnấu gì?'}</Text>
+                    <Button title="Lên thực đơn" size="sm" variant="primary" onPress={() => navigation.navigate('PlannerTab')} />
+                  </View>
                 </View>
-              </View>
-            ))}
+              )}
+              <RecipeRoll recipes={recipes} query={query} open={recipeId => navigation.navigate('RecipeDetail', { recipeId })} />
+            </>}
 
             <View style={s.catalogueHeader}>
               <SectionHeader
@@ -341,14 +335,6 @@ export function HomeScreen({ navigation }) {
 
 const s = StyleSheet.create({
   headerBlock: { gap: 16, paddingBottom: 4 },
-  scanPill: {
-    width: 38,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: r.pill,
-    backgroundColor: c.surfaceMuted,
-  },
   guestHero: {
     minHeight: 171,
     borderRadius: r.xl,

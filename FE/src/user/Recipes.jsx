@@ -8,20 +8,17 @@ import {
   Users,
 } from "lucide-react";
 import { useResource, Button, State, Card, PageHeading } from "./ui";
-import { listOf, categoryLabel, isTestContent } from "./data";
+import { categoryLabel, publishedRecipes } from "./data";
 import { request } from "./api";
 import { VeggieMascot } from "./VeggieMascot";
+import { RecipeRoll } from "./RecipeRoll";
 const normalize = (value = "") =>
   String(value ?? "").toLocaleLowerCase("vi-VN").normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d").trim();
 
 export function Discover({ open, go, library = false }) {
   const resource = useResource(
     async (signal) =>
-      listOf(await request("/Recipes", undefined, undefined, signal)).filter(
-        (r) =>
-          (!r.status || r.status.toLowerCase() === "published") &&
-          !isTestContent(r),
-      ),
+      publishedRecipes(await request("/Recipes", undefined, undefined, signal)),
     [],
   );
   const [query, setQuery] = useState("");
@@ -124,6 +121,7 @@ export function Discover({ open, go, library = false }) {
           </div>
         </section>
       )}
+      <RecipeRoll resource={resource} open={open} />
       <section id="recipes" className="vp-library">
           <div className="vp-section-heading">
             <div>

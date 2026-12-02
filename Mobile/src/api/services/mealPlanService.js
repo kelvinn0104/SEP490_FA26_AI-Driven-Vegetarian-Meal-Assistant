@@ -6,9 +6,12 @@ export const mealPlanService = {
   generatePlan: params => writeJson('/meal-plans/ai/generate', params, 'POST', { timeout: 300000 }),
   getHistory: (page, signal, status = '') => apiRequest('/meal-plans?page=' + page + '&pageSize=12' + (status ? '&status=' + status : ''), { signal }),
   activate: id => writeJson('/meal-plans/' + id + '/status', { status: 'active' }, 'PATCH'),
+  stop: id => writeJson('/meal-plans/' + id + '/status', { status: 'cancelled' }, 'PATCH'),
   swap: (id, itemId) => writeJson('/meal-plans/ai/' + id + '/items/' + itemId + '/swap', {}, 'POST', { timeout: 120000 }),
+  edit: (id, itemId, update) => writeJson('/meal-plans/' + id + '/items/' + itemId, update, 'PATCH'),
+  remove: (id, itemId) => apiRequest('/meal-plans/' + id + '/items/' + itemId, { method: 'DELETE' }),
   daily: (date, signal) => apiRequest('/nutrition/daily?date=' + date, { signal }),
-  log: planItemId => writeJson('/nutrition/logs', { planItemId }),
+  log: (planItemId, logDate) => writeJson('/nutrition/logs', { planItemId, logDate }),
   shopping: async id => {
     const path = '/meal-plans/' + id + '/shopping-list';
     try { return await apiRequest(path); }
