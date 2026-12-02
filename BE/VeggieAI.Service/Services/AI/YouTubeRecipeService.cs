@@ -122,9 +122,14 @@ public class YouTubeRecipeService : IYouTubeRecipeService
         _log = log;
     }
 
+    /// <summary>
+    /// Chỉ coi là "đã phân tích xong" khi Gemini đã xem video (Source = video) hoặc video không phải hướng dẫn nấu ăn.
+    /// Bản chỉ đọc từ mô tả/caption (Gemini lỗi lúc đó) sẽ được thử lại bằng video ở lần hỏi sau.
+    /// </summary>
     public Task<VideoRecipe?> FindAnalyzedAsync(string videoId, CancellationToken ct = default) =>
         _db.VideoRecipes.AsNoTracking()
-            .FirstOrDefaultAsync(v => v.VideoId == videoId && (v.Status == VideoRecipeStatuses.Ready || v.Status == VideoRecipeStatuses.None), ct);
+            .FirstOrDefaultAsync(v => v.VideoId == videoId &&
+                ((v.Status == VideoRecipeStatuses.Ready && v.Source == "video") || v.Status == VideoRecipeStatuses.None), ct);
 
     // ---------------- Thông tin video ----------------
 
@@ -265,9 +270,17 @@ public class YouTubeRecipeService : IYouTubeRecipeService
             row = new VideoRecipe { VideoId = info.VideoId, CreatedBy = userId > 0 ? userId : null };
             _db.VideoRecipes.Add(row);
         }
-        else if (row.Status != VideoRecipeStatuses.Failed)
+        else if (row.Status == VideoRecipeStatuses.None || (row.Status == VideoRecipeStatuses.Ready && row.Source == "video"))
         {
             return row; // một yêu cầu khác vừa phân tích xong cùng video
+        }
+        else if (parsed is null && row.Status == VideoRecipeStatuses.Ready)
+        {
+            // Thử lại bằng video vẫn lỗi → giữ bản đọc từ mô tả trước đó, chỉ ghi lại lỗi mới.
+            row.Error = Cut(error, 500);
+            row.UpdatedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
+            return row;
         }
         row.Status = status;
         row.VideoTitle = Cut(info.Title, 300) ?? row.VideoTitle;

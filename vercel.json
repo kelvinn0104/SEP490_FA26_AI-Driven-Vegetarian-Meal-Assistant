@@ -6,8 +6,17 @@
   "outputDirectory": "FE/dist",
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/api/gemini/(.*)",
+      "destination": "/api/gemini?path=$1"
+    },
+    {
+      "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
-  ]
+  ],
+  "functions": {
+    "api/gemini.js": {
+      "maxDuration": 60
+    }
+  }
 }
