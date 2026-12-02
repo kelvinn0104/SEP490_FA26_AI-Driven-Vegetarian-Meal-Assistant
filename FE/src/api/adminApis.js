@@ -7,7 +7,7 @@ import { apiRequest, setAuthToken, setStoredUser, clearAuthStorage, getAuthToken
 export const normalizeRole = (rawRole) => {
   if (!rawRole) return null;
   const r = String(rawRole).trim().toLowerCase();
-  if (['superadmin', 'super_admin', 'super admin', 'admin', 'role-1'].includes(r)) {
+  if (['superadmin', 'super_admin', 'super admin', 'admin', 'role-1', 'quản trị viên cao cấp'].includes(r)) {
     return 'SuperAdmin';
   }
   if (['mod', 'moderator', 'role-2', 'chuyên gia dinh dưỡng', 'điều phối viên'].includes(r)) {

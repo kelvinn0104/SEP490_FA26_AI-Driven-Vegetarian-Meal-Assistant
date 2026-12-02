@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { PortalBoundary } from "./user/PortalBoundary";
-import { getAuthToken, getStoredUser, authApi } from "./api";
+import { getAuthToken, getStoredUser, authApi, normalizeRole } from "./api";
 import { useAuth } from "./context/AuthContext.jsx";
 const AdminView = React.lazy(() => import("./AdminView.jsx"));
 const UserPortal = React.lazy(() => import("./user/UserPortal.jsx"));
@@ -57,24 +57,24 @@ const userScreens = [
 export default function App() {
   const { user: authUser, login: authLogin, logout: authLogout } = useAuth();
 
-  const isAuthenticated = !!authUser;
-  const currentUser = authUser;
+  const currentUser = authUser || getStoredUser();
+  const isAuthenticated = !!(currentUser && getAuthToken());
   const userRole = (() => {
-    const role = (authUser?.role || "").toLowerCase();
-    if (role === "admin") return "admin";
-    if (role === "moderator" || role === "mod") return "mod";
+    const normalized = normalizeRole(currentUser?.role);
+    if (normalized === "SuperAdmin") return "admin";
+    if (normalized === "Mod") return "mod";
     return "user";
   })();
 
   // Helper kiểm tra quyền Admin/Mod động không phụ thuộc stale closure
   const checkAdminAccess = (targetUser) => {
-    const u = targetUser || authUser || getStoredUser();
+    const u = targetUser || currentUser || authUser || getStoredUser();
     const token = getAuthToken();
     if (!u || !token)
       return { isAuthed: false, isAdmin: false, isMod: false, role: "user" };
-    const r = (u.role || "").toLowerCase();
-    const isAdmin = r === "admin";
-    const isMod = r === "moderator" || r === "mod";
+    const normalized = normalizeRole(u.role);
+    const isAdmin = normalized === "SuperAdmin";
+    const isMod = normalized === "Mod";
     return {
       isAuthed: true,
       isAdmin,
@@ -157,14 +157,15 @@ export default function App() {
   useEffect(() => {
     const path = window.location.pathname.replace("/", "");
     if (
+      isAuthenticated &&
       (userRole === "admin" || userRole === "mod") &&
-      currentScreen === "home" &&
-      (path === "" || path === "home")
+      (currentScreen === "home" || currentScreen === "login") &&
+      (path === "" || path === "home" || path === "login" || path === "admin" || path === "mod")
     ) {
       window.history.replaceState({}, "", "/dashboard");
       setCurrentScreen("dashboard");
     }
-  }, [userRole]);
+  }, [isAuthenticated, userRole, currentScreen]);
 
   const handleNavigate = (screen, data = null, overrideUser = null) => {
     let target = screen;
@@ -237,15 +238,9 @@ export default function App() {
 
   const handleLogin = (role, user) => {
     authLogin(user);
-    const normalizedRole = (role || user?.role || "").toLowerCase();
-    const effectiveRole =
-      normalizedRole === "admin"
-        ? "admin"
-        : normalizedRole === "moderator" || normalizedRole === "mod"
-          ? "mod"
-          : "user";
+    const normalized = normalizeRole(role || user?.role);
 
-    if (effectiveRole === "admin" || effectiveRole === "mod") {
+    if (normalized === "SuperAdmin" || normalized === "Mod") {
       handleNavigate("dashboard", null, user);
     } else {
       handleNavigate("home", null, user);
@@ -274,7 +269,7 @@ export default function App() {
         currentScreen,
       )
     ) {
-      handleNavigate("category-management");
+      handleNavigate("dashboard");
     } else if (
       nextRole === "admin" &&
       [
