@@ -2299,9 +2299,19 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.vp-chat .vp-prose pre {
-  overflow-x: auto;
+.vp-chat-answer-body {
+  display: flow-root;
+  min-width: 0;
   max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.vp-chat-answer-body > :first-child { margin-top: 0; }
+.vp-chat-answer-body > :last-child { margin-bottom: 0; }
+.vp-chat .vp-prose pre {
+  display: block;
+  overflow-x: auto;
+  max-inline-size: 100%;
+  overscroll-behavior-inline: contain;
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -2317,9 +2327,16 @@
   padding-left: 14px;
 }
 .vp-chat-table {
-  max-width: 100%;
+  max-inline-size: 100%;
   overflow-x: auto;
-  margin-block: 12px;
+  overscroll-behavior-inline: contain;
+  margin-block: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.vp-chat-table:focus-visible, .vp-chat .vp-prose pre:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
 }
 .vp-chat-table table {
   width: 100%;
@@ -2331,6 +2348,7 @@
   padding: 8px 12px;
   border: 1px solid var(--line);
   text-align: left;
+  vertical-align: top;
   min-width: 110px;
 }
 .vp-chat-table th {
@@ -2426,6 +2444,7 @@
 }
 .vp-screen-chatbot .vp-messages {
   padding: 0 max(0px, calc((100% - 760px) / 2)) 12px;
+  overflow-x: hidden;
   scrollbar-width: thin;
   scrollbar-gutter: stable;
 }
@@ -2506,6 +2525,7 @@
 }
 .vp-chat-followups {
   display: flex;
+  align-items: center;
   flex-shrink: 0;
   flex-wrap: wrap;
   gap: 8px;
@@ -2516,7 +2536,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  min-height: 36px;
+  min-height: 44px;
   border: 1px solid var(--line);
   border-radius: 99px;
   background: var(--surface);
@@ -2884,12 +2904,13 @@
   padding: 0;
   margin: 6px 0 0;
 }
-.vp .vp-veggie-sources li { margin: 0; max-width: 100%; }
+.vp .vp-veggie-sources li { margin: 0; min-width: 0; max-width: 100%; }
 .vp .vp-veggie-sources li > :is(a, span) {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-height: 44px;
+  max-inline-size: 100%;
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -2899,8 +2920,14 @@
   text-decoration: none;
   font-size: .86rem;
 }
+.vp .vp-veggie-sources a > span { min-width: 0; overflow-wrap: anywhere; }
 .vp .vp-veggie-sources a:hover { background: var(--mint); }
 .vp-veggie-sources svg { flex: none; }
+@media (max-width: 560px) {
+  .vp .vp-message .vp-veggie-sources ul { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .vp .vp-veggie-sources li > :is(a, span) { display: flex; }
+  .vp .vp-veggie-sources a > span { flex: 1; }
+}
 @media (prefers-reduced-motion: reduce) {
   .vp-veggie-portrait .vp-veggie, .vp-veggie[data-active] { animation: none; }
 }
@@ -2992,20 +3019,89 @@
   27% { background-position-x: 66.6667%; transform: translateY(3px) scale(1.04, 0.95); }
   55%, 100% { background-position-x: 100%; transform: none; }
 }
-.vp-veggie-menu { width: min(388px, calc(100vw - 24px)); }
-.vp-veggie-menu-body {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 14px;
+.vp-veggie-greeting {
+  position: absolute;
+  z-index: 1;
+  inset: auto calc(100% - 6px) 49% auto;
+  width: max-content;
+  max-width: min(162px, calc(54vw - 46px));
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 15px 15px 3px 15px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  font: 550 12px/1.45 var(--font-body);
+  text-align: start;
+  cursor: pointer;
+  animation: vp-veggie-line-in .18s ease-out both;
+}
+.vp-veggie-launcher[data-say-right] .vp-veggie-greeting {
+  inset: auto auto 49% calc(100% - 6px);
+  border-radius: 15px 15px 15px 3px;
+}
+.vp-veggie-conversation {
+  position: fixed;
+  z-index: 46;
+  box-sizing: border-box;
+  padding: 8px 12px 13px;
+  border: 1px solid var(--theme-control-border, var(--line));
+  border-radius: 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 12px 36px color-mix(in srgb, var(--ink) 15%, transparent);
+  animation: vp-veggie-line-in .18s ease-out both;
+}
+.vp-veggie-conversation:focus { outline: none; }
+.vp-veggie-conversation-head {
+  display: flex;
   align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 3px;
 }
-.vp-veggie-menu-body > .vp-veggie {
-  --veggie-size: 98px;
-  border-radius: 0;
+.vp-veggie-conversation-head h2 { margin: 0 auto 0 4px; font: 650 16px/1.3 var(--font-body); }
+.vp-veggie-conversation-head .vp-icon { border: 0; width: 44px; height: 44px; }
+.vp-veggie-line { display: flex; align-items: end; gap: 5px; margin: 10px 0 10px -5px; }
+.vp-veggie-line .vp-veggie { --veggie-size: 48px; }
+.vp-veggie-line p {
+  width: fit-content;
+  margin: 0;
+  padding: 8px 11px;
+  border-radius: 13px 13px 13px 3px;
+  background: var(--mint);
+  color: var(--ink);
+  font-size: 14px;
+}
+.vp-veggie-replies {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vp-veggie-replies button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 16px 16px 4px 16px;
   background-color: transparent;
+  color: var(--ink);
+  font: 550 12px/1.4 var(--font-body);
 }
-.vp-veggie-menu-actions { display: grid; gap: 8px; }
-.vp-veggie-menu-actions .vp-text-button { display: flex; align-items: center; gap: 7px; min-height: 44px; }
+.vp-veggie-replies button:first-child, .vp-veggie-replies button:hover {
+  background: var(--mint);
+  color: var(--green);
+}
+.vp-veggie-replies button svg { width: 15px; flex-shrink: 0; }
+@keyframes vp-veggie-line-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 .vp-plan-options { display: grid; gap: 8px; margin: 14px 0; }
 .vp-plan-options > span { color: var(--ink); font-weight: 650; }
 .vp-plan-slots, .vp-plan-styles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -3033,6 +3129,8 @@
   .vp-plan-options button { padding: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .vp-veggie-greeting,
+  .vp-veggie-conversation,
   .vp-veggie[data-pose="land"],
   .vp-veggie[data-walking="true"],
   .vp-veggie-launcher .vp-veggie { animation: none; }

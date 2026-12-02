@@ -22,7 +22,7 @@ public static class ChatKnowledge
     {
         "toi","ban","la","va","co","khong","nen","an","gi","the","nao","cho","cua","voi","mot","nhung","cac","nay","do","thi",
         "bi","duoc","can","muon","hay","khi","nao","bao","nhieu","nhu","de","tu","trong","ve","la","em","anh","chi","minh",
-        "cach","lam","nau","cong","thuc","mon","chay","thuan","xin","giup",
+        "cach","lam","nau","cong","thuc","mon","chay","thuan","xin","giup","oi","nhe","nha","dum","gium","xem",
     };
 
     public static string Fold(string s)
@@ -57,10 +57,22 @@ public static class ChatKnowledge
 
     public static bool MatchesNamedRecipe(string question, string title)
     {
-        var query = Fold(question).Replace("dau phu", "dau hu").Replace("dau hu non", "dau hu mem");
-        var words = Words(Fold(title).Replace("dau phu", "dau hu").Replace("dau hu non", "dau hu mem"));
+        var query = FoldRecipeName(question);
+        var words = Words(FoldRecipeName(title));
         var nameWords = Tokens(query);
         return nameWords.Count > 0 && nameWords.All(word => words.Contains(word, StringComparer.Ordinal));
+    }
+
+    public static string FoldRecipeName(string text) =>
+        Fold(text).Replace("dau phu", "dau hu").Replace("tau hu", "dau hu").Replace("dau hu non", "dau hu mem");
+
+    public static bool MatchesIngredient(string query, string name)
+    {
+        var term = " " + string.Join(" ", Words(FoldRecipeName(query))) + " ";
+        var ingredient = " " + string.Join(" ", Words(FoldRecipeName(name))) + " ";
+        if (ingredient.Contains(term, StringComparison.Ordinal)) return true;
+        return Synonyms.Where(s => term.Trim() == FoldRecipeName(s.Vi))
+            .Any(s => ingredient.Contains(" " + string.Join(" ", s.En) + " ", StringComparison.Ordinal));
     }
 
     internal static double Score(List<string> q, string title, string body)
@@ -85,13 +97,21 @@ public static class ChatKnowledge
     }
 
     /// <summary>Câu hỏi gợi ý mở: "gợi ý", "ăn gì", "món gì" hoặc tin nhắn kèm kết quả quét ảnh từ FE.</summary>
-    public static bool WantsIdeas(string folded) =>
-        folded.Contains("goi y") || folded.Contains("an gi") || folded.Contains("mon gi") ||
-        folded.Contains("nguyen lieu trong anh") || folded.Contains("mon trong anh");
+    public static bool WantsIdeas(string folded)
+    {
+        var words = " " + string.Join(" ", Words(folded)) + " ";
+        if (words.Contains(" mon qua ") || words.Contains(" mon hoc ")) return false;
+        return words.Contains(" an gi ") || words.Contains(" mon gi ") ||
+            words.Contains(" nguyen lieu trong anh ") || words.Contains(" mon trong anh ") ||
+            (words.Contains(" goi y ") &&
+                (new[] { " mon ", " bua ", " nau ", " thuc don ", " an chay ", " cong thuc ", " nguyen lieu " }
+                    .Any(words.Contains) || Synonyms.Any(s => words.Contains(" " + s.Vi + " "))));
+    }
 
     public static async Task<List<KnowledgeHit>> RetrieveAsync(VeggieAIDbContext db, int userId, string question, int? planId, CancellationToken ct)
     {
         var q = Expand(question, Tokens(question));
+        q.AddRange(Tokens(FoldRecipeName(question)).Where(t => !q.Contains(t)));
         if (q.Count == 0 && planId is null) return new();
         var folded = Fold(question);
         var wantsIdeas = WantsIdeas(folded);
@@ -151,5 +171,11 @@ public static class ChatKnowledge
 
     public static string ToFooter(IReadOnlyList<ChatCitationDto> cites) =>
         cites.Count == 0 ? "" : "\n\n**Nguồn tham khảo:**\n" +
-            string.Join("\n", cites.Select(c => $"- [{c.Index}] {(c.Type == "recipe" ? "Công thức" : c.Type == "nutrition" ? "Nhật ký" : c.Type == "profile" ? "Hồ sơ" : c.Type == "video" ? "Video YouTube" : "Nguyên liệu")}: {c.Title}"));
+            string.Join("\n", cites.Select(c => $"- [{c.Index}] {SourceLabel(c.Type)}: {c.Title}"));
+
+    private static string SourceLabel(string type) => type switch
+    {
+        "recipe" => "Công thức", "nutrition" => "Nhật ký", "profile" => "Hồ sơ",
+        "video" => "Video YouTube", "plan" => "Thực đơn", "saved" => "Bộ sưu tập", _ => "Nguyên liệu"
+    };
 }
