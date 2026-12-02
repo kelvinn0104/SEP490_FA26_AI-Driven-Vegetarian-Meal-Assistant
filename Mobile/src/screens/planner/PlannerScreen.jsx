@@ -38,7 +38,6 @@ import { Button } from '../../components/ui/Button';
 import { IconButton } from '../../components/ui/Header';
 import { StepProgress } from '../../components/ui/Gauges';
 import {
-  Badge,
   Chip,
   DateField,
   Empty,
@@ -78,6 +77,18 @@ const shortDayLabels = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 function weekdayCode(isoDate) {
   const dt = new Date(isoDate + 'T12:00:00Z');
   return shortDayLabels[dt.getUTCDay()];
+}
+
+function planPeriod(start, end) {
+  if (!validDate(start) || !validDate(end)) return shortDate(start) || shortDate(end);
+  const last = new Date(end + 'T12:00:00Z');
+  if (start.slice(0, 7) === end.slice(0, 7)) {
+    const firstDay = Number(start.slice(-2));
+    const lastDay = last.getUTCDate();
+    return (firstDay === lastDay ? lastDay : firstDay + '–' + lastDay) + ' tháng ' + (last.getUTCMonth() + 1);
+  }
+  if (start.slice(0, 4) === end.slice(0, 4)) return shortDate(start) + ' – ' + shortDate(end);
+  return shortDate(start) + '/' + start.slice(0, 4) + ' – ' + shortDate(end) + '/' + end.slice(0, 4);
 }
 
 async function loadPlan(id, signal) {
@@ -131,6 +142,7 @@ function Planner({ user, route, navigation }) {
   const [servings, setServings] = useState(1);
   const [dayDate, setDayDate] = useState(today);
   const [generation, setGeneration] = useState(null);
+  const [statusAction, setStatusAction] = useState(null);
   const [showWarnings, setShowWarnings] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [shopping, setShopping] = useState(null);
@@ -324,13 +336,6 @@ function Planner({ user, route, navigation }) {
     setSelectedMeal(null);
     navigation.navigate('ChatTab', { planId: plan.id, planDate: day.date, mealType: meal?.mealType });
   };
-  const confirmStatus = active => Alert.alert(
-    active ? 'Dùng thực đơn này?' : 'Dừng áp dụng?',
-    active ? 'Nếu trùng ngày, thực đơn đang dùng sẽ dừng áp dụng.' : 'Thực đơn và nhật ký vẫn được lưu.',
-    [{ text: 'Quay lại', style: 'cancel' }, { text: active ? 'Dùng thực đơn' : 'Dừng', onPress: () => run(active ? 'activate' : 'stop') }],
-    { cancelable: true }
-  );
-
   const openRecipe = recipeId => navigation.navigate('RecipeDetail', { recipeId });
   const details = generation?.id === plan?.id ? generation : null;
   const generationPending = busy && mutation.variables?.type === 'generate';
@@ -605,27 +610,19 @@ function Planner({ user, route, navigation }) {
             <>
               <View style={s.planMasthead}>
                 <View style={ui.between}>
-                  <View style={ui.row}>
-                    <Badge
-                      label={statusMeta.label}
-                      tone={statusMeta.expired ? 'warm' : plan.status === 'active' ? 'soft' : 'neutral'}
-                    />
-                    <Text style={ui.small}>{planDays.length} ngày</Text>
+                  <View style={ui.fill}>
+                    <Text accessibilityRole="header" style={s.planHeadline}>
+                      {planPeriod(plan.startDate, plan.endDate)}
+                    </Text>
+                    <Text style={ui.small}>{statusMeta.label} · {planDays.length} ngày</Text>
                   </View>
-                  {plan.status !== 'active' && plan.endDate >= today() && hasMeals ? (
-                    <Button
-                      title="Áp dụng"
-                      size="sm"
-                      variant="primary"
-                      disabled={busy}
-                      onPress={() => confirmStatus(true)}
-                    />
+                  {plan.status === 'active' && !statusMeta.expired ? (
+                    <IconButton label="Tùy chọn thực đơn" icon={MoreHorizontal} disabled={busy}
+                      onPress={() => setStatusAction('stop')} />
+                  ) : plan.status !== 'active' && plan.endDate >= today() && hasMeals ? (
+                    <Button title="Áp dụng" size="sm" disabled={busy} onPress={() => setStatusAction('activate')} />
                   ) : null}
                 </View>
-
-                <Text accessibilityRole="header" style={s.planHeadline}>
-                  {shortDate(plan.startDate)} – {shortDate(plan.endDate)}
-                </Text>
 
                 <WeekRail days={planDays} day={day} index={selectedIndex} disabled={busy} select={setDayDate} />
 
@@ -636,7 +633,7 @@ function Planner({ user, route, navigation }) {
                     onPress={() => run('shop')}
                     style={s.utilLink}
                   >
-                    <ShoppingBasket size={16} color={c.terracotta} strokeWidth={1.9} />
+                    <ShoppingBasket size={16} color={c.inkSoft} strokeWidth={1.9} />
                     <Text style={s.utilLinkText}>Đi chợ</Text>
                   </Pressable>
                   <Pressable
@@ -646,15 +643,24 @@ function Planner({ user, route, navigation }) {
                     style={s.utilLink}
                   >
                     <MessageCircle size={16} color={c.inkSoft} strokeWidth={1.9} />
-                    <Text style={[s.utilLinkText, { color: c.inkSoft }]}>Hỏi ngày này</Text>
+                    <Text style={s.utilLinkText}>Hỏi Veggie</Text>
                   </Pressable>
-                  {plan.status === 'active' && !statusMeta.expired ? (
-                    <Pressable accessibilityRole="button" disabled={busy} onPress={() => confirmStatus(false)} style={s.utilLink}>
-                      <Text style={s.utilLinkText}>Dừng</Text>
-                    </Pressable>
-                  ) : null}
                 </View>
               </View>
+
+              {statusAction && (
+                <Sheet visible title={statusAction === 'stop' ? 'Dừng thực đơn này?' : 'Dùng thực đơn này?'}
+                  close={() => setStatusAction(null)}>
+                  <Text style={ui.body}>{statusAction === 'stop' ? 'Bạn vẫn có thể xem lại thực đơn và nhật ký.'
+                    : 'Nếu trùng ngày, thực đơn đang dùng sẽ dừng áp dụng.'}</Text>
+                  <Button title={statusAction === 'stop' ? 'Dừng áp dụng' : 'Dùng thực đơn'}
+                    variant={statusAction === 'stop' ? 'danger' : 'primary'} disabled={busy}
+                    onPress={() => {
+                      setStatusAction(null);
+                      run(statusAction);
+                    }} />
+                </Sheet>
+              )}
 
               {details?.warnings?.length ? (
                 <View style={ui.group}>
@@ -833,18 +839,18 @@ function Planner({ user, route, navigation }) {
   );
 }
 
-// 7-day plan fits 100% inside viewport with flex:1 columns; >7 days shows explicit scroll affordance
 function WeekRail({ days, day, index, disabled, select }) {
   const scroll = useRef(null);
   const { width, fontScale } = useWindowDimensions();
   const currentToday = today();
-  const fitAll = days.length <= 7 && (Math.min(width, 660) - 60 - (days.length - 1) * 4) / days.length >= 42 && fontScale <= 1.25;
+  const cellWidth = Math.max(48, Math.ceil(fontScale * 32));
+  const fitAll = days.length <= 7 && (Math.min(width, 660) - 64) / days.length >= 34 * fontScale;
 
   const revealSelection = useCallback(() => {
     if (!fitAll) {
-      scroll.current?.scrollTo({ x: Math.max(0, (index - 2) * 52), animated: false });
+      scroll.current?.scrollTo({ x: Math.max(0, (index - 2) * cellWidth), animated: false });
     }
-  }, [fitAll, index]);
+  }, [fitAll, index, cellWidth]);
 
   useEffect(revealSelection, [revealSelection]);
 
@@ -855,19 +861,19 @@ function WeekRail({ days, day, index, disabled, select }) {
       <Pressable
         key={entry.date}
         accessibilityRole="button"
-        accessibilityLabel={'Ngày ' + shortDate(entry.date)}
+        accessibilityLabel={'Ngày ' + shortDate(entry.date) + (isToday ? ', hôm nay' : '')}
         accessibilityState={{ selected, disabled }}
         disabled={disabled}
         style={[
           s.dayCell,
-          fitAll ? { flex: 1 } : { width: 48 },
+          fitAll ? { flex: 1, maxWidth: Math.round(58 * Math.max(fontScale, 1)) } : { width: cellWidth },
           selected && s.dayCellSelected,
         ]}
         onPress={() => select(entry.date)}
       >
         <Text style={[s.dayCode, selected && s.dayTextSelected]}>{weekdayCode(entry.date)}</Text>
         <Text style={[s.dayNumber, selected && s.dayTextSelected]}>{entry.date.slice(-2)}</Text>
-        <View style={[s.todayDot, !isToday && { opacity: 0 }, selected && { backgroundColor: c.primary }]} />
+        <View style={[s.todayDot, !isToday && { opacity: 0 }, selected && { backgroundColor: c.lime }]} />
       </Pressable>
     );
   };
@@ -887,7 +893,6 @@ function WeekRail({ days, day, index, disabled, select }) {
         onContentSizeChange={revealSelection}
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 6 }}
       >
         {days.map(renderItem)}
       </ScrollView>
@@ -908,82 +913,28 @@ const s = StyleSheet.create({
   mealPress: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 12 },
   mealThumbnail: { width: 54, height: 54, alignItems: 'center', justifyContent: 'center', borderRadius: r.sm, overflow: 'hidden' },
   planMasthead: {
-    gap: 10,
-    padding: 12,
-    backgroundColor: c.primaryLight,
-    borderRadius: r.xl,
+    gap: 10, paddingHorizontal: 12, paddingTop: 12, paddingBottom: 3,
+    backgroundColor: c.surfaceElevated, borderRadius: r.xl,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: c.line,
   },
   planHeadline: {
-    fontFamily: font.serifBold,
-    fontSize: 24,
-    lineHeight: 32,
-    color: c.ink,
-    fontVariant: ['tabular-nums'],
-    includeFontPadding: false,
+    fontFamily: font.serifBold, fontSize: 23, lineHeight: 30, color: c.ink, includeFontPadding: false,
   },
-  utilityStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
+  utilityStrip: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line },
   utilLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 44,
-    paddingHorizontal: 10,
-    borderRadius: r.pill,
-    backgroundColor: c.surface,
+    flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center',
+    minHeight: 46, gap: 7, paddingHorizontal: 3, paddingVertical: 4,
   },
-  utilLinkText: {
-    fontFamily: font.semi,
-    fontSize: 13.5,
-    color: c.terracotta,
-    includeFontPadding: false,
-  },
-  weekGrid: {
-    flexDirection: 'row',
-    gap: 4,
-  },
+  utilLinkText: { flexShrink: 1, fontFamily: font.semi, fontSize: 13.5, color: c.inkSoft, includeFontPadding: false },
+  weekGrid: { flexDirection: 'row' },
   dayCell: {
-    minHeight: 53,
-    paddingVertical: 7,
-    borderRadius: r.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: c.lineStrong,
-    backgroundColor: c.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
+    minHeight: 55, paddingVertical: 5, alignItems: 'center', justifyContent: 'center', borderRadius: r.pill, gap: 1,
   },
-  dayCellSelected: {
-    backgroundColor: c.lime,
-    borderColor: c.primary,
-  },
-  dayCode: {
-    fontFamily: font.regular,
-    fontSize: 11,
-    color: c.muted,
-    includeFontPadding: false,
-  },
-  dayNumber: {
-    fontFamily: font.medium,
-    fontSize: 15,
-    color: c.ink,
-    fontVariant: ['tabular-nums'],
-    includeFontPadding: false,
-  },
-  dayTextSelected: {
-    color: c.primaryDark,
-  },
-  todayDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: c.terracotta,
-    marginTop: 1,
-  },
+  dayCellSelected: { backgroundColor: c.primaryDark },
+  dayCode: { fontFamily: font.regular, fontSize: 11, color: c.muted, includeFontPadding: false },
+  dayNumber: { fontFamily: font.semi, fontSize: 16, color: c.ink, fontVariant: ['tabular-nums'], includeFontPadding: false },
+  dayTextSelected: { color: c.surfaceElevated },
+  todayDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: c.primary, marginTop: 1 },
   selectedDayTitle: {
     fontFamily: font.serifBold,
     fontSize: 17.5,
