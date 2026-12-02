@@ -465,7 +465,7 @@ function Planner({ user, route, navigation }) {
                   onChangeText={setNote} multiline maxLength={500} editable={!busy} />}
               </>
             )}
-            <Button variant="ink" icon={quick ? Zap : undefined} title={quick ? 'Tạo thực đơn ' + dayCount + ' ngày' : 'Tạo thực đơn'}
+            <Button variant="primary" icon={quick ? Zap : undefined} title={quick ? 'Tạo thực đơn ' + dayCount + ' ngày' : 'Tạo thực đơn'}
               loading={generationPending} disabled={busy || !rangeOk || !profile.data || profile.isError}
               onPress={() => run('generate')} />
             {generationPending ? <Pending label="Veggie đang xếp bữa…" /> : null}
@@ -627,11 +627,7 @@ function Planner({ user, route, navigation }) {
                   {shortDate(plan.startDate)} – {shortDate(plan.endDate)}
                 </Text>
 
-                {statusMeta.expired ? (
-                  <Notice warning>
-                    Thực đơn đã kết thúc.
-                  </Notice>
-                ) : null}
+                <WeekRail days={planDays} day={day} index={selectedIndex} disabled={busy} select={setDayDate} />
 
                 <View style={s.utilityStrip}>
                   <Pressable
@@ -643,7 +639,6 @@ function Planner({ user, route, navigation }) {
                     <ShoppingBasket size={16} color={c.terracotta} strokeWidth={1.9} />
                     <Text style={s.utilLinkText}>Đi chợ</Text>
                   </Pressable>
-                  <View style={s.utilDot} />
                   <Pressable
                     accessibilityRole="button"
                     disabled={busy}
@@ -675,21 +670,11 @@ function Planner({ user, route, navigation }) {
                 </View>
               ) : null}
 
-              {/* Full-Width 7-Day Grid (ZERO 7th-day cutoff!) */}
-              <WeekRail days={planDays} day={day} index={selectedIndex} disabled={busy} select={setDayDate} />
-
-              {/* Single Elevated Card: Today's Selected Day Summary & Meals */}
               <View style={ui.card}>
                 <View style={ui.between}>
                   <View style={ui.fill}>
                     <Text style={s.selectedDayTitle}>
                       {dayFormat.format(new Date(day.date + 'T12:00:00Z'))}, {shortDate(day.date)}
-                    </Text>
-                    <Text style={s.dayMacroSummary}>
-                      {number(day.total?.kcal, 'kcal')}
-                      {day.kcalTarget > 0 ? ` / ${number(day.kcalTarget, 'kcal')}` : ''}
-                      {'  ·  '}Đạm {number(day.total?.proteinG, 'g')}
-                      {'  ·  '}Carb {number(day.total?.carbG, 'g')}
                     </Text>
                   </View>
                   {canLogDay ? (
@@ -702,6 +687,19 @@ function Planner({ user, route, navigation }) {
                       <ChevronRight size={14} color={c.terracotta} strokeWidth={2} />
                     </Pressable>
                   ) : null}
+                </View>
+
+                <View style={s.dayMetrics}>
+                  <View style={[s.dayMetric, s.energyMetric]}>
+                    <Text style={ui.small}>Năng lượng</Text>
+                    <Text style={s.metricValue}>{number(day.total?.kcal, 'kcal')}</Text>
+                    {day.kcalTarget > 0 && <Text style={ui.small}>Mục tiêu {number(day.kcalTarget, 'kcal')}</Text>}
+                  </View>
+                  <View style={s.dayMetric}>
+                    <Text style={ui.small}>Chất đạm</Text>
+                    <Text style={s.metricValue}>{number(day.total?.proteinG, 'g')}</Text>
+                    <Text style={ui.small}>Carb {number(day.total?.carbG, 'g')}</Text>
+                  </View>
                 </View>
 
                 {canLogDay && diary.data?.date === day.date && meals.length > 0 ? (
@@ -750,19 +748,20 @@ function Planner({ user, route, navigation }) {
                                 style={[StyleSheet.absoluteFill, { borderRadius: r.sm }]} /> : null}
                             </View>
                             <View style={[ui.fill, { gap: 3 }]}>
-                            <View style={ui.row}>
-                              <View style={[s.mealDot, { backgroundColor: tone.fill }]} />
-                              <Text style={[s.mealSession, { color: tone.text }]}>
-                                {mealNames[meal.mealType] || 'Bữa ăn'}
+                              <View style={ui.row}>
+                                <View style={[s.mealDot, { backgroundColor: tone.fill }]} />
+                                <Text style={[s.mealSession, { color: tone.text }]}>
+                                  {mealNames[meal.mealType] || 'Bữa ăn'}
+                                </Text>
+                              </View>
+                              <Text style={s.mealDishTitle} numberOfLines={2}>
+                                {meal.recipeTitle}
                               </Text>
-                            </View>
-                            <Text style={s.mealDishTitle} numberOfLines={2}>
-                              {meal.recipeTitle}
-                            </Text>
-                            <Text style={s.mealMeta}>
-                              {number(meal.servings, 'phần')}  ·  {number(meal.nutrition?.kcal, 'kcal')}
-                              {meal.nutrition?.proteinG != null ? `  ·  ${number(meal.nutrition.proteinG, 'g')} đạm` : ''}
-                            </Text>
+                              <Text style={s.mealMeta}>
+                                {number(meal.servings, 'phần')}
+                                {meal.nutrition?.kcal != null ? `  ·  ${number(meal.nutrition.kcal, 'kcal')}` : ''}
+                                {meal.nutrition?.proteinG != null ? `  ·  ${number(meal.nutrition.proteinG, 'g')} đạm` : ''}
+                              </Text>
                             </View>
                           </Pressable>
 
@@ -838,7 +837,7 @@ function WeekRail({ days, day, index, disabled, select }) {
   const scroll = useRef(null);
   const { width, fontScale } = useWindowDimensions();
   const currentToday = today();
-  const fitAll = days.length <= 7 && (Math.min(width, 660) - 36) / days.length >= 50 && fontScale <= 1.25;
+  const fitAll = days.length <= 7 && (Math.min(width, 660) - 60 - (days.length - 1) * 4) / days.length >= 42 && fontScale <= 1.25;
 
   const revealSelection = useCallback(() => {
     if (!fitAll) {
@@ -867,7 +866,7 @@ function WeekRail({ days, day, index, disabled, select }) {
       >
         <Text style={[s.dayCode, selected && s.dayTextSelected]}>{weekdayCode(entry.date)}</Text>
         <Text style={[s.dayNumber, selected && s.dayTextSelected]}>{entry.date.slice(-2)}</Text>
-        {isToday ? <View style={[s.todayDot, selected && { backgroundColor: '#FFFEFA' }]} /> : null}
+        <View style={[s.todayDot, !isToday && { opacity: 0 }, selected && { backgroundColor: c.primary }]} />
       </Pressable>
     );
   };
@@ -904,20 +903,19 @@ const s = StyleSheet.create({
   quickDays: { flexDirection: 'row', gap: 8 },
   quickDay: { flex: 1, minHeight: 52, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 4,
     borderWidth: 1, borderColor: c.line, borderRadius: r.md, overflow: 'hidden' },
-  quickDaySelected: { borderColor: c.primary, backgroundColor: c.primaryLight },
+  quickDaySelected: { borderColor: c.primary, backgroundColor: c.lime },
   mealPress: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
   mealThumbnail: { width: 39, height: 39, alignItems: 'center', justifyContent: 'center', borderRadius: r.sm, overflow: 'hidden' },
   planMasthead: {
-    gap: 7,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    backgroundColor: c.primarySoft,
+    gap: 10,
+    padding: 12,
+    backgroundColor: c.primaryLight,
     borderRadius: r.xl,
   },
   planHeadline: {
     fontFamily: font.serifBold,
-    fontSize: 26,
-    lineHeight: 34,
+    fontSize: 24,
+    lineHeight: 32,
     color: c.ink,
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
@@ -925,14 +923,17 @@ const s = StyleSheet.create({
   utilityStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingTop: 1,
+    flexWrap: 'wrap',
+    gap: 6,
   },
   utilLink: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     minHeight: 44,
+    paddingHorizontal: 10,
+    borderRadius: r.pill,
+    backgroundColor: c.surface,
   },
   utilLinkText: {
     fontFamily: font.semi,
@@ -940,20 +941,14 @@ const s = StyleSheet.create({
     color: c.terracotta,
     includeFontPadding: false,
   },
-  utilDot: {
-    width: 3,
-    height: 3,
-    borderRadius: 1.5,
-    backgroundColor: c.lineStrong,
-  },
   weekGrid: {
     flexDirection: 'row',
-    gap: 5,
+    gap: 4,
   },
   dayCell: {
     minHeight: 53,
     paddingVertical: 7,
-    borderRadius: r.md,
+    borderRadius: r.sm,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: c.lineStrong,
     backgroundColor: c.surface,
@@ -962,8 +957,8 @@ const s = StyleSheet.create({
     gap: 2,
   },
   dayCellSelected: {
-    backgroundColor: c.ink,
-    borderColor: c.ink,
+    backgroundColor: c.lime,
+    borderColor: c.primary,
   },
   dayCode: {
     fontFamily: font.regular,
@@ -979,7 +974,7 @@ const s = StyleSheet.create({
     includeFontPadding: false,
   },
   dayTextSelected: {
-    color: '#FFFEFA',
+    color: c.primaryDark,
   },
   todayDot: {
     width: 4,
@@ -995,13 +990,16 @@ const s = StyleSheet.create({
     textTransform: 'capitalize',
     includeFontPadding: false,
   },
-  dayMacroSummary: {
-    fontFamily: font.regular,
-    fontSize: 12.5,
-    color: c.muted,
+  dayMetrics: { flexDirection: 'row', gap: 8 },
+  dayMetric: { flex: 1, minWidth: 0, gap: 3, borderRadius: r.md, backgroundColor: c.primarySoft, padding: 11 },
+  energyMetric: { backgroundColor: c.peachSoft },
+  metricValue: {
+    fontFamily: font.semi,
+    fontSize: 17,
+    lineHeight: 24,
+    color: c.ink,
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
-    marginTop: 2,
   },
   progressStrip: {
     flex: 1,

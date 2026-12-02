@@ -3,11 +3,8 @@ import { Pressable, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { c, font, r } from '../../styles/theme';
 
 const VARIANTS = {
-  // Terracotta ceramic glaze — ONLY primary CTA per screen
-  primary: { bg: c.terracotta, ink: '#FFFEFA', border: 'transparent', ripple: 'rgba(255,255,255,0.16)' },
-  // Deep botanical ink — secondary emphasis
+  primary: { bg: c.primary, ink: c.surfaceElevated, border: 'transparent', ripple: 'rgba(255,255,255,0.16)' },
   ink: { bg: c.ink, ink: '#FFFEFA', border: 'transparent', ripple: 'rgba(255,255,255,0.14)' },
-  // Lime — STRICTLY ONLY for completed states (Đã ăn, Đã mua, Đã lưu)
   done: { bg: c.lime, ink: c.ink, border: c.lime, ripple: 'rgba(20,38,28,0.1)' },
   lime: { bg: c.lime, ink: c.ink, border: c.lime, ripple: 'rgba(20,38,28,0.1)' },
   secondary: { bg: c.surfaceMuted, ink: c.ink, border: 'transparent', ripple: 'rgba(20,38,28,0.08)' },
@@ -57,7 +54,7 @@ export function Button({
       ) : (
         <>
           {Icon ? <Icon size={compact ? 15 : 17} color={tone.ink} strokeWidth={1.9} /> : null}
-          <Text style={[s.label, compact && s.labelSm, { color: tone.ink }]} numberOfLines={1}>
+          <Text style={[s.label, compact && s.labelSm, { color: tone.ink }]}>
             {title}
           </Text>
           {TrailingIcon ? <TrailingIcon size={compact ? 14 : 16} color={tone.ink} strokeWidth={1.9} /> : null}

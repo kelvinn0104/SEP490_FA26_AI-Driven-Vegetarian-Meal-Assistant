@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import {
   ArrowUpDown,
@@ -94,9 +95,9 @@ function MamComHomNay({ user, navigation }) {
       <View style={ui.between}>
         <View style={ui.fill}>
           <Text style={s.dateLine} numberOfLines={1}>
-            {fullViDate(currentDay)} · {displayName}
+            {fullViDate(currentDay)}
           </Text>
-          <Text style={s.trayHeading}>Hôm nay</Text>
+          <Text accessibilityRole="header" style={s.trayHeading}>Chào {displayName}</Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -155,6 +156,8 @@ function MamComHomNay({ user, navigation }) {
 }
 
 export function HomeScreen({ navigation }) {
+  const { width, fontScale } = useWindowDimensions();
+  const compactHero = width < 350 || fontScale > 1.35;
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState(null);
   const [sortIndex, setSortIndex] = useState(0);
@@ -254,11 +257,14 @@ export function HomeScreen({ navigation }) {
               {signedIn ? (
                 user ? <MamComHomNay user={user} navigation={navigation} /> : null
               ) : (
-                <View style={s.guestHero}>
-                  <Image source={require('../../../assets/editorial-kitchen.webp')} style={s.editorialImage} resizeMode="cover" accessible={false} />
-                  <View style={s.guestCopy}>
-                    <Text accessibilityRole="header" style={s.guestHeroTitle}>{'Hôm nay\nnấu gì?'}</Text>
-                    <Button title="Lên thực đơn" size="sm" variant="primary" onPress={() => navigation.navigate('PlannerTab')} />
+                <View style={[s.guestHero, compactHero && s.guestHeroStacked]}>
+                  <View style={[s.guestCopy, compactHero && s.guestCopyStacked]}>
+                    <Text accessibilityRole="header" style={s.guestHeroTitle}>{'Bếp chay\nmỗi ngày'}</Text>
+                    <Button title="Lên thực đơn" size="sm" variant="lime" trailingIcon={ChevronRight} onPress={() => navigation.navigate('PlannerTab')} />
+                  </View>
+                  <View style={[s.editorialImage, compactHero && s.editorialImageStacked]}>
+                    <Image source={require('../../../assets/editorial-kitchen.webp')}
+                      style={s.editorialPhoto} resizeMode="cover" accessible={false} />
                   </View>
                 </View>
               )}
@@ -336,38 +342,43 @@ export function HomeScreen({ navigation }) {
 const s = StyleSheet.create({
   headerBlock: { gap: 16, paddingBottom: 4 },
   guestHero: {
-    minHeight: 171,
+    minHeight: 188,
+    flexDirection: 'row',
+    alignItems: 'stretch',
     borderRadius: r.xl,
     overflow: 'hidden',
     backgroundColor: c.primaryDark,
     ...sh.card,
   },
+  guestHeroStacked: { flexDirection: 'column' },
   guestCopy: {
-    alignSelf: 'flex-start',
+    flex: 1,
+    minWidth: 0,
     alignItems: 'flex-start',
-    width: '56%',
-    padding: 16,
-    gap: 14,
+    justifyContent: 'center',
+    padding: 18,
+    gap: 16,
   },
+  guestCopyStacked: { flex: 0 },
   guestHeroTitle: {
     fontFamily: font.serifBold,
     fontSize: 29,
-    lineHeight: 34,
-    color: '#FFFEFA',
+    lineHeight: 36,
+    color: c.surfaceElevated,
     includeFontPadding: false,
   },
   editorialImage: {
-    position: 'absolute',
-    right: 0,
-    width: '44%',
-    height: '100%',
+    width: '46%',
+    minHeight: 188,
   },
+  editorialPhoto: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
+  editorialImageStacked: { width: '100%', height: 144, minHeight: 144 },
   // Single elevated surface on HomeScreen
   traySurface: {
     backgroundColor: c.surfaceElevated,
     borderRadius: r.xl,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: c.lineStrong,
+    borderColor: c.line,
     padding: 16,
     gap: 14,
     ...sh.card,
@@ -381,8 +392,8 @@ const s = StyleSheet.create({
   },
   trayHeading: {
     fontFamily: font.serifBold,
-    fontSize: 21,
-    lineHeight: 27,
+    fontSize: 24,
+    lineHeight: 31,
     color: c.ink,
     includeFontPadding: false,
   },

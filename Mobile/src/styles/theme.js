@@ -14,36 +14,32 @@ export const font = {
 
 export const theme = {
   colors: {
-    // Giấy dó (handmade Vietnamese paper) & single focal surface
-    background: '#F6F5EE',
-    surface: '#FCFAF4',
+    background: '#F6F4ED',
+    surface: '#FBFAF5',
     surfaceElevated: '#FFFEFA',
-    surfaceMuted: '#E8E2D5',
-    surfaceWarm: '#EDE5D6',
+    surfaceMuted: '#EEF0E6',
+    surfaceWarm: '#F3E9DB',
     stone: '#E6DEC9',
 
-    // Mực xanh lá đậm (Ink & structure)
-    ink: '#14261C',
-    inkSoft: '#2D3F34',
-    primary: '#1E4330',
-    primaryDark: '#132B1E',
-    primaryLight: '#E3E9DC',
-    primarySoft: '#EAEFE3',
-    muted: '#5F695E',
-    subtle: '#889085',
-    line: '#E2DFD2',
-    lineStrong: '#C8C0B0',
+    ink: '#203B2C',
+    inkSoft: '#37493B',
+    primary: '#2B543C',
+    primaryDark: '#192E23',
+    primaryLight: '#E8EFDF',
+    primarySoft: '#F0F3E8',
+    muted: '#616D5E',
+    subtle: '#697568',
+    line: '#DDE4D5',
+    lineStrong: '#BFCABC',
 
-    // Nâu men gốm (Ceramic Terracotta — Primary Brand CTA, max 1 per screen)
-    terracotta: '#A4532F',
-    terracottaDark: '#884122',
-    terracottaSoft: '#F2E3DA',
-    accent: '#A4532F',
-    peach: '#ECC7AE',
+    terracotta: '#984A31',
+    terracottaDark: '#813D27',
+    terracottaSoft: '#F4E5DB',
+    accent: '#984A31',
+    peach: '#F4C9AB',
     peachSoft: '#F6EAE0',
 
-    // Lime — STRICTLY ONLY for completed states (Đã ăn / Đã mua / Đã ghi)
-    lime: '#D8EE8E',
+    lime: '#D9ED94',
     limeSoft: '#EAF4C4',
     sage: '#6E8271',
 
@@ -54,8 +50,8 @@ export const theme = {
     amberBg: '#F6EBD4',
 
     // Bowl & meter tracks
-    gaugeTrack: '#E4DDD0',
-    gaugeFill: '#A4532F',
+    gaugeTrack: '#ECE9DF',
+    gaugeFill: '#C68157',
     gaugeComplete: '#2A6041',
 
     // Semantic feedback
@@ -70,8 +66,8 @@ export const theme = {
     xs: 6,
     sm: 10,
     md: 14,
-    lg: 18,
-    xl: 22,
+    lg: 20,
+    xl: 24,
     pill: 999,
   },
   shadow: {

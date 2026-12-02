@@ -50,9 +50,9 @@ export function Header({ title, subtitle, onBack, rightAction }) {
   return (
     <View style={s.header}>
       {onBack ? (
-        <IconButton label="Quay lại" icon={ArrowLeft} onPress={onBack} tone="plain" />
+        <IconButton label="Quay lại" icon={ArrowLeft} onPress={onBack} tone="surface" />
       ) : isBrand ? (
-        <Leaf size={19} color={c.primary} strokeWidth={2} />
+        <View style={s.brandMark}><Leaf size={19} color={c.primaryDark} strokeWidth={1.9} /></View>
       ) : null}
       <View style={s.titleWrap}>
         <Text accessibilityRole="header" style={[s.title, isBrand && s.brandTitle]} numberOfLines={1}>
@@ -92,6 +92,10 @@ const s = StyleSheet.create({
   brandTitle: {
     fontSize: 22,
     letterSpacing: -0.4,
+  },
+  brandMark: {
+    width: 36, height: 36, borderRadius: r.md,
+    backgroundColor: c.lime, alignItems: 'center', justifyContent: 'center',
   },
   subtitle: {
     fontFamily: font.regular,

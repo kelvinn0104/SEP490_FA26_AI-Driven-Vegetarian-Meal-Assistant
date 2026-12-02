@@ -81,10 +81,10 @@ export function RecipeRoll({ recipes, query, open }) {
         </View>
       </View>
       <View style={[s.actions, !!recipe && (width < 380 || fontScale > 1.2) && s.actionsStacked]}>
-        <Button title={failed ? 'Tải lại kho' : recipe ? 'Bốc món khác' : 'Bốc một món'} icon={Shuffle}
-          variant="ink" disabled={query.isPending || rolling || (!failed && (!recipes.length || !!recipe && recipes.length < 2))}
+        <Button title={failed ? 'Tải lại kho' : recipe ? 'Bốc lại' : 'Bốc một món'} icon={Shuffle}
+          variant={recipe ? 'outline' : 'lime'} disabled={query.isPending || rolling || (!failed && (!recipes.length || !!recipe && recipes.length < 2))}
           onPress={failed ? () => query.refetch() : roll} style={ui.fill} />
-        {recipe && !rolling && <Button title="Xem cách nấu" trailingIcon={ArrowUpRight} variant="outline"
+        {recipe && !rolling && <Button title="Xem món" trailingIcon={ArrowUpRight} variant="primary"
           onPress={() => open(recipe.id)} style={ui.fill} />}
       </View>
     </View>
@@ -92,7 +92,7 @@ export function RecipeRoll({ recipes, query, open }) {
 }
 
 const s = StyleSheet.create({
-  card: { borderRadius: r.xl, borderWidth: 1, borderColor: c.line, overflow: 'hidden', backgroundColor: c.primarySoft, padding: 14, gap: 12 },
+  card: { borderRadius: r.xl, borderWidth: 1, borderColor: c.line, overflow: 'hidden', backgroundColor: c.primaryLight, padding: 16, gap: 10 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 144 },
   copy: { gap: 4 },
   title: { ...ui.hero, fontSize: 29, lineHeight: 34, marginBottom: 4 },

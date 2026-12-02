@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { BowlChopsticksIcon } from '../../components/ui/Gauges';
 import { Badge, Notice, Page, ui } from '../../components/ui/Kit';
-import { c, font } from '../../styles/theme';
+import { c, font, r } from '../../styles/theme';
 
 export function AuthLayout({ navigation, title, detail, step, error, children, footer }) {
   return (
@@ -28,8 +28,9 @@ export function AuthLayout({ navigation, title, detail, step, error, children, f
 const s = StyleSheet.create({
   heading: {
     gap: 10,
-    paddingTop: 4,
-    paddingBottom: 2,
+    padding: 16,
+    borderRadius: r.xl,
+    backgroundColor: c.primaryLight,
   },
   brandRow: {
     flexDirection: 'row',
@@ -42,7 +43,7 @@ const s = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: c.primaryLight,
+    backgroundColor: c.lime,
   },
   title: {
     fontFamily: font.serifBold,

@@ -37,7 +37,7 @@ const navTheme = {
     card: c.surface,
     text: c.ink,
     border: c.line,
-    primary: c.terracotta,
+    primary: c.primary,
   },
 };
 
@@ -62,7 +62,7 @@ function MainTabs() {
         tabBarLabelPosition: 'below-icon',
         tabBarActiveTintColor: c.primaryDark,
         tabBarInactiveTintColor: c.muted,
-        tabBarStyle: [s.bar, { height: Math.max(62, 52 + Math.ceil(10 * fontScale)) + bottom }],
+        tabBarStyle: [s.bar, { height: Math.max(64, 51 + Math.ceil(14 * Math.min(fontScale, 1.5))) + bottom }],
         tabBarItemStyle: s.tabItem,
       }}
     >
@@ -70,10 +70,11 @@ function MainTabs() {
         <Tab.Screen key={name} name={name} component={Screen} options={{
           tabBarAccessibilityLabel: label,
           tabBarLabel: ({ focused, color }) => (
-            <Text style={[s.tabLabel, { color, fontSize: width < 390 ? 10 : 11 }, focused && s.tabLabelActive]} numberOfLines={1}>{label}</Text>
+            <Text style={[s.tabLabel, { color, fontSize: width < 390 ? 10 : 11 }, focused && s.tabLabelActive]}
+              maxFontSizeMultiplier={1.5} numberOfLines={1}>{label}</Text>
           ),
           tabBarIcon: ({ focused, color }) => (
-            <View style={[s.iconWrap, focused && s.activePill, !Icon && s.assistantPill]}>
+            <View style={[s.iconWrap, !Icon && s.assistantPill, focused && s.activePill]}>
               {Icon ? <Icon color={color} size={21} strokeWidth={focused ? 2.15 : 1.7} /> : <Veggie size={35} greeting={focused} />}
             </View>
           ),
@@ -137,19 +138,19 @@ const s = StyleSheet.create({
     paddingHorizontal: 6,
     backgroundColor: c.surfaceElevated,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: c.lineStrong,
+    borderTopColor: c.line,
   },
   tabItem: {
     paddingTop: 4,
     paddingBottom: 3,
   },
   activePill: {
-    backgroundColor: c.primaryLight,
+    backgroundColor: c.lime,
   },
-  assistantPill: { backgroundColor: c.limeSoft },
+  assistantPill: { backgroundColor: c.primarySoft },
   iconWrap: {
     height: 30,
-    width: 53,
+    width: 48,
     borderRadius: r.pill,
     alignItems: 'center',
     justifyContent: 'center',

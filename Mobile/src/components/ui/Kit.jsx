@@ -273,7 +273,7 @@ export function SkeletonList({ count = 3 }) {
 export function Empty({ title, detail, icon: Icon = Leaf, children }) {
   return (
     <View style={ui.empty}>
-      <Icon color={c.muted} size={24} strokeWidth={1.6} />
+      <View style={ui.emptyIcon}><Icon color={c.primary} size={23} strokeWidth={1.7} /></View>
       <Text accessibilityRole="header" style={[ui.h2, { textAlign: 'center' }]}>
         {title}
       </Text>
@@ -604,8 +604,8 @@ export const ui = StyleSheet.create({
     includeFontPadding: false,
   },
   h2: {
-    fontFamily: font.serifBold,
-    fontSize: 19,
+    fontFamily: font.semi,
+    fontSize: 18,
     lineHeight: 25,
     color: c.ink,
     letterSpacing: -0.2,
@@ -717,10 +717,12 @@ export const ui = StyleSheet.create({
     paddingVertical: 28,
     paddingHorizontal: 18,
     gap: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    backgroundColor: c.surface,
+    borderRadius: r.xl,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: c.line,
   },
+  emptyIcon: { width: 48, height: 48, borderRadius: r.md, backgroundColor: c.primaryLight, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
   fieldBox: {
     minHeight: 48,
     minWidth: 0,
