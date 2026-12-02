@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ChevronRight, CookingPot } from 'lucide-react-native';
+import { ChevronRight } from 'lucide-react-native';
 import { imgUrl } from '../../api/client';
 import { c, categoryTones, font, r } from '../../styles/theme';
-import { categoryName, initialsOf, number } from '../../styles/content.mjs';
+import { categoryName, number } from '../../styles/content.mjs';
 import { ui } from '../ui/Kit';
 
 function toneForCategory(category, categoryId) {
@@ -31,7 +31,7 @@ export function FoodImage({ uri, title, category, categoryId, style }) {
   return (
     <View style={[s.photo, s.monogramBox, { backgroundColor: tone.bg, borderColor: tone.rule }, style]}>
       <Text style={[s.monogramChar, { color: tone.accent }]}>
-        {initialsOf(title || categoryName(category) || 'Chay').slice(0, 1)}
+        {(title?.trim() || categoryName(category) || 'Chay').charAt(0).toLocaleUpperCase('vi-VN')}
       </Text>
     </View>
   );
@@ -42,11 +42,8 @@ export function FoodImage({ uri, title, category, categoryId, style }) {
  * Zero clip-art icons; suppresses duplicate stock photos automatically via `suppressPhoto`.
  */
 export function RecipeCard({ recipe, onPress, reason, suppressPhoto = false }) {
-  const [imgFailed, setImgFailed] = useState(null);
   if (!recipe?.title) return null;
 
-  const source = suppressPhoto ? undefined : imgUrl(recipe.imageUrl);
-  const hasPhoto = !!source && imgFailed !== source;
   const tone = toneForCategory(recipe.category, recipe.categoryId);
   const catLabel = recipe.category ? categoryName(recipe.category) : 'Món chay';
   const hasKcal = recipe.kcalPerServing != null && Number(recipe.kcalPerServing) > 0;
@@ -64,13 +61,8 @@ export function RecipeCard({ recipe, onPress, reason, suppressPhoto = false }) {
       onPress={() => onPress(recipe)}
       style={({ pressed }) => [s.editorialRow, pressed && s.pressed]}
     >
-      {hasPhoto ? (
-        <Image source={{ uri: source }} style={s.thumb} resizeMode="cover" onError={() => setImgFailed(source)} />
-      ) : (
-        <View style={[s.thumb, s.iconTile, { backgroundColor: tone.bg }]} importantForAccessibility="no-hide-descendants">
-          <CookingPot size={23} color={tone.accent} strokeWidth={1.65} />
-        </View>
-      )}
+      <FoodImage uri={suppressPhoto ? undefined : recipe.imageUrl} title={recipe.title}
+        category={recipe.category} categoryId={recipe.categoryId} style={s.thumb} />
       <View style={[ui.fill, { gap: 4 }]}>
         <Text style={[s.kicker, { color: tone.accent }]} numberOfLines={1}>
           {catLabel}
@@ -112,11 +104,9 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 11,
-    padding: 10,
-    borderRadius: r.md,
-    backgroundColor: c.surfaceElevated,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: c.line,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: c.line,
   },
   kicker: {
     fontFamily: font.medium,
@@ -147,10 +137,8 @@ const s = StyleSheet.create({
     marginTop: 1,
   },
   thumb: {
-    width: 58,
-    height: 58,
+    width: 70,
+    height: 70,
     borderRadius: r.md,
-    backgroundColor: c.surfaceMuted,
   },
-  iconTile: { alignItems: 'center', justifyContent: 'center' },
 });

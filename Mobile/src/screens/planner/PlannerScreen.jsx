@@ -754,37 +754,38 @@ function Planner({ user, route, navigation }) {
                                   {mealNames[meal.mealType] || 'Bữa ăn'}
                                 </Text>
                               </View>
-                              <Text style={s.mealDishTitle} numberOfLines={2}>
+                              <Text style={s.mealDishTitle}>
                                 {meal.recipeTitle}
-                              </Text>
-                              <Text style={s.mealMeta}>
-                                {number(meal.servings, 'phần')}
-                                {meal.nutrition?.kcal != null ? `  ·  ${number(meal.nutrition.kcal, 'kcal')}` : ''}
-                                {meal.nutrition?.proteinG != null ? `  ·  ${number(meal.nutrition.proteinG, 'g')} đạm` : ''}
                               </Text>
                             </View>
                           </Pressable>
 
-                          <IconButton label={'Tùy chọn ' + meal.recipeTitle} icon={MoreHorizontal} tone="plain"
-                            disabled={busy} onPress={() => {
-                              setServings(Number(meal.servings) || 1);
-                              setSelectedMeal(meal);
-                            }} />
-
-                          {(done || canLogMeal) ? (
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={done ? 'Đã ghi nhận' : 'Ghi nhận đã ăn ' + meal.recipeTitle}
-                              disabled={!canLogMeal}
-                              onPress={() => run('log', { item: meal })}
-                              style={[s.mealCheckBtn, done && s.mealCheckDone]}
-                            >
-                              {done ? <Check size={14} color={c.ink} strokeWidth={2.4} /> : null}
-                              <Text style={[s.mealCheckText, done && { fontFamily: font.semi }]}>
-                                {done ? 'Đã ăn' : 'Ghi bữa'}
-                              </Text>
-                            </Pressable>
-                          ) : null}
+                          <View style={s.mealFooter}>
+                            <Text style={[s.mealMeta, ui.fill]}>
+                              {number(meal.servings, 'phần')}
+                              {meal.nutrition?.kcal != null ? `  ·  ${number(meal.nutrition.kcal, 'kcal')}` : ''}
+                              {meal.nutrition?.proteinG != null ? `  ·  ${number(meal.nutrition.proteinG, 'g')} đạm` : ''}
+                            </Text>
+                            {(done || canLogMeal) ? (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={done ? 'Đã ghi nhận' : 'Ghi nhận đã ăn ' + meal.recipeTitle}
+                                disabled={!canLogMeal}
+                                onPress={() => run('log', { item: meal })}
+                                style={[s.mealCheckBtn, done && s.mealCheckDone]}
+                              >
+                                {done ? <Check size={14} color={c.ink} strokeWidth={2.4} /> : null}
+                                <Text style={[s.mealCheckText, done && { fontFamily: font.semi }]}>
+                                  {done ? 'Đã ăn' : 'Ghi bữa'}
+                                </Text>
+                              </Pressable>
+                            ) : null}
+                            <IconButton label={'Tùy chọn ' + meal.recipeTitle} icon={MoreHorizontal} tone="plain"
+                              disabled={busy} onPress={() => {
+                                setServings(Number(meal.servings) || 1);
+                                setSelectedMeal(meal);
+                              }} />
+                          </View>
                         </View>
                       );
                     })}
@@ -904,8 +905,8 @@ const s = StyleSheet.create({
   quickDay: { flex: 1, minHeight: 52, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 4,
     borderWidth: 1, borderColor: c.line, borderRadius: r.md, overflow: 'hidden' },
   quickDaySelected: { borderColor: c.primary, backgroundColor: c.lime },
-  mealPress: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  mealThumbnail: { width: 39, height: 39, alignItems: 'center', justifyContent: 'center', borderRadius: r.sm, overflow: 'hidden' },
+  mealPress: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  mealThumbnail: { width: 54, height: 54, alignItems: 'center', justifyContent: 'center', borderRadius: r.sm, overflow: 'hidden' },
   planMasthead: {
     gap: 10,
     padding: 12,
@@ -990,9 +991,9 @@ const s = StyleSheet.create({
     textTransform: 'capitalize',
     includeFontPadding: false,
   },
-  dayMetrics: { flexDirection: 'row', gap: 8 },
-  dayMetric: { flex: 1, minWidth: 0, gap: 3, borderRadius: r.md, backgroundColor: c.primarySoft, padding: 11 },
-  energyMetric: { backgroundColor: c.peachSoft },
+  dayMetrics: { flexDirection: 'row', paddingVertical: 10, backgroundColor: c.primarySoft, borderRadius: r.md },
+  dayMetric: { flex: 1, minWidth: 0, gap: 3, paddingHorizontal: 12 },
+  energyMetric: { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: c.lineStrong },
   metricValue: {
     fontFamily: font.semi,
     fontSize: 17,
@@ -1016,10 +1017,9 @@ const s = StyleSheet.create({
   progressSegDone: {
     backgroundColor: c.lime,
   },
+  mealFooter: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   mealRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
+    gap: 4,
     paddingVertical: 13,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: c.line,

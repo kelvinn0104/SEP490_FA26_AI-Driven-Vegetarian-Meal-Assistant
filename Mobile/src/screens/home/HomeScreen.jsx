@@ -352,14 +352,14 @@ const s = StyleSheet.create({
   },
   guestHeroStacked: { flexDirection: 'column' },
   guestCopy: {
-    flex: 1,
+    flexGrow: 1, flexShrink: 1, flexBasis: 0,
     minWidth: 0,
     alignItems: 'flex-start',
     justifyContent: 'center',
     padding: 18,
     gap: 16,
   },
-  guestCopyStacked: { flex: 0 },
+  guestCopyStacked: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' },
   guestHeroTitle: {
     fontFamily: font.serifBold,
     fontSize: 29,
