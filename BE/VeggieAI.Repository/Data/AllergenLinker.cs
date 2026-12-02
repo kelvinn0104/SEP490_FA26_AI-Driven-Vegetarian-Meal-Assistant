@@ -33,6 +33,17 @@ public static class AllergenLinker
          new[] { "mushroom", "nấm" }),
     };
 
+    /// <summary>
+    /// Từ khóa nguyên liệu (VI/EN) của nhóm dị ứng có tên này; rỗng nếu không nhận ra nhóm.
+    /// Dùng để cảnh báo dị ứng với nguyên liệu dạng chữ tự do (ví dụ công thức tóm tắt từ video).
+    /// </summary>
+    public static IReadOnlyList<string> IngredientKeywords(string? allergyName)
+    {
+        var name = allergyName ?? string.Empty;
+        return Rules.Where(r => r.AllergyKeys.Any(k => name.Contains(k, StringComparison.OrdinalIgnoreCase)))
+            .SelectMany(r => r.IngredientKeys).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     /// <summary>Bảng GoalStandard trước đây không được seed nên mục tiêu giảm/tăng cân không đổi kcal. Chỉ thêm khi bảng trống.</summary>
     public static async Task EnsureGoalStandardsAsync(VeggieAIDbContext context)
     {

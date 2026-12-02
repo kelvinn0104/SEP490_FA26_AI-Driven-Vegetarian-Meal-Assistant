@@ -36,6 +36,7 @@ public class VeggieAIDbContext : DbContext
     public DbSet<PostVote> PostVotes => Set<PostVote>();
     public DbSet<PostRecipe> PostRecipes => Set<PostRecipe>();
     public DbSet<SavedPostRecipe> SavedPostRecipes => Set<SavedPostRecipe>();
+    public DbSet<VideoRecipe> VideoRecipes => Set<VideoRecipe>();
     public DbSet<Report> Reports => Set<Report>();
     public DbSet<ModerationLog> ModerationLogs => Set<ModerationLog>();
     public DbSet<AiModel> AiModels => Set<AiModel>();
@@ -84,6 +85,12 @@ public class VeggieAIDbContext : DbContext
             e.HasOne(r => r.Post).WithOne(p => p.ExtractedRecipe)
                 .HasForeignKey<PostRecipe>(r => r.PostId).OnDelete(DeleteBehavior.Cascade);
             e.ToTable(t => t.HasCheckConstraint("CK_PostRecipe_Status", "\"Status\" IN ('pending', 'ready', 'none', 'failed')"));
+        });
+
+        modelBuilder.Entity<VideoRecipe>(e =>
+        {
+            e.HasIndex(r => r.VideoId).IsUnique();
+            e.ToTable(t => t.HasCheckConstraint("CK_VideoRecipe_Status", "\"Status\" IN ('ready', 'none', 'failed')"));
         });
 
         modelBuilder.Entity<SavedPostRecipe>(e =>

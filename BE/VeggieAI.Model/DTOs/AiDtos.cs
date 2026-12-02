@@ -89,6 +89,12 @@ public class AppException : Exception
 
 public record LlmImage(byte[] Data, string MimeType);
 
+/// <summary>
+/// Video/tệp gửi kèm theo URI (Gemini file_data), ví dụ link YouTube công khai.
+/// StartOffset/EndOffset dạng "90s"; Fps mặc định của Gemini là 1 khung hình/giây.
+/// </summary>
+public record LlmMedia(string Uri, string? MimeType = null, string? StartOffset = null, string? EndOffset = null, double? Fps = null);
+
 public class LlmRequest
 {
     public string Task { get; set; } = "";
@@ -98,6 +104,12 @@ public class LlmRequest
     public string? SystemPrompt { get; set; }
     public List<LlmMessage> Messages { get; set; } = new();
     public List<LlmImage> Images { get; set; } = new();
+    /// <summary>Video theo URI (chỉ Gemini hỗ trợ). Gắn vào tin nhắn user cuối cùng, đặt trước phần chữ.</summary>
+    public List<LlmMedia> Media { get; set; } = new();
+    /// <summary>"MEDIA_RESOLUTION_LOW" giúp video tốn ít token (~100 token/giây). Để trống = mặc định của model.</summary>
+    public string? MediaResolution { get; set; }
+    /// <summary>Ghi đè thời gian chờ mỗi lần gọi model (giây), dùng cho tác vụ dài như đọc video.</summary>
+    public int? AttemptTimeoutSeconds { get; set; }
     public bool JsonOutput { get; set; }
 }
 
@@ -156,7 +168,7 @@ public class SendChatMessageRequest
 
 public record ChatSessionDto(int Id, int? PlanId, DateTime CreatedAt, string? LastMessage, int MessageCount);
 public record ChatMessageDto(int Id, string Sender, string Content, DateTime CreatedAt,
-    IReadOnlyList<ChatCitationDto>? Citations = null);
+    IReadOnlyList<ChatCitationDto>? Citations = null, VideoRecipeDto? VideoRecipe = null);
 public record ChatCitationDto(int Index, string Type, int Id, string Title, DateOnly? Date = null);
 public record ChatReplyDto(ChatMessageDto UserMessage, ChatMessageDto AiMessage, IReadOnlyList<ChatCitationDto>? Citations = null);
 
@@ -165,6 +177,30 @@ public record ChatReplyDto(ChatMessageDto UserMessage, ChatMessageDto AiMessage,
 /// Step: context | search | select | compose | check. Status: running | done | skipped | error.
 /// </summary>
 public record ChatProgressDto(string Step, string Status, string Label, string? Detail = null);
+
+// ---------------- Công thức tóm tắt từ video YouTube (gửi link trong chat) ----------------
+
+/// <summary>Cấu hình YouTube Data API (tùy chọn). Có ApiKey thì đọc được mô tả + thời lượng video; không có thì dùng oEmbed.</summary>
+public class YouTubeOptions
+{
+    public const string Section = "YouTube";
+    public string ApiKey { get; set; } = "";
+    /// <summary>Video dài hơn mức này (phút) thì chỉ đọc phần mô tả, không gửi video cho Gemini.</summary>
+    public int MaxVideoMinutes { get; set; } = 45;
+}
+
+/// <summary>Một nguyên liệu trong video. Vegetarian = false khi là thịt, cá, hải sản, trứng, nước mắm…</summary>
+public record VideoRecipeIngredientDto(string Name, string? Amount, bool? Vegetarian = null, string? Substitute = null);
+
+/// <summary>Một bước làm; StartSeconds là thời điểm bước bắt đầu trong video (nếu AI xác định được).</summary>
+public record VideoRecipeStepDto(string Text, int? StartSeconds = null);
+
+/// <summary>Công thức AI tóm tắt từ video (Status: ready | none | failed). AllergyWarnings tính riêng cho người đang xem.</summary>
+public record VideoRecipeDto(
+    int Id, string VideoId, string Url, string ThumbnailUrl, string? VideoTitle, string? ChannelTitle, int? DurationSeconds,
+    string Status, string? Title, string? Summary, int? Servings, int? CookMinutes,
+    IReadOnlyList<VideoRecipeIngredientDto> Ingredients, IReadOnlyList<VideoRecipeStepDto> Steps,
+    IReadOnlyList<string> Tips, string? VegetarianNote, IReadOnlyList<string> AllergyWarnings, string? Source);
 
 // ---------------- Nutrient amounts (shared with ProfileDtos) ----------------
 
