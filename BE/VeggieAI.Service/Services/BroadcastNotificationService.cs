@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using VeggieAI.Model.Constants;
 using VeggieAI.Model.DTOs;
 using VeggieAI.Model.Entities;
@@ -15,15 +16,23 @@ public interface IBroadcastNotificationService
     Task<bool> DeleteBroadcastAsync(int id, int modId);
     Task<bool> SendNowAsync(int id, int modId);
     Task<List<UserNotificationDto>> GetUserNotificationsAsync(int userId);
+
+    /// <summary>
+    /// Gửi các thông báo "scheduled" đã tới giờ (ScheduledAt &lt;= nowUtc). Gọi định kỳ bởi job nền.
+    /// Trả về số thông báo đã gửi trong lượt này.
+    /// </summary>
+    Task<int> DispatchDueScheduledAsync(DateTime nowUtc, int batchSize = 20, CancellationToken ct = default);
 }
 
 public class BroadcastNotificationService : IBroadcastNotificationService
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ILogger<BroadcastNotificationService>? _log;
 
-    public BroadcastNotificationService(IUnitOfWork unitOfWork)
+    public BroadcastNotificationService(IUnitOfWork unitOfWork, ILogger<BroadcastNotificationService>? log = null)
     {
         _unitOfWork = unitOfWork;
+        _log = log;
     }
 
     public async Task<List<BroadcastNotificationDto>> GetBroadcastsAsync(string? status = null, string? type = null, string? search = null)
@@ -108,8 +117,9 @@ public class BroadcastNotificationService : IBroadcastNotificationService
 
     public async Task<BroadcastNotificationDto> CreateBroadcastAsync(CreateBroadcastNotificationRequest request, int creatorId)
     {
-        var recipientIds = await ResolveRecipientUserIdsAsync(request.TargetAudience);
         var normalizedStatus = request.Status is "sent" or "scheduled" or "draft" ? request.Status : "draft";
+        DateTime? scheduledAt = normalizedStatus == "scheduled" ? RequireScheduledAt(request.ScheduledAt) : null;
+        var recipientIds = await ResolveRecipientUserIdsAsync(request.TargetAudience);
 
         var item = new BroadcastNotification
         {
@@ -118,7 +128,7 @@ public class BroadcastNotificationService : IBroadcastNotificationService
             Type = request.Type,
             TargetAudience = request.TargetAudience,
             Status = normalizedStatus,
-            ScheduledAt = normalizedStatus == "scheduled" ? request.ScheduledAt : null,
+            ScheduledAt = scheduledAt,
             SentAt = normalizedStatus == "sent" ? DateTime.UtcNow : null,
             RecipientsCount = recipientIds.Count,
             OpenRate = 0m,
@@ -153,15 +163,20 @@ public class BroadcastNotificationService : IBroadcastNotificationService
         var item = await _unitOfWork.Context.BroadcastNotifications.FindAsync(id);
         if (item == null) return null;
 
-        var recipientIds = await ResolveRecipientUserIdsAsync(request.TargetAudience);
         var wasSent = item.Status == "sent";
+        if (wasSent && request.Status != "sent")
+            throw AppException.Conflict("Thông báo đã được gửi, không thể chuyển về nháp hoặc hẹn giờ lại.");
+
+        var normalizedStatus = request.Status is "sent" or "scheduled" or "draft" ? request.Status : "draft";
+        DateTime? scheduledAt = normalizedStatus == "scheduled" ? RequireScheduledAt(request.ScheduledAt) : null;
+        var recipientIds = await ResolveRecipientUserIdsAsync(request.TargetAudience);
 
         item.Title = request.Title.Trim();
         item.Message = request.Message.Trim();
         item.Type = request.Type;
         item.TargetAudience = request.TargetAudience;
-        item.Status = request.Status;
-        item.ScheduledAt = request.Status == "scheduled" ? request.ScheduledAt : null;
+        item.Status = normalizedStatus;
+        item.ScheduledAt = scheduledAt;
         item.RecipientsCount = recipientIds.Count;
         item.ActionUrl = string.IsNullOrWhiteSpace(request.ActionUrl) ? null : request.ActionUrl.Trim();
 
@@ -201,6 +216,104 @@ public class BroadcastNotificationService : IBroadcastNotificationService
         }
 
         return true;
+    }
+
+    public async Task<int> DispatchDueScheduledAsync(DateTime nowUtc, int batchSize = 20, CancellationToken ct = default)
+    {
+        var db = _unitOfWork.Context;
+        var dueIds = await db.BroadcastNotifications
+            .AsNoTracking()
+            .Where(b => b.Status == "scheduled" && b.ScheduledAt != null && b.ScheduledAt <= nowUtc)
+            .OrderBy(b => b.ScheduledAt)
+            .Select(b => b.Id)
+            .Take(Math.Clamp(batchSize, 1, 200))
+            .ToListAsync(ct);
+
+        var sent = 0;
+        foreach (var id in dueIds)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                if (await DispatchOneAsync(id, nowUtc, ct)) sent++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Một thông báo lỗi không chặn các thông báo khác; trạng thái vẫn là "scheduled" nên lượt sau thử lại.
+                db.ChangeTracker.Clear();
+                _log?.LogError(ex, "Gửi thông báo hẹn giờ #{BroadcastId} thất bại", id);
+            }
+        }
+
+        return sent;
+    }
+
+    /// <summary>
+    /// Gửi một thông báo hẹn giờ. Trên PostgreSQL, bước "giành quyền" (UPDATE ... WHERE Status = 'scheduled')
+    /// và việc tạo Notification nằm chung một transaction: nhiều instance chạy song song cũng chỉ gửi một lần,
+    /// và nếu lỗi giữa chừng thì rollback về "scheduled".
+    /// </summary>
+    private async Task<bool> DispatchOneAsync(int id, DateTime nowUtc, CancellationToken ct)
+    {
+        var db = _unitOfWork.Context;
+
+        if (!db.Database.IsRelational())
+        {
+            // InMemory (dự phòng khi không kết nối được PostgreSQL): không có transaction/ExecuteUpdate
+            var mem = await db.BroadcastNotifications.FirstOrDefaultAsync(b => b.Id == id && b.Status == "scheduled", ct);
+            if (mem == null) return false;
+            await MarkSentAndDeliverAsync(mem, nowUtc);
+            await _unitOfWork.CommitAsync();
+            return true;
+        }
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var claimed = await db.BroadcastNotifications
+            .Where(b => b.Id == id && b.Status == "scheduled")
+            .ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, "sent"), ct);
+        if (claimed == 0)
+        {
+            await tx.RollbackAsync(ct);
+            return false;
+        }
+
+        var item = await db.BroadcastNotifications.FirstAsync(b => b.Id == id, ct);
+        await MarkSentAndDeliverAsync(item, nowUtc);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    private async Task MarkSentAndDeliverAsync(BroadcastNotification item, DateTime nowUtc)
+    {
+        var recipientIds = await ResolveRecipientUserIdsAsync(item.TargetAudience);
+        item.Status = "sent";
+        item.SentAt = nowUtc;
+        item.RecipientsCount = recipientIds.Count;
+        await DeliverInAppNotificationsAsync(item, recipientIds);
+
+        await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
+        {
+            UserId = null,
+            Action = "Phát sóng thông báo hẹn giờ",
+            Target = item.Title,
+            Details = $"#{item.Id} — Đối tượng: {item.TargetAudience} ({recipientIds.Count} người nhận)",
+            LogType = "moderation"
+        });
+    }
+
+    /// <summary>Thông báo hẹn giờ bắt buộc có ScheduledAt; quy đổi về UTC (Npgsql chỉ nhận UTC cho timestamptz).</summary>
+    private static DateTime RequireScheduledAt(DateTime? scheduledAt)
+    {
+        if (scheduledAt is not { } value)
+            throw new AppException("Thông báo hẹn giờ cần có thời điểm gửi (scheduledAt).");
+
+        return value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+        };
     }
 
     public async Task<List<UserNotificationDto>> GetUserNotificationsAsync(int userId)

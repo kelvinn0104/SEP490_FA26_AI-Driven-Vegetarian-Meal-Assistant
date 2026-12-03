@@ -14,13 +14,23 @@ public interface IFeedbackService
     Task<FeedbackReportDto> SubmitAiFeedbackAsync(CreateAiFeedbackRequest request, int reviewerId);
 }
 
+/// <summary>
+/// Màn "Phản hồi &amp; Báo cáo" của web admin. Báo cáo vi phạm (bảng Report) chỉ có MỘT luồng nghiệp vụ:
+/// tạo báo cáo đi qua <see cref="ICommunityService.ReportAsync"/> (kiểm tra nội dung, chống trùng, tự ẩn khi điểm cao),
+/// xử lý báo cáo đi qua <see cref="IModerationService.HandleReportAsync"/> (gỡ nội dung, đóng báo cáo trùng, thông báo, ghi log).
+/// Service này chỉ còn là lớp chuyển đổi DTO cho các route /api/feedbacks, cộng thêm phần đánh giá AI (AiFeedback).
+/// </summary>
 public class FeedbackService : IFeedbackService
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IModerationService _moderationService;
+    private readonly ICommunityService _communityService;
 
-    public FeedbackService(IUnitOfWork unitOfWork)
+    public FeedbackService(IUnitOfWork unitOfWork, IModerationService moderationService, ICommunityService communityService)
     {
         _unitOfWork = unitOfWork;
+        _moderationService = moderationService;
+        _communityService = communityService;
     }
 
     public async Task<List<FeedbackReportDto>> GetFeedbacksAsync(string? type = null, string? category = null, string? status = null, string? search = null)
@@ -57,40 +67,7 @@ public class FeedbackService : IFeedbackService
 
             foreach (var r in reports)
             {
-                string targetTitle = r.TargetType == "recipe" ? $"Công thức #{r.TargetId}" :
-                                     r.TargetType == "comment" ? $"Bình luận #{r.TargetId}" : $"Bài viết #{r.TargetId}";
-
-                if (r.TargetType == "recipe")
-                {
-                    var recipe = await _unitOfWork.Context.Recipes.FindAsync(r.TargetId);
-                    if (recipe != null) targetTitle = recipe.Title;
-                }
-                else if (r.TargetType == "post")
-                {
-                    var post = await _unitOfWork.Context.Posts.FindAsync(r.TargetId);
-                    if (post != null) targetTitle = post.Title;
-                }
-
-                var reporterName = r.Reporter?.DisplayName ?? "Người dùng";
-                result.Add(new FeedbackReportDto
-                {
-                    Id = r.Id,
-                    FeedbackType = "report",
-                    ReporterName = reporterName,
-                    ReporterEmail = r.Reporter?.Email ?? string.Empty,
-                    ReporterAvatar = $"https://ui-avatars.com/api/?name={Uri.EscapeDataString(reporterName)}&background=006948&color=ffffff",
-                    TargetType = r.TargetType,
-                    TargetId = r.TargetId,
-                    TargetTitle = targetTitle,
-                    Category = r.Category,
-                    CategoryLabel = MapCategoryLabel(r.Category),
-                    Content = r.Reason,
-                    Status = r.Status,
-                    CreatedAt = r.CreatedAt.ToString("dd/MM/yyyy HH:mm"),
-                    HandledAt = r.HandledAt?.ToString("dd/MM/yyyy HH:mm"),
-                    HandlerName = r.Handler?.DisplayName,
-                    ResolutionNote = r.Status == "resolved" ? "Đã xử lý bởi Điều phối viên." : (r.Status == "dismissed" ? "Đã từ chối báo cáo." : null)
-                });
+                result.Add(await MapReportAsync(r));
             }
         }
 
@@ -180,30 +157,15 @@ public class FeedbackService : IFeedbackService
         }
         else
         {
-            var item = await _unitOfWork.Context.Reports.FindAsync(id);
-            if (item == null) return false;
-            item.Status = request.Decision == "dismissed" ? "dismissed" : "resolved";
-            item.HandledBy = handlerId;
-            item.HandledAt = DateTime.UtcNow;
-
-            if (request.HideTargetContent)
+            // Báo cáo vi phạm: dùng chung nghiệp vụ với /api/moderation/reports/{id}/handle
+            // (chặn xử lý lại, gỡ nội dung, đóng báo cáo trùng, khôi phục nội dung bị tự ẩn, thông báo, ghi log).
+            await _moderationService.HandleReportAsync(id, new HandleReportRequest
             {
-                if (item.TargetType == "recipe")
-                {
-                    var recipe = await _unitOfWork.Context.Recipes.FindAsync(item.TargetId);
-                    if (recipe != null) recipe.Status = "hidden";
-                }
-                else if (item.TargetType == "post")
-                {
-                    var post = await _unitOfWork.Context.Posts.FindAsync(item.TargetId);
-                    if (post != null) post.Status = "removed";
-                }
-                else if (item.TargetType == "comment")
-                {
-                    var comment = await _unitOfWork.Context.Comments.FindAsync(item.TargetId);
-                    if (comment != null) comment.Status = "hidden";
-                }
-            }
+                Status = request.Decision == "dismissed" ? "dismissed" : "resolved",
+                RemoveContent = request.HideTargetContent,
+                Note = request.ResolutionNote
+            }, handlerId);
+            return true;
         }
 
         await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
@@ -221,22 +183,21 @@ public class FeedbackService : IFeedbackService
 
     public async Task<FeedbackReportDto> CreateReportAsync(CreateFeedbackReportRequest request, int reporterId)
     {
-        var report = new Report
+        // Dùng chung nghiệp vụ với POST /api/community/reports
+        var created = await _communityService.ReportAsync(reporterId, new CreateReportRequest
         {
-            ReporterId = reporterId,
             TargetType = request.TargetType,
             TargetId = request.TargetId,
             Category = request.Category,
-            Reason = request.Reason,
-            Status = "open",
-            CreatedAt = DateTime.UtcNow
-        };
+            Reason = request.Reason
+        });
 
-        await _unitOfWork.Context.Reports.AddAsync(report);
-        await _unitOfWork.CommitAsync();
-
-        var list = await GetFeedbacksAsync("report", null, null, null);
-        return list.First(r => r.Id == report.Id && r.FeedbackType == "report");
+        var report = await _unitOfWork.Context.Reports
+            .AsNoTracking()
+            .Include(r => r.Reporter)
+            .Include(r => r.Handler)
+            .FirstAsync(r => r.Id == created.Id);
+        return await MapReportAsync(report);
     }
 
     public async Task<FeedbackReportDto> SubmitAiFeedbackAsync(CreateAiFeedbackRequest request, int reviewerId)
@@ -258,6 +219,44 @@ public class FeedbackService : IFeedbackService
 
         var list = await GetFeedbacksAsync("ai_feedback", null, null, null);
         return list.First(r => r.Id == feedback.Id && r.FeedbackType == "ai_feedback");
+    }
+
+    private async Task<FeedbackReportDto> MapReportAsync(Report r)
+    {
+        string targetTitle = r.TargetType == "recipe" ? $"Công thức #{r.TargetId}" :
+                             r.TargetType == "comment" ? $"Bình luận #{r.TargetId}" : $"Bài viết #{r.TargetId}";
+
+        if (r.TargetType == "recipe")
+        {
+            var recipe = await _unitOfWork.Context.Recipes.FindAsync(r.TargetId);
+            if (recipe != null) targetTitle = recipe.Title;
+        }
+        else if (r.TargetType == "post")
+        {
+            var post = await _unitOfWork.Context.Posts.FindAsync(r.TargetId);
+            if (post != null) targetTitle = post.Title;
+        }
+
+        var reporterName = r.Reporter?.DisplayName ?? "Người dùng";
+        return new FeedbackReportDto
+        {
+            Id = r.Id,
+            FeedbackType = "report",
+            ReporterName = reporterName,
+            ReporterEmail = r.Reporter?.Email ?? string.Empty,
+            ReporterAvatar = $"https://ui-avatars.com/api/?name={Uri.EscapeDataString(reporterName)}&background=006948&color=ffffff",
+            TargetType = r.TargetType,
+            TargetId = r.TargetId,
+            TargetTitle = targetTitle,
+            Category = r.Category,
+            CategoryLabel = MapCategoryLabel(r.Category),
+            Content = r.Reason,
+            Status = r.Status,
+            CreatedAt = r.CreatedAt.ToString("dd/MM/yyyy HH:mm"),
+            HandledAt = r.HandledAt?.ToString("dd/MM/yyyy HH:mm"),
+            HandlerName = r.Handler?.DisplayName,
+            ResolutionNote = r.Status == "resolved" ? "Đã xử lý bởi Điều phối viên." : (r.Status == "dismissed" ? "Đã từ chối báo cáo." : null)
+        };
     }
 
     private static string MapCategoryLabel(string category) => category switch

@@ -29,6 +29,7 @@ public class ResolveFeedbackRequest
     [Required]
     public string Decision { get; set; } = "resolved"; // "resolved" | "dismissed"
 
+    [MaxLength(500)]
     public string? ResolutionNote { get; set; }
 
     public bool HideTargetContent { get; set; } = false;
@@ -36,15 +37,17 @@ public class ResolveFeedbackRequest
 
 public class CreateFeedbackReportRequest
 {
-    [Required]
+    [Required, RegularExpression("^(post|comment|recipe)$", ErrorMessage = "targetType phải là post, comment hoặc recipe.")]
     public string TargetType { get; set; } = "recipe"; // 'post', 'comment', 'recipe'
 
     [Required]
     public int TargetId { get; set; }
 
-    [Required]
+    [Required, RegularExpression("^(spam|offensive|inappropriate|nutrition_misinformation|other)$",
+        ErrorMessage = "category không hợp lệ.")]
     public string Category { get; set; } = "nutrition_misinformation";
 
+    [MaxLength(1000)]
     public string? Reason { get; set; }
 }
 

@@ -219,11 +219,15 @@ public class SystemSettingDto
 public class SaveSystemSettingRequest
 {
     [Required(ErrorMessage = "Khóa cấu hình không được để trống")]
+    [MaxLength(100, ErrorMessage = "Khóa cấu hình tối đa 100 ký tự")]
+    [RegularExpression(@"^\s*[A-Za-z0-9_.\-]+\s*$", ErrorMessage = "Khóa cấu hình chỉ gồm chữ, số và các ký tự . _ -")]
     public string Key { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "Giá trị cấu hình không được để trống")]
+    [MaxLength(500, ErrorMessage = "Giá trị cấu hình tối đa 500 ký tự")]
     public string Value { get; set; } = string.Empty;
 
+    [MaxLength(255, ErrorMessage = "Mô tả tối đa 255 ký tự")]
     public string? Description { get; set; }
 }
 
