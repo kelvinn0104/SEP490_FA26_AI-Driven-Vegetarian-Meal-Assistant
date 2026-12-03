@@ -325,6 +325,16 @@ public class ModerationService : IModerationService
         if (removedOwnerMessage != null && removedOwnerId != report.ReporterId)
             Notifier.Queue(db, removedOwnerId, NotificationTypes.ReportResult, removedOwnerMessage);
 
+        await db.SystemLogs.AddAsync(new SystemLog
+        {
+            UserId = report.HandledBy,
+            Action = "Xử lý báo cáo vi phạm",
+            Target = $"report #{report.Id} ({report.TargetType} #{report.TargetId})",
+            Details = $"{status}{(status == "resolved" && request.RemoveContent ? ", gỡ nội dung" : "")}"
+                      + (string.IsNullOrWhiteSpace(request.Note) ? "" : $": {request.Note.Trim()}"),
+            LogType = "moderation"
+        }, ct);
+
         await _unitOfWork.CommitAsync();
 
         return new StaffReportDto(report.Id, report.TargetType, report.TargetId,
