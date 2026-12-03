@@ -486,15 +486,15 @@ export const DashboardScreen = ({ onNavigate, onOpenAgentModal }) => {
         {/* Diet Distribution */}
         <div className="xl:col-span-4 rounded-xl bg-surface-container-lowest p-5 lg:p-6 shadow-xs border border-surface-container-high/40 flex flex-col justify-between">
           <div className="border-b border-surface-container-low/80 pb-3">
-            <h2 className="text-lg font-bold text-on-surface">Cơ cấu Chế độ Ăn chay</h2>
+            <h2 className="text-lg font-bold text-on-surface">Cơ cấu Mục tiêu Sức khỏe</h2>
             <p className="text-xs text-on-surface-variant">
-              Phân bố từ hồ sơ sức khỏe của {(stats?.totalUsers ?? 0).toLocaleString('vi-VN')} tài khoản
+              Phân bố người dùng theo mục tiêu trong hồ sơ sức khỏe
             </p>
           </div>
 
           {dietDistribution.length === 0 ? (
             <div className="py-12 text-center text-xs text-outline">
-              Chưa có dữ liệu hồ sơ chế độ ăn trong cơ sở dữ liệu.
+              Chưa có người dùng nào trong cơ sở dữ liệu.
             </div>
           ) : (
             <div className="my-4 space-y-3">

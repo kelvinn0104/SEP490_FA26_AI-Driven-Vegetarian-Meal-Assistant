@@ -74,12 +74,17 @@ dotnet run --project VeggieAI.API/VeggieAI.API.csproj
 ---
 
 ## 🔑 Tài Khoản Mặc Định Đã Seed
-| Vai trò | Email | Mật khẩu | Quyền hạn |
-| :--- | :--- | :--- | :--- |
-| **Super Admin** | `admin@veggie.vn` | `Password123!` | Toàn quyền quản trị hệ thống, giám sát AI, phân quyền |
-| **Moderator (Dinh dưỡng)** | `mod@veggie.vn` | `Password123!` | Kiểm duyệt bài viết, công thức, quản lý danh mục |
-| **User (Chef)** | `chef.maianh@gmail.com` | `Password123!` | Người dùng đăng công thức, tạo thực đơn |
-| **User (Bị khóa)** | `spammer@veggie.vn` | `Password123!` | Tài khoản mẫu bị khóa (Status: `locked`) |
+Mật khẩu của mọi tài khoản mẫu lấy từ biến môi trường `Seed__DefaultPassword` (hoặc `Seed:DefaultPassword` trong `appsettings.Development.json`, không commit).
+Không đặt biến này → tài khoản mẫu được tạo với mật khẩu ngẫu nhiên và không đăng nhập được. Seed chỉ chạy khi bảng `User` còn trống.
+
+| Vai trò | Email | Quyền hạn |
+| :--- | :--- | :--- |
+| **Super Admin** | `admin@veggie.vn` | Toàn quyền quản trị hệ thống, giám sát AI, phân quyền |
+| **Moderator (Dinh dưỡng)** | `mod@veggie.vn` | Kiểm duyệt bài viết, công thức, quản lý danh mục |
+| **User (Chef)** | `chef.maianh@gmail.com` | Người dùng đăng công thức, tạo thực đơn |
+| **User (Bị khóa)** | `spammer@veggie.vn` | Tài khoản mẫu bị khóa (Status: `locked`) |
+
+**Biến môi trường bắt buộc khi deploy:** `Jwt__Key` (chuỗi ngẫu nhiên ≥ 32 ký tự). Thiếu biến này ở môi trường không phải Development thì API dừng ngay khi khởi động.
 
 ---
 

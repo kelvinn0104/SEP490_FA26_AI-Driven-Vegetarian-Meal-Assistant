@@ -29,8 +29,9 @@ public class UserService : IUserService
 
     private async Task<bool> HasModPermissionAsync(string permissionId)
     {
+        var modRoleIds = RoleConstants.RoleIdsFor(RoleConstants.Mod);
         return await _unitOfWork.Context.RolePermissions
-            .AnyAsync(rp => rp.RoleId == RoleConstants.Mod && rp.PermissionId == permissionId);
+            .AnyAsync(rp => modRoleIds.Contains(rp.RoleId) && rp.PermissionId == permissionId);
     }
 
     public Task<List<UserDto>> GetUsersAsync(string? search = null, string? diet = null, string? role = null, string? status = null)

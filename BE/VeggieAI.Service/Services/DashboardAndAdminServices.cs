@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using VeggieAI.Model.Constants;
 using VeggieAI.Model.DTOs;
 using VeggieAI.Model.Entities;
@@ -363,95 +364,283 @@ public class ModerationService : IModerationService
 public interface IAiService
 {
     Task<List<AiModelDto>> GetModelsAsync();
-    Task<List<AiTelemetryLogDto>> GetTelemetryLogsAsync();
+    Task<List<AiTelemetryLogDto>> GetTelemetryLogsAsync(int limit = 20);
     Task<NutritionAnalysisResponse> ParseNutritionAsync(string recipeText);
-    Task<bool> UpdateModelStatusAsync(int id, string status);
+
+    /// <summary>Đổi trạng thái mô hình và trả về mô hình sau cập nhật (null nếu không tồn tại).</summary>
+    Task<AiModelDto?> UpdateModelStatusAsync(int id, string status);
 }
 
 public class AiService : IAiService
 {
-    private readonly IUnitOfWork _unitOfWork;
+    // Khớp CHECK constraint cột AiModel.Status trong VeggieAI_Database.sql
+    private static readonly HashSet<string> AllowedModelStatuses = new(StringComparer.OrdinalIgnoreCase) { "active", "inactive", "retraining" };
 
-    public AiService(IUnitOfWork unitOfWork)
+    /// <summary>Khối lượng mặc định (g) khi văn bản không ghi rõ số gam cho nguyên liệu.</summary>
+    private const decimal DefaultPortionGrams = 100m;
+
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly VeggieAI.Service.Services.AI.ILlmClient _llm;
+    private readonly ILogger<AiService> _log;
+
+    public AiService(IUnitOfWork unitOfWork, VeggieAI.Service.Services.AI.ILlmClient llm, ILogger<AiService> log)
     {
         _unitOfWork = unitOfWork;
+        _llm = llm;
+        _log = log;
     }
 
+    /// <summary>
+    /// Danh sách mô hình kèm số liệu thật từ AiModelLog: tổng lượt gọi, độ trễ trung bình
+    /// và Accuracy = tỉ lệ lượt gọi thành công (%). Mô hình chưa có log → 0.
+    /// </summary>
     public async Task<List<AiModelDto>> GetModelsAsync()
     {
         var models = await _unitOfWork.AiModels.GetAllAsync();
-        return models.Select(m => new AiModelDto
-        {
-            Id = m.Id,
-            Name = m.Name,
-            Type = m.Type,
-            Provider = m.Provider,
-            Version = m.Version,
-            Status = m.Status,
-            Accuracy = 94.6m,
-            AvgLatencyMs = 28,
-            TotalCalls = 14500 + m.Id * 1200
-        }).ToList();
+        var stats = await _unitOfWork.AiModels.GetLogStatsByModelAsync();
+        return models.OrderBy(m => m.Id).Select(m => ToDto(m, stats.GetValueOrDefault(m.Id))).ToList();
     }
 
-    public async Task<List<AiTelemetryLogDto>> GetTelemetryLogsAsync()
+    public async Task<List<AiTelemetryLogDto>> GetTelemetryLogsAsync(int limit = 20)
     {
-        var logs = await _unitOfWork.AiModels.GetRecentLogsAsync(20);
-        if (logs.Count == 0)
-        {
-            return GetMockTelemetryLogs();
-        }
-
+        var logs = await _unitOfWork.AiModels.GetRecentLogsAsync(Math.Clamp(limit, 1, 200));
         return logs.Select(l => new AiTelemetryLogDto
         {
             Id = $"log-{l.Id}",
             Timestamp = l.CreatedAt.ToString("HH:mm:ss"),
-            Tag = l.MetricName ?? "PARSE_CALORIES",
-            Message = l.ErrorMessage ?? $"Telemetry event: latency {l.LatencyMs}ms, tokens: {l.TokensUsed}",
-            LatencyMs = l.LatencyMs ?? 20,
+            Tag = (l.MetricName ?? l.Model?.Type ?? "llm_call").ToUpperInvariant(),
+            Message = l.ErrorMessage
+                ?? (l.MetricName != null
+                    ? $"{l.MetricName} = {l.MetricValue}"
+                    : $"{l.Model?.Name ?? "AI"}: {(l.IsSuccess ? "thành công" : "thất bại")}, {l.LatencyMs ?? 0}ms, {l.TokensUsed ?? 0} tokens"),
+            LatencyMs = l.LatencyMs ?? 0,
             Type = l.IsSuccess ? "success" : "error"
         }).ToList();
     }
 
-    public Task<NutritionAnalysisResponse> ParseNutritionAsync(string recipeText)
+    /// <summary>
+    /// Phân tích dinh dưỡng từ văn bản công thức. Mọi con số đều tính từ bảng Ingredient trong CSDL:
+    /// 1) tìm tên nguyên liệu xuất hiện trong văn bản, lấy số gam đứng trước (vd "200g tofu"), mặc định 100g;
+    /// 2) không khớp được gì và Gemini đã cấu hình → nhờ Gemini ánh xạ văn bản (vd tiếng Việt) sang tên nguyên liệu
+    ///    trong danh mục + số gam (Source = "gemini"); Gemini không tự đưa ra số dinh dưỡng.
+    /// Vẫn không khớp → Analyzed = false (FE đã có giao diện cho trường hợp này).
+    /// </summary>
+    public async Task<NutritionAnalysisResponse> ParseNutritionAsync(string recipeText)
     {
-        // Real rule-based heuristic simulation matching FE expectations
-        var resp = new NutritionAnalysisResponse
+        var text = recipeText ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(text))
+            return new NutritionAnalysisResponse { Analyzed = false, Source = "database" };
+
+        var ingredients = await _unitOfWork.Context.Ingredients
+            .AsNoTracking()
+            .Include(i => i.IngredientAllergies).ThenInclude(ia => ia.Allergy)
+            .ToListAsync();
+
+        var source = "database";
+        var matches = IngredientTextMatcher.Match(text, ingredients, DefaultPortionGrams);
+        if (matches.Count == 0 && _llm.IsConfigured)
         {
-            Calories = 385,
-            Protein = "24.8g (Đạm hoàn chỉnh chứa đủ 9 axit amin)",
-            B12Percent = "120% RDI (Bổ sung từ men dinh dưỡng tự nhiên)",
-            IronPercent = "38% RDI (Kèm Vitamin C hấp thu tối ưu)",
-            AbsorptionRating = "94.2% (Tỉ lệ sinh khả dụng cao)",
-            VeganPurity = "100% Thực vật nguyên bản",
-            AllergenAlert = recipeText.Contains("đậu", StringComparison.OrdinalIgnoreCase) || recipeText.Contains("tofu", StringComparison.OrdinalIgnoreCase)
-                ? "Có chứa đậu nành (Soy), an toàn với gluten"
-                : "Không phát hiện chất gây dị ứng nhóm 1"
+            matches = await MapWithLlmAsync(text, ingredients);
+            if (matches.Count > 0) source = "gemini";
+        }
+        if (matches.Count == 0)
+            return new NutritionAnalysisResponse { Analyzed = false, Source = source };
+
+        decimal Sum(Func<Ingredient, decimal> per100g) => matches.Sum(m => per100g(m.Ingredient) * m.Grams / 100m);
+        var kcal = Sum(i => i.KcalPer100g);
+        var protein = Sum(i => i.ProteinPer100g);
+        var carb = Sum(i => i.CarbPer100g);
+        var fat = Sum(i => i.FatPer100g);
+        var iron = Sum(i => i.IronPer100g);
+        var b12 = Sum(i => i.B12Per100g);
+
+        // Nhu cầu tham chiếu lấy từ bảng NutrientStandard (người trưởng thành, mức cao nhất trong bảng)
+        var standards = await _unitOfWork.Context.NutrientStandards.AsNoTracking().ToListAsync();
+        var ironRef = standards.Count > 0 ? standards.Max(s => s.IronMg) : 0m;
+        var b12Ref = standards.Count > 0 ? standards.Max(s => s.B12Mcg) : 0m;
+
+        var allergens = matches
+            .SelectMany(m => m.Ingredient.IngredientAllergies)
+            .Select(ia => ia.Allergy?.Name)
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Distinct()
+            .ToList();
+
+        return new NutritionAnalysisResponse
+        {
+            Analyzed = true,
+            Source = source,
+            Calories = (int)Math.Round(kcal),
+            Protein = $"{Math.Round(protein, 1)}g",
+            Carbs = $"{Math.Round(carb, 1)}g",
+            Fat = $"{Math.Round(fat, 1)}g",
+            B12Percent = b12Ref > 0 ? $"{Math.Round(b12 / b12Ref * 100m)}% nhu cầu ({Math.Round(b12, 2)}mcg)" : $"{Math.Round(b12, 2)}mcg",
+            IronPercent = ironRef > 0 ? $"{Math.Round(iron / ironRef * 100m)}% nhu cầu ({Math.Round(iron, 1)}mg)" : $"{Math.Round(iron, 1)}mg",
+            AbsorptionRating = "Chưa đánh giá (CSDL không có dữ liệu hấp thu)",
+            VeganPurity = $"Khớp {matches.Count} nguyên liệu thực vật trong CSDL",
+            AllergenAlert = allergens.Count > 0
+                ? $"Có chứa: {string.Join(", ", allergens)}"
+                : "Không phát hiện chất gây dị ứng trong các nguyên liệu đã khớp",
+            MatchedIngredients = matches.Select(m => $"{m.Ingredient.Name} ({Math.Round(m.Grams)}g)").ToList()
         };
-        return Task.FromResult(resp);
     }
 
-    public async Task<bool> UpdateModelStatusAsync(int id, string status)
+    private async Task<List<IngredientTextMatcher.Hit>> MapWithLlmAsync(string text, List<Ingredient> ingredients)
     {
-        var model = await _unitOfWork.AiModels.GetByIdAsync(id);
-        if (model == null) return false;
+        try
+        {
+            var catalog = string.Join("\n", ingredients.Select(i => $"{i.Id}: {i.Name}"));
+            var response = await _llm.GenerateAsync(new LlmRequest
+            {
+                Task = AI.AiModelTypes.Chatbot,
+                Temperature = 0,
+                MaxOutputTokens = 1024,
+                JsonOutput = true,
+                SystemPrompt = "Bạn ánh xạ nguyên liệu trong văn bản công thức sang danh mục nguyên liệu cho sẵn. " +
+                               "Chỉ dùng id có trong danh mục; bỏ qua nguyên liệu không có trong danh mục. Ước lượng số gam nếu văn bản không ghi. " +
+                               "Trả JSON dạng {\"items\":[{\"id\":1,\"grams\":100}]}.",
+                Messages = { LlmMessage.User($"Danh mục (id: tên):\n{catalog}\n\nVăn bản công thức:\n{text}") }
+            });
 
-        model.Status = status.ToLower();
+            using var doc = System.Text.Json.JsonDocument.Parse(response.Text);
+            if (!doc.RootElement.TryGetProperty("items", out var items) || items.ValueKind != System.Text.Json.JsonValueKind.Array)
+                return new();
+
+            var byId = ingredients.ToDictionary(i => i.Id);
+            var hits = new Dictionary<int, IngredientTextMatcher.Hit>();
+            foreach (var item in items.EnumerateArray())
+            {
+                if (!item.TryGetProperty("id", out var idEl) || !idEl.TryGetInt32(out var id) || !byId.TryGetValue(id, out var ing)) continue;
+                var grams = item.TryGetProperty("grams", out var gEl) && gEl.TryGetDecimal(out var g) && g > 0 && g <= 5000 ? g : DefaultPortionGrams;
+                hits[id] = new IngredientTextMatcher.Hit(ing, grams);
+            }
+            return hits.Values.ToList();
+        }
+        catch (Exception ex)
+        {
+            // Gemini lỗi/không phản hồi → trả rỗng để API báo "không phân tích được" thay vì 500
+            _log.LogWarning(ex, "Không ánh xạ được nguyên liệu bằng LLM cho parse-macros");
+            return new();
+        }
+    }
+
+    public async Task<AiModelDto?> UpdateModelStatusAsync(int id, string status)
+    {
+        var normalized = (status ?? string.Empty).Trim().ToLowerInvariant();
+        if (!AllowedModelStatuses.Contains(normalized))
+            throw new AppException($"Trạng thái mô hình không hợp lệ: '{status}'. Cho phép: {string.Join(", ", AllowedModelStatuses)}.");
+
+        var model = await _unitOfWork.AiModels.GetByIdAsync(id);
+        if (model == null) return null;
+
+        model.Status = normalized;
         model.UpdatedAt = DateTime.UtcNow;
         _unitOfWork.AiModels.Update(model);
         await _unitOfWork.CommitAsync();
-        return true;
+
+        var stats = await _unitOfWork.AiModels.GetLogStatsByModelAsync();
+        return ToDto(model, stats.GetValueOrDefault(model.Id));
     }
 
-    private static List<AiTelemetryLogDto> GetMockTelemetryLogs()
+    private static AiModelDto ToDto(AiModel m, AiModelLogStats? s) => new()
     {
-        return new List<AiTelemetryLogDto>
+        Id = m.Id,
+        Name = m.Name,
+        Type = m.Type,
+        Provider = m.Provider,
+        Version = m.Version,
+        Status = m.Status,
+        Accuracy = s is { TotalCalls: > 0 } ? Math.Round((decimal)s.SuccessCalls / s.TotalCalls * 100m, 1) : 0m,
+        AvgLatencyMs = (int)Math.Round(s?.AvgLatencyMs ?? 0),
+        TotalCalls = s?.TotalCalls ?? 0
+    };
+}
+
+/// <summary>Tìm nguyên liệu trong văn bản tự do: so khớp không dấu, ưu tiên tên dài, đọc số gam đứng trước.</summary>
+internal static class IngredientTextMatcher
+{
+    public record Hit(Ingredient Ingredient, decimal Grams);
+
+    private static readonly System.Text.RegularExpressions.Regex GramsBefore = new(
+        @"(\d+(?:[.,]\d+)?)\s*(kg|g|gr|gram|gam)\s*$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    public static List<Hit> Match(string text, IEnumerable<Ingredient> ingredients, decimal defaultGrams)
+    {
+        var haystack = Fold(text);
+        // Mỗi nguyên liệu có thể khớp theo tên chính (trước dấu "(") hoặc tên phụ trong ngoặc
+        var candidates = ingredients
+            .SelectMany(i => Aliases(i.Name).Select(a => (Ingredient: i, Alias: Fold(a))))
+            .Where(c => c.Alias.Length >= 3)
+            .OrderByDescending(c => c.Alias.Length)
+            .ToList();
+
+        var taken = new bool[haystack.Length];
+        var hits = new Dictionary<int, Hit>();
+        foreach (var (ingredient, alias) in candidates)
         {
-            new() { Id = "log-1", Timestamp = DateTime.UtcNow.ToString("HH:mm:ss"), Tag = "PARSE_CALORIES", Message = "310 kcal match (Đậu hũ non sốt nấm hương)", LatencyMs = 18, Type = "success" },
-            new() { Id = "log-2", Timestamp = DateTime.UtcNow.AddSeconds(-5).ToString("HH:mm:ss"), Tag = "RECIPE_EMBEDDINGS", Message = "512-dim vector indexed for search query", LatencyMs = 35, Type = "info" },
-            new() { Id = "log-3", Timestamp = DateTime.UtcNow.AddSeconds(-12).ToString("HH:mm:ss"), Tag = "TOXICITY_CHECK", Message = "0.001 (an toàn tuyệt đối)", LatencyMs = 12, Type = "accent" },
-            new() { Id = "log-4", Timestamp = DateTime.UtcNow.AddSeconds(-20).ToString("HH:mm:ss"), Tag = "BATCH_RUN", Message = "Sync USDA FoodData Central 2025 completed", LatencyMs = 120, Type = "warn" }
-        };
+            if (hits.ContainsKey(ingredient.Id)) continue;
+            var idx = FindFree(haystack, alias, taken);
+            if (idx < 0) continue;
+            for (var k = idx; k < idx + alias.Length; k++) taken[k] = true;
+
+            var grams = defaultGrams;
+            var before = haystack[..idx];
+            var m = GramsBefore.Match(before);
+            if (m.Success && decimal.TryParse(m.Groups[1].Value.Replace(',', '.'),
+                    System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var qty))
+            {
+                grams = m.Groups[2].Value.Equals("kg", StringComparison.OrdinalIgnoreCase) ? qty * 1000m : qty;
+            }
+            hits[ingredient.Id] = new Hit(ingredient, grams);
+        }
+        return hits.Values.ToList();
+    }
+
+    private static int FindFree(string haystack, string needle, bool[] taken)
+    {
+        var start = 0;
+        while (start <= haystack.Length - needle.Length)
+        {
+            var idx = haystack.IndexOf(needle, start, StringComparison.Ordinal);
+            if (idx < 0) return -1;
+            var boundaryLeft = idx == 0 || !char.IsLetterOrDigit(haystack[idx - 1]);
+            var end = idx + needle.Length;
+            var boundaryRight = end == haystack.Length || !char.IsLetterOrDigit(haystack[end]);
+            var free = true;
+            for (var k = idx; k < end && free; k++) free = !taken[k];
+            if (boundaryLeft && boundaryRight && free) return idx;
+            start = idx + 1;
+        }
+        return -1;
+    }
+
+    private static IEnumerable<string> Aliases(string name)
+    {
+        var open = name.IndexOf('(');
+        if (open < 0)
+        {
+            yield return name.Trim();
+            yield break;
+        }
+        yield return name[..open].Trim();
+        var close = name.IndexOf(')', open);
+        var inner = close > open ? name[(open + 1)..close] : name[(open + 1)..];
+        if (!string.IsNullOrWhiteSpace(inner)) yield return inner.Trim();
+    }
+
+    /// <summary>Chữ thường, bỏ dấu tiếng Việt (đ → d), giữ nguyên độ dài để vị trí khớp không lệch.</summary>
+    private static string Fold(string s)
+    {
+        var chars = new char[s.Length];
+        for (var i = 0; i < s.Length; i++)
+        {
+            var c = char.ToLowerInvariant(s[i]);
+            if (c == 'đ') { chars[i] = 'd'; continue; }
+            var decomposed = c.ToString().Normalize(System.Text.NormalizationForm.FormD);
+            chars[i] = decomposed.Length > 0 ? decomposed[0] : c;
+        }
+        return new string(chars);
     }
 }
 
@@ -459,12 +648,18 @@ public interface IDashboardService
 {
     Task<DashboardOverviewDto> GetOverviewStatsAsync();
     Task<List<DietDistributionItemDto>> GetDietDistributionAsync();
-    Task<List<WeeklyChartDayDto>> GetWeeklyChartDataAsync();
+    Task<List<WeeklyChartDayDto>> GetWeeklyChartDataAsync(int days = 7);
     Task<List<ActivityItemDto>> GetRecentActivitiesAsync();
 }
 
 public class DashboardService : IDashboardService
 {
+    public const int MinChartDays = 1;
+    public const int MaxChartDays = 90;
+
+    /// <summary>Giờ Việt Nam (UTC+7) dùng để gom số liệu theo ngày cho biểu đồ.</summary>
+    private static readonly TimeSpan VnOffset = TimeSpan.FromHours(7);
+
     private readonly IUnitOfWork _unitOfWork;
 
     public DashboardService(IUnitOfWork unitOfWork)
@@ -474,99 +669,192 @@ public class DashboardService : IDashboardService
 
     public async Task<DashboardOverviewDto> GetOverviewStatsAsync()
     {
+        var db = _unitOfWork.Context;
         var now = DateTime.UtcNow;
         var thirtyDaysAgo = now.AddDays(-30);
         var sixtyDaysAgo = now.AddDays(-60);
 
-        var totalUsers = await _unitOfWork.Context.Users.CountAsync();
-        var totalMods = await _unitOfWork.Context.Users.CountAsync(u => u.Role == RoleConstants.Mod);
-        var totalRoles = await _unitOfWork.Context.Roles.CountAsync();
-        var usersLast30 = await _unitOfWork.Context.Users.CountAsync(u => u.CreatedAt >= thirtyDaysAgo);
-        var usersPrev30 = await _unitOfWork.Context.Users.CountAsync(u => u.CreatedAt >= sixtyDaysAgo && u.CreatedAt < thirtyDaysAgo);
-        var userGrowth = usersPrev30 > 0
-            ? Math.Round((decimal)(usersLast30 - usersPrev30) / usersPrev30 * 100m, 1)
-            : (totalUsers > 0 ? Math.Round((decimal)usersLast30 / totalUsers * 100m, 1) : 0m);
+        var totalUsers = await db.Users.CountAsync();
+        var totalMods = await db.Users.CountAsync(u => u.Role == RoleConstants.Mod);
+        var totalRoles = await db.Roles.CountAsync();
+        var usersLast30 = await db.Users.CountAsync(u => u.CreatedAt >= thirtyDaysAgo);
+        var usersPrev30 = await db.Users.CountAsync(u => u.CreatedAt >= sixtyDaysAgo && u.CreatedAt < thirtyDaysAgo);
 
-        var totalRecipes = await _unitOfWork.Context.Recipes.CountAsync();
-        var totalCategories = await _unitOfWork.Context.Categories.CountAsync();
-        var totalIngredients = await _unitOfWork.Context.Ingredients.CountAsync();
-        var blogsCount = await _unitOfWork.Context.Posts.CountAsync(p => p.PostType == "blog");
-        var videosCount = await _unitOfWork.Context.Posts.CountAsync(p => p.PostType == "video");
-        var pendingCount = await _unitOfWork.Context.Posts.CountAsync(p => p.Status == "pending");
-        var openFeedbacks = await _unitOfWork.Context.Reports.CountAsync(r => r.Status == "open");
-        var activeChallenges = await _unitOfWork.Context.VeganChallenges.CountAsync(c => c.Status == "active");
-        var pendingScans = await _unitOfWork.Context.VeganProductScans.CountAsync(s => s.VeganStatus == "pending_review");
+        var totalRecipes = await db.Recipes.CountAsync();
+        var totalCategories = await db.Categories.CountAsync();
+        var totalIngredients = await db.Ingredients.CountAsync();
+        var blogsCount = await db.Posts.CountAsync(p => p.PostType == "blog");
+        var videosCount = await db.Posts.CountAsync(p => p.PostType == "video");
+        var blogsLast30 = await db.Posts.CountAsync(p => p.PostType == "blog" && p.CreatedAt >= thirtyDaysAgo);
+        var blogsPrev30 = await db.Posts.CountAsync(p => p.PostType == "blog" && p.CreatedAt >= sixtyDaysAgo && p.CreatedAt < thirtyDaysAgo);
+        var videosLast30 = await db.Posts.CountAsync(p => p.PostType == "video" && p.CreatedAt >= thirtyDaysAgo);
+        var videosPrev30 = await db.Posts.CountAsync(p => p.PostType == "video" && p.CreatedAt >= sixtyDaysAgo && p.CreatedAt < thirtyDaysAgo);
+        var pendingCount = await db.Posts.CountAsync(p => p.Status == "pending");
+        var openFeedbacks = await db.Reports.CountAsync(r => r.Status == "open");
+        var activeChallenges = await db.VeganChallenges.CountAsync(c => c.Status == "active");
+        var pendingScans = await db.VeganProductScans.CountAsync(s => s.VeganStatus == "pending_review");
 
-        var totalAiQueries = await _unitOfWork.Context.AiModelLogs.CountAsync();
-        var failedAiQueries = await _unitOfWork.Context.AiModelLogs.CountAsync(l => !l.IsSuccess);
+        var totalAiQueries = await db.AiModelLogs.CountAsync();
+        var failedAiQueries = await db.AiModelLogs.CountAsync(l => !l.IsSuccess);
         var aiAccuracy = totalAiQueries > 0
             ? $"{Math.Round((decimal)(totalAiQueries - failedAiQueries) / totalAiQueries * 100m, 1)}%"
-            : "94.6%";
+            : "Chưa có dữ liệu";
+
+        // Số liệu thật của tiến trình API đang chạy (không phải cả cụm máy chủ)
+        var process = System.Diagnostics.Process.GetCurrentProcess();
+        var usedMb = process.WorkingSet64 / 1024 / 1024;
+        var availableMb = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1024 / 1024;
+        var ramPercent = availableMb > 0 ? (int)Math.Clamp(Math.Round(usedMb * 100.0 / availableMb), 0, 100) : 0;
+        var host = Environment.GetEnvironmentVariable("RENDER_SERVICE_NAME") ?? Environment.MachineName;
+        var region = Environment.GetEnvironmentVariable("RENDER_REGION");
 
         return new DashboardOverviewDto
         {
             TotalUsers = totalUsers,
             TotalMods = totalMods,
             TotalRoles = totalRoles,
-            UserGrowth = userGrowth,
+            UserGrowth = GrowthPercent(usersLast30, usersPrev30),
             TotalRecipes = totalRecipes,
             TotalCategories = totalCategories,
             TotalIngredients = totalIngredients,
             TotalBlogs = blogsCount,
-            BlogGrowth = totalRecipes > 0 ? Math.Round((decimal)blogsCount / Math.Max(1, totalRecipes) * 10m, 1) : 8.5m,
+            BlogGrowth = GrowthPercent(blogsLast30, blogsPrev30),
             TotalVideos = videosCount,
-            VideoGrowth = totalRecipes > 0 ? Math.Round((decimal)videosCount / Math.Max(1, totalRecipes) * 10m, 1) : 19.1m,
+            VideoGrowth = GrowthPercent(videosLast30, videosPrev30),
             PendingModeration = pendingCount,
             OpenFeedbacks = openFeedbacks,
             ActiveChallenges = activeChallenges,
             PendingProductScans = pendingScans,
             TotalAiQueries = totalAiQueries,
             SystemErrorsCount = failedAiQueries,
-            Cluster = "Cụm HCM-01",
-            RamUsage = "340GB / 500GB",
-            RamPercent = 68,
-            GpuLoad = "34.2% ổn định",
+            Cluster = string.IsNullOrWhiteSpace(region) ? host : $"{host} ({region})",
+            RamUsage = $"{usedMb}MB / {availableMb}MB",
+            RamPercent = ramPercent,
+            GpuLoad = "Không áp dụng (AI chạy qua Gemini API)",
             AiAccuracy = aiAccuracy
         };
     }
 
+    /// <summary>% thay đổi 30 ngày gần nhất so với 30 ngày trước đó; kỳ trước = 0 thì trả 100% nếu có phát sinh, ngược lại 0.</summary>
+    private static decimal GrowthPercent(int current, int previous) =>
+        previous > 0
+            ? Math.Round((decimal)(current - previous) / previous * 100m, 1)
+            : (current > 0 ? 100m : 0m);
+
+    /// <summary>
+    /// CSDL chưa có trường "chế độ ăn" (vegan/lacto-ovo...), nên thống kê theo mục tiêu sức khỏe thật trong HealthProfile.
+    /// </summary>
     public async Task<List<DietDistributionItemDto>> GetDietDistributionAsync()
     {
-        var users = (await _unitOfWork.Users.GetAllAsync()).ToList();
-        var total = users.Count;
-        if (total == 0) total = 1;
+        var db = _unitOfWork.Context;
+        var totalUsers = await db.Users.CountAsync(u => u.Role == RoleConstants.User);
+        if (totalUsers == 0) return new List<DietDistributionItemDto>();
 
-        var veganCount = users.Count(u => u.HealthProfile?.HealthGoal == "loss" || RoleConstants.Normalize(u.Role) == RoleConstants.SuperAdmin);
-        var lactoCount = users.Count(u => u.HealthProfile?.HealthGoal == "gain" || RoleConstants.Normalize(u.Role) == RoleConstants.Mod);
-        var flexiCount = total - veganCount - lactoCount;
-        if (flexiCount < 0) flexiCount = 0;
+        var byGoal = await db.HealthProfiles
+            .Where(h => h.User != null && h.User.Role == RoleConstants.User)
+            .GroupBy(h => h.HealthGoal)
+            .Select(g => new { Goal = g.Key, Count = g.Count() })
+            .ToListAsync();
+        var withProfile = byGoal.Sum(g => g.Count);
 
-        var veganPercent = Math.Round((decimal)veganCount / total * 100, 1);
-        var lactoPercent = Math.Round((decimal)lactoCount / total * 100, 1);
-        var flexiPercent = Math.Round((decimal)flexiCount / total * 100, 1);
-
-        return new List<DietDistributionItemDto>
+        var groups = new[]
         {
-            new() { Name = "Thuần chay (Vegan)", Type = "vegan", Count = veganCount, Percent = veganPercent, Color = "#006948", Subtext = $"{veganCount:N0} người dùng ({veganPercent}%)" },
-            new() { Name = "Chay Trứng - Sữa (Lacto-Ovo)", Type = "lacto-ovo", Count = lactoCount, Percent = lactoPercent, Color = "#336b53", Subtext = $"{lactoCount:N0} người dùng ({lactoPercent}%)" },
-            new() { Name = "Chay Linh hoạt (Flexitarian)", Type = "flexitarian", Count = flexiCount, Percent = flexiPercent, Color = "#556447", Subtext = $"{flexiCount:N0} người dùng ({flexiPercent}%)" }
+            (Type: "loss", Name: "Giảm cân", Color: "#006948"),
+            (Type: "maintain", Name: "Duy trì cân nặng", Color: "#336b53"),
+            (Type: "gain", Name: "Tăng cân / tăng cơ", Color: "#556447"),
         };
+
+        var result = groups.Select(g =>
+        {
+            var count = byGoal.Where(x => x.Goal == g.Type).Sum(x => x.Count);
+            return BuildItem(g.Type, g.Name, g.Color, count, totalUsers);
+        }).ToList();
+        result.Add(BuildItem("none", "Chưa có hồ sơ sức khỏe", "#9aa59d", Math.Max(0, totalUsers - withProfile), totalUsers));
+        return result;
     }
 
-    public Task<List<WeeklyChartDayDto>> GetWeeklyChartDataAsync()
+    private static DietDistributionItemDto BuildItem(string type, string name, string color, int count, int total)
     {
-        var list = new List<WeeklyChartDayDto>
+        var percent = total > 0 ? Math.Round((decimal)count / total * 100m, 1) : 0m;
+        return new DietDistributionItemDto
         {
-            new() { Day = "Thứ 2", Recipes = 42, Queries = 1850, Users = 340, NewUsers = 340, ActiveUsers = 480, Height = 110, Y = 140 },
-            new() { Day = "Thứ 3", Recipes = 58, Queries = 2100, Users = 410, NewUsers = 490, ActiveUsers = 620, Height = 130, Y = 115 },
-            new() { Day = "Thứ 4", Recipes = 51, Queries = 1980, Users = 385, NewUsers = 610, ActiveUsers = 740, Height = 150, Y = 85 },
-            new() { Day = "Thứ 5", Recipes = 64, Queries = 2450, Users = 520, NewUsers = 680, ActiveUsers = 810, Height = 165, Y = 68 },
-            new() { Day = "Thứ 6", Recipes = 78, Queries = 3100, Users = 640, NewUsers = 790, ActiveUsers = 900, Height = 180, Y = 45 },
-            new() { Day = "Thứ 7 (Đỉnh)", Recipes = 95, Queries = 4200, Users = 890, NewUsers = 940, ActiveUsers = 1084, Height = 200, Y = 25, IsPeak = true },
-            new() { Day = "Chủ nhật", Recipes = 112, Queries = 4800, Users = 980, NewUsers = 860, ActiveUsers = 980, Height = 188, Y = 40 }
+            Name = name,
+            Type = type,
+            Count = count,
+            Percent = percent,
+            Color = color,
+            Subtext = $"{count:N0} người dùng ({percent}%)"
         };
-        return Task.FromResult(list);
     }
+
+    /// <summary>
+    /// Biểu đồ theo ngày (giờ VN) cho <paramref name="days"/> ngày gần nhất, tính từ DB:
+    /// NewUsers = tài khoản tạo mới, Recipes = công thức tạo mới, Queries = lượt gọi AI (AiModelLog),
+    /// ActiveUsers = số người dùng khác nhau có đăng nhập/làm mới phiên (RefreshToken) hoặc gọi AI trong ngày.
+    /// </summary>
+    public async Task<List<WeeklyChartDayDto>> GetWeeklyChartDataAsync(int days = 7)
+    {
+        days = Math.Clamp(days, MinChartDays, MaxChartDays);
+        var db = _unitOfWork.Context;
+        var todayVn = DateOnly.FromDateTime(DateTime.UtcNow + VnOffset);
+        var firstDay = todayVn.AddDays(-(days - 1));
+        var fromUtc = firstDay.ToDateTime(TimeOnly.MinValue) - VnOffset;
+
+        var userDates = await db.Users.Where(u => u.CreatedAt >= fromUtc).Select(u => u.CreatedAt).ToListAsync();
+        var recipeDates = await db.Recipes.Where(r => r.CreatedAt >= fromUtc).Select(r => r.CreatedAt).ToListAsync();
+        var aiCalls = await db.AiModelLogs.Where(l => l.CreatedAt >= fromUtc)
+            .Select(l => new { l.CreatedAt, l.UserId }).ToListAsync();
+        var sessions = await db.RefreshTokens.Where(t => t.CreatedAt >= fromUtc)
+            .Select(t => new { t.CreatedAt, t.UserId }).ToListAsync();
+
+        DateOnly VnDay(DateTime utc) => DateOnly.FromDateTime(utc + VnOffset);
+
+        var activeByDay = sessions.Select(s => (Day: VnDay(s.CreatedAt), s.UserId))
+            .Concat(aiCalls.Where(a => a.UserId != null).Select(a => (Day: VnDay(a.CreatedAt), UserId: a.UserId!.Value)))
+            .GroupBy(x => x.Day)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.UserId).Distinct().Count());
+        var newUsersByDay = userDates.GroupBy(VnDay).ToDictionary(g => g.Key, g => g.Count());
+        var recipesByDay = recipeDates.GroupBy(VnDay).ToDictionary(g => g.Key, g => g.Count());
+        var queriesByDay = aiCalls.GroupBy(a => VnDay(a.CreatedAt)).ToDictionary(g => g.Key, g => g.Count());
+
+        var list = new List<WeeklyChartDayDto>();
+        for (var d = firstDay; d <= todayVn; d = d.AddDays(1))
+        {
+            var newUsers = newUsersByDay.GetValueOrDefault(d);
+            list.Add(new WeeklyChartDayDto
+            {
+                Day = days <= 7 ? WeekdayLabel(d) : d.ToString("dd/MM"),
+                Date = d.ToString("yyyy-MM-dd"),
+                Recipes = recipesByDay.GetValueOrDefault(d),
+                Queries = queriesByDay.GetValueOrDefault(d),
+                Users = newUsers,
+                NewUsers = newUsers,
+                ActiveUsers = activeByDay.GetValueOrDefault(d)
+            });
+        }
+
+        // Height/Y: toạ độ cột (thang 0–200px) theo ActiveUsers; IsPeak = ngày hoạt động cao nhất
+        var max = list.Max(x => x.ActiveUsers);
+        foreach (var item in list)
+        {
+            item.Height = max > 0 ? (int)Math.Round(item.ActiveUsers * 200.0 / max) : 0;
+            item.Y = 220 - item.Height;
+            item.IsPeak = max > 0 && item.ActiveUsers == max;
+        }
+        return list;
+    }
+
+    private static string WeekdayLabel(DateOnly d) => d.DayOfWeek switch
+    {
+        DayOfWeek.Monday => "Thứ 2",
+        DayOfWeek.Tuesday => "Thứ 3",
+        DayOfWeek.Wednesday => "Thứ 4",
+        DayOfWeek.Thursday => "Thứ 5",
+        DayOfWeek.Friday => "Thứ 6",
+        DayOfWeek.Saturday => "Thứ 7",
+        _ => "Chủ nhật"
+    };
+
 
     public async Task<List<ActivityItemDto>> GetRecentActivitiesAsync()
     {
@@ -636,13 +924,8 @@ public class DashboardService : IDashboardService
             }).ToList();
         }
 
-        var list = new List<ActivityItemDto>
-        {
-            new() { Id = "act-1", Type = "Tài khoản", TypeIcon = "person_add", TypeBgClass = "bg-primary-fixed", TypeTextClass = "text-on-primary-fixed-variant", User = "Hoàng Nam", Action = "đã nâng cấp gói", Target = "VIP AI Chef 1 năm", Details = "Gói VIP AI Chef kích hoạt 1 năm", Time = "2 phút trước", Status = "Thành công", StatusBgClass = "bg-secondary-container", StatusTextClass = "text-on-secondary-container", Avatar = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80" },
-            new() { Id = "act-2", Type = "Kiểm duyệt", TypeIcon = "verified_user", TypeBgClass = "bg-tertiary-fixed", TypeTextClass = "text-on-tertiary-fixed-variant", User = "BS. Thảo", Action = "đã phê duyệt", Target = "Công thức Bún Riêu Chay", Details = "Duyệt công thức món chay", Time = "15 phút trước", Status = "Thành công", StatusBgClass = "bg-secondary-container", StatusTextClass = "text-on-secondary-container", Avatar = "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80" },
-            new() { Id = "act-3", Type = "Công thức mới", TypeIcon = "restaurant_menu", TypeBgClass = "bg-primary-fixed", TypeTextClass = "text-on-primary-fixed-variant", User = "Chef Mai Anh", Action = "đã xuất bản", Target = "Salad Hạt Điều Xoài Xanh", Details = "Đăng công thức mới", Time = "42 phút trước", Status = "Thành công", StatusBgClass = "bg-secondary-container", StatusTextClass = "text-on-secondary-container", Avatar = "https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&auto=format&fit=crop&q=80" }
-        };
-        return list;
+        // Chưa có SystemLog nào → trả danh sách rỗng (FE hiển thị trạng thái trống), không dựng hoạt động giả
+        return new List<ActivityItemDto>();
     }
 
     private static string FormatTimeAgo(DateTime dt)

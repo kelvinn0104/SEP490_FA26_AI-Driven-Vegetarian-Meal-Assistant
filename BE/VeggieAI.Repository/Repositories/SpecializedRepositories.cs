@@ -193,7 +193,12 @@ public interface IAiModelRepository : IRepository<AiModel>
 {
     Task<List<AiModelLog>> GetRecentLogsAsync(int limit = 20);
     Task AddLogAsync(AiModelLog log);
+
+    /// <summary>Số lượt gọi, số lượt thành công và độ trễ trung bình theo từng mô hình, tính từ AiModelLog.</summary>
+    Task<Dictionary<int, AiModelLogStats>> GetLogStatsByModelAsync();
 }
+
+public record AiModelLogStats(int ModelId, int TotalCalls, int SuccessCalls, double? AvgLatencyMs);
 
 public class AiModelRepository : Repository<AiModel>, IAiModelRepository
 {
@@ -213,6 +218,19 @@ public class AiModelRepository : Repository<AiModel>, IAiModelRepository
     public async Task AddLogAsync(AiModelLog log)
     {
         await _context.AiModelLogs.AddAsync(log);
+    }
+
+    public async Task<Dictionary<int, AiModelLogStats>> GetLogStatsByModelAsync()
+    {
+        var rows = await _context.AiModelLogs
+            .GroupBy(l => l.ModelId)
+            .Select(g => new AiModelLogStats(
+                g.Key,
+                g.Count(),
+                g.Count(l => l.IsSuccess),
+                g.Average(l => (double?)l.LatencyMs)))
+            .ToListAsync();
+        return rows.ToDictionary(r => r.ModelId);
     }
 }
 

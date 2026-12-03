@@ -89,13 +89,31 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
         }
     }
 
-    public static async Task SeedDevelopmentDataAsync(VeggieAIDbContext context)
+    public static async Task SeedDevelopmentDataAsync(VeggieAIDbContext context, string? defaultPassword = null)
     {
-        await SeedAsync(context);
+        await SeedAsync(context, defaultPassword);
     }
 
-    public static async Task SeedAsync(VeggieAIDbContext context)
+    /// <summary>
+    /// Seed dữ liệu mẫu. Mật khẩu tài khoản mẫu lấy từ cấu hình Seed:DefaultPassword (biến môi trường Seed__DefaultPassword);
+    /// không cấu hình → mỗi lần seed dùng một mật khẩu ngẫu nhiên không ai biết, để DB thật không có tài khoản mật khẩu công khai.
+    /// </summary>
+    public static async Task SeedAsync(VeggieAIDbContext context, string? defaultPassword = null)
     {
+        string? seedPasswordHash = null;
+        string SeedPasswordHash()
+        {
+            if (seedPasswordHash != null) return seedPasswordHash;
+            var password = defaultPassword;
+            if (string.IsNullOrWhiteSpace(password))
+            {
+                password = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
+                Console.WriteLine("[Seed CẢNH BÁO] Chưa cấu hình Seed__DefaultPassword — tài khoản mẫu được tạo với mật khẩu ngẫu nhiên (không đăng nhập được). Đặt biến này rồi seed lại nếu cần tài khoản demo.");
+            }
+            seedPasswordHash = BCrypt.Net.BCrypt.HashPassword(password);
+            return seedPasswordHash;
+        }
+
         // 0. Ensure missing tables exist in database (PostgreSQL dynamic creation)
         await EnsureSchemaSynchronizedAsync(context);
 
@@ -143,10 +161,10 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
         }
         await context.SaveChangesAsync();
 
-        // 3. Default Users (BCrypt hashed for "Password123!")
+        // 3. Default Users (mật khẩu: Seed:DefaultPassword)
         if (!await context.Users.AnyAsync())
         {
-            var defaultPasswordHash = BCrypt.Net.BCrypt.HashPassword("Password123!");
+            var defaultPasswordHash = SeedPasswordHash();
 
             var adminUser = new User
             {
@@ -220,7 +238,7 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
         // 3b. Ensure Rich Seed Users exist
         if (await context.Users.CountAsync() < 10)
         {
-            var defaultPasswordHash = BCrypt.Net.BCrypt.HashPassword("Password123!");
+            var defaultPasswordHash = SeedPasswordHash();
             var additionalUsers = new List<User>
             {
                 new() { Email = "mod.thanh@veggie.vn", DisplayName = "Mod Thanh", PasswordHash = defaultPasswordHash, Role = RoleConstants.Mod, Status = "active", CreatedAt = DateTime.UtcNow.AddMonths(-3) },
