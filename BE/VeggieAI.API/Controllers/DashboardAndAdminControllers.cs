@@ -158,18 +158,18 @@ public class AiController : ControllerBase
 
     [HttpPut("models/{id}/status")]
     [Authorize(Policy = RoleConstants.SuperAdminOnlyPolicy)]
-    public async Task<ActionResult<ApiResponse<bool>>> UpdateModelStatus(int id, [FromBody] UpdateAiModelStatusRequest request)
+    public async Task<ActionResult<ApiResponse<AiModelDto>>> UpdateModelStatus(int id, [FromBody] UpdateAiModelStatusRequest request)
     {
-        var ok = await _aiService.UpdateModelStatusAsync(id, request.Status);
-        if (!ok) return NotFound(ApiResponse<bool>.Fail("Không tìm thấy mô hình"));
-        return Ok(ApiResponse<bool>.Ok(true, "Cập nhật trạng thái mô hình thành công"));
+        var model = await _aiService.UpdateModelStatusAsync(id, request.Status);
+        if (model == null) return NotFound(ApiResponse<AiModelDto>.Fail("Không tìm thấy mô hình"));
+        return Ok(ApiResponse<AiModelDto>.Ok(model, "Cập nhật trạng thái mô hình thành công"));
     }
 
     [HttpGet("telemetry")]
     [Authorize(Roles = AppRoles.Staff)]
-    public async Task<ActionResult<ApiResponse<List<AiTelemetryLogDto>>>> GetTelemetry()
+    public async Task<ActionResult<ApiResponse<List<AiTelemetryLogDto>>>> GetTelemetry([FromQuery] int limit = 20)
     {
-        var result = await _aiService.GetTelemetryLogsAsync();
+        var result = await _aiService.GetTelemetryLogsAsync(limit);
         return Ok(ApiResponse<List<AiTelemetryLogDto>>.Ok(result));
     }
 
@@ -209,10 +209,11 @@ public class DashboardController : ControllerBase
         return Ok(ApiResponse<List<DietDistributionItemDto>>.Ok(result));
     }
 
+    /// <summary>Số liệu theo ngày cho biểu đồ; days: 1–90 (mặc định 7).</summary>
     [HttpGet("charts")]
-    public async Task<ActionResult<ApiResponse<List<WeeklyChartDayDto>>>> GetCharts()
+    public async Task<ActionResult<ApiResponse<List<WeeklyChartDayDto>>>> GetCharts([FromQuery] int days = 7)
     {
-        var result = await _dashboardService.GetWeeklyChartDataAsync();
+        var result = await _dashboardService.GetWeeklyChartDataAsync(days);
         return Ok(ApiResponse<List<WeeklyChartDayDto>>.Ok(result));
     }
 

@@ -367,7 +367,7 @@ public class AuthService : IAuthService
         await _unitOfWork.CommitAsync();
 
         var detailed = await _unitOfWork.Users.GetUserWithDetailsAsync(user.Id) ?? user;
-        return BuildAuthResponse(detailed, newRaw, newEntity.ExpiresAt);
+        return BuildAuthResponse(detailed, newRaw, newEntity.ExpiresAt, await GetPermissionsAsync(detailed.Role));
     }
 
     public async Task LogoutAsync(int? userId, string? refreshToken)
@@ -479,7 +479,7 @@ public class AuthService : IAuthService
     {
         var user = await _unitOfWork.Users.GetUserWithDetailsAsync(userId);
         if (user == null) return null;
-        var dto = MapUserToDto(user);
+        var dto = MapUserToDto(user, await GetPermissionsAsync(user.Role));
         dto.AiQueriesCount = await CountAiQueriesAsync(userId);
         return dto;
     }
@@ -509,9 +509,28 @@ public class AuthService : IAuthService
         await _unitOfWork.CommitAsync();
 
         var detailed = await _unitOfWork.Users.GetUserWithDetailsAsync(userId);
-        var dto = MapUserToDto(detailed ?? user);
+        var dto = MapUserToDto(detailed ?? user, await GetPermissionsAsync(user.Role));
         dto.AiQueriesCount = await CountAiQueriesAsync(userId);
         return dto;
+    }
+
+    /// <summary>
+    /// Danh sách mã quyền (usr_read, content_approve...) của vai trò, đọc từ ma trận RolePermission mà SuperAdmin chỉnh ở màn Role.
+    /// SuperAdmin luôn có toàn bộ quyền; FE dùng danh sách này để ẩn/hiện menu (ví dụ Quản lý tài khoản cho Mod).
+    /// </summary>
+    private async Task<List<string>> GetPermissionsAsync(string? role)
+    {
+        var db = _unitOfWork.Context;
+        if (RoleConstants.Normalize(role) == RoleConstants.SuperAdmin)
+            return await db.Permissions.Select(p => p.Id).OrderBy(id => id).ToListAsync();
+
+        var roleIds = RoleConstants.RoleIdsFor(role);
+        return await db.RolePermissions
+            .Where(rp => roleIds.Contains(rp.RoleId))
+            .Select(rp => rp.PermissionId)
+            .Distinct()
+            .OrderBy(id => id)
+            .ToListAsync();
     }
 
     private Task<int> CountAiQueriesAsync(int userId) =>
@@ -579,10 +598,10 @@ public class AuthService : IAuthService
         _unitOfWork.Context.RefreshTokens.RemoveRange(stale);
 
         await _unitOfWork.CommitAsync();
-        return BuildAuthResponse(user, raw, entity.ExpiresAt);
+        return BuildAuthResponse(user, raw, entity.ExpiresAt, await GetPermissionsAsync(user.Role));
     }
 
-    private AuthResponse BuildAuthResponse(User user, string refreshToken, DateTime refreshExpiresAt)
+    private AuthResponse BuildAuthResponse(User user, string refreshToken, DateTime refreshExpiresAt, List<string>? permissions = null)
     {
         var expiresAt = DateTime.UtcNow.AddDays(AccessTokenDays);
         return new AuthResponse
@@ -591,7 +610,7 @@ public class AuthService : IAuthService
             RefreshToken = refreshToken,
             ExpiresAt = expiresAt,
             RefreshTokenExpiresAt = refreshExpiresAt,
-            User = MapUserToDto(user)
+            User = MapUserToDto(user, permissions)
         };
     }
 
@@ -616,7 +635,9 @@ public class AuthService : IAuthService
 
     private string GenerateJwtToken(User user, DateTime expiresAt)
     {
-        var secret = _config["Jwt:Key"] ?? "VeggieAI_Super_Secret_Key_2026_Enterprise_Edition_Must_Be_Long_Enough!";
+        var secret = _config["Jwt:Key"];
+        if (string.IsNullOrWhiteSpace(secret))
+            throw new AppException("Máy chủ chưa cấu hình khóa ký JWT (Jwt__Key).", 500, "JWT_KEY_MISSING");
         var issuer = _config["Jwt:Issuer"] ?? "VeggieAI";
         var audience = _config["Jwt:Audience"] ?? "VeggieAIClient";
 

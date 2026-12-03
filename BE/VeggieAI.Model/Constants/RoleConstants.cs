@@ -6,6 +6,22 @@ public static class RoleConstants
     public const string Mod = "Mod";
     public const string User = "User";
 
+    // Id của bản ghi Role trong bảng veggieai."Role" (seed: role-1, role-2, role-4) — dùng để tra RolePermission
+    public const string SuperAdminRoleId = "role-1";
+    public const string ModRoleId = "role-2";
+    public const string UserRoleId = "role-4";
+
+    /// <summary>
+    /// Các RoleId có thể gắn với một vai trò trong RolePermission: id seed ("role-2") và tên vai trò ("Mod")
+    /// để tương thích dữ liệu cũ từng lưu RoleId bằng tên.
+    /// </summary>
+    public static string[] RoleIdsFor(string? role) => Normalize(role) switch
+    {
+        SuperAdmin => new[] { SuperAdminRoleId, SuperAdmin },
+        Mod => new[] { ModRoleId, Mod },
+        _ => new[] { UserRoleId, User }
+    };
+
     // Authorization Policy Names
     public const string ManagementAccessPolicy = "ManagementAccess";
     public const string StaffPolicy = "ManagementAccess";

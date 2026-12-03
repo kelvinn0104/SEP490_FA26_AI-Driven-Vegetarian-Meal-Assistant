@@ -161,7 +161,23 @@ builder.Services.AddScoped<VeggieAI.Service.Services.AI.IChatService, VeggieAI.S
 builder.Services.AddScoped<VeggieAI.Service.Services.AI.IIngredientScanService, VeggieAI.Service.Services.AI.IngredientScanService>();
 
 // 4. JWT Authentication & Authorization
-var jwtKey = builder.Configuration["Jwt:Key"] ?? "VeggieAI_Super_Secret_Key_2026_Enterprise_Edition_Must_Be_Long_Enough!";
+// Khóa ký JWT chỉ lấy từ cấu hình/biến môi trường (Jwt__Key), không có giá trị mặc định trong code.
+// - Production/Staging: thiếu hoặc quá ngắn → dừng app ngay (fail fast) thay vì chạy với khóa ai cũng biết.
+// - Development: thiếu → sinh khóa ngẫu nhiên cho phiên chạy này (token mất hiệu lực sau mỗi lần restart).
+const int MinJwtKeyLength = 32;
+var jwtKey = builder.Configuration["Jwt:Key"];
+if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < MinJwtKeyLength)
+{
+    if (!builder.Environment.IsDevelopment())
+    {
+        throw new InvalidOperationException(
+            $"Thiếu cấu hình Jwt:Key (biến môi trường Jwt__Key) hoặc khóa ngắn hơn {MinJwtKeyLength} ký tự.");
+    }
+
+    jwtKey = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(64));
+    builder.Configuration["Jwt:Key"] = jwtKey; // AuthService đọc cùng khóa này khi phát token
+    Console.WriteLine("[JWT CẢNH BÁO] Chưa cấu hình Jwt__Key — dùng khóa ngẫu nhiên tạm thời cho môi trường Development.");
+}
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -375,13 +391,13 @@ END $$;");
             {
                 logger.LogWarning(ex, "Không cập nhật được CHECK constraint User.Status — hãy chạy database/migrations/20261024_user_pending_status.sql thủ công.");
             }
-            await DatabaseSeeder.SeedAsync(context);
+            await DatabaseSeeder.SeedAsync(context, app.Configuration["Seed:DefaultPassword"]);
             logger.LogInformation("PostgreSQL Database connected and initialized successfully.");
         }
         else
         {
             context.Database.EnsureCreated();
-            await DatabaseSeeder.SeedAsync(context);
+            await DatabaseSeeder.SeedAsync(context, app.Configuration["Seed:DefaultPassword"]);
             logger.LogInformation("VeggieAI API running with InMemory Database and preloaded seed data.");
         }
     }

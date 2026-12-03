@@ -125,11 +125,14 @@ public class DashboardOverviewDto
     public int PendingProductScans { get; set; }
     public int TotalAiQueries { get; set; }
     public int SystemErrorsCount { get; set; }
-    public string Cluster { get; set; } = "Cụm HCM-01";
-    public string RamUsage { get; set; } = "340GB / 500GB";
-    public int RamPercent { get; set; } = 68;
-    public string GpuLoad { get; set; } = "34.2% ổn định";
-    public string AiAccuracy { get; set; } = "94.6%";
+    /// <summary>Tên máy chủ/dịch vụ đang chạy API (RENDER_SERVICE_NAME hoặc tên máy).</summary>
+    public string Cluster { get; set; } = string.Empty;
+    /// <summary>RAM tiến trình API đang dùng / bộ nhớ khả dụng cho tiến trình.</summary>
+    public string RamUsage { get; set; } = string.Empty;
+    public int RamPercent { get; set; }
+    public string GpuLoad { get; set; } = string.Empty;
+    /// <summary>Tỉ lệ lượt gọi AI thành công trong AiModelLog; "Chưa có dữ liệu" khi chưa có log.</summary>
+    public string AiAccuracy { get; set; } = string.Empty;
 }
 
 public class DietDistributionItemDto

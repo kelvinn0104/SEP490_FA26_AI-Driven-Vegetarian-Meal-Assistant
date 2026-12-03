@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
+using VeggieAI.Model.Constants;
 using VeggieAI.Model.DTOs;
 using VeggieAI.Model.Exceptions;
 
@@ -9,7 +10,8 @@ namespace VeggieAI.API.Middlewares;
 /// <summary>
 /// Chuyển exception thành ApiResponse thống nhất:
 /// { success: false, message, errors: [ERROR_CODE, ...], traceId }.
-/// Lỗi nghiệp vụ (AppException, EmailNotVerified, TooManyRequests, InvalidOperation, Unauthorized) giữ message cho người dùng.
+/// Lỗi nghiệp vụ (AppException, EmailNotVerified, TooManyRequests, InvalidOperation, Unauthorized,
+/// ForbiddenAccess → 403, Argument → 400) giữ message cho người dùng.
 /// Lỗi không lường trước (500) chỉ trả message chung + traceId; chi tiết exception nằm trong log BE
 /// (môi trường Development mới kèm chi tiết để debug).
 /// </summary>
@@ -56,6 +58,10 @@ public class ExceptionMiddleware
         EmailNotVerifiedException => (int)HttpStatusCode.Forbidden,
         TooManyRequestsException => (int)HttpStatusCode.TooManyRequests,
         UnauthorizedAccessException => (int)HttpStatusCode.Unauthorized,
+        ForbiddenAccessException => (int)HttpStatusCode.Forbidden,
+        // ArgumentNullException là lỗi lập trình (thiếu tham số nội bộ) → vẫn 500
+        ArgumentNullException => (int)HttpStatusCode.InternalServerError,
+        ArgumentException => (int)HttpStatusCode.BadRequest,
         InvalidOperationException => (int)HttpStatusCode.BadRequest,
         KeyNotFoundException => (int)HttpStatusCode.NotFound,
         _ => (int)HttpStatusCode.InternalServerError
