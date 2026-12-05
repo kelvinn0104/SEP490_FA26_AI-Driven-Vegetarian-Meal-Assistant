@@ -316,7 +316,7 @@ export function QueryState({ query, skeletonCount = 0, children }) {
   );
 }
 
-export function Field({ label, hint, rightAction, style, onFocus, onBlur, ...props }) {
+export function Field({ label, hint, error, rightAction, style, onFocus, onBlur, ...props }) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={ui.group}>
@@ -324,7 +324,7 @@ export function Field({ label, hint, rightAction, style, onFocus, onBlur, ...pro
         <Text style={ui.label}>{label}</Text>
         {hint ? <Text style={ui.small}>{hint}</Text> : null}
       </View>
-      <View style={[ui.fieldBox, props.multiline && ui.multilineBox, focused && ui.focused]}>
+      <View style={[ui.fieldBox, props.multiline && ui.multilineBox, focused && ui.focused, error && { borderColor: c.error }]}>
         <TextInput
           accessibilityLabel={label}
           placeholderTextColor={c.subtle}
@@ -342,6 +342,7 @@ export function Field({ label, hint, rightAction, style, onFocus, onBlur, ...pro
         />
         {rightAction}
       </View>
+      {error ? <Text accessibilityLiveRegion="polite" style={[ui.small, { color: c.error }]}>{error}</Text> : null}
     </View>
   );
 }

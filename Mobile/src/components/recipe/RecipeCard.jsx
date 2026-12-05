@@ -21,15 +21,17 @@ export function FoodImage({ uri, title, category, categoryId, style }) {
   if (source && failed !== source) {
     return (
       <Image
+        accessible={false}
         source={{ uri: source }}
         style={[s.photo, style]}
         resizeMode="cover"
+        resizeMethod="resize"
         onError={() => setFailed(source)}
       />
     );
   }
   return (
-    <View style={[s.photo, s.monogramBox, { backgroundColor: tone.bg, borderColor: tone.rule }, style]}>
+    <View importantForAccessibility="no-hide-descendants" style={[s.photo, s.monogramBox, { backgroundColor: tone.bg, borderColor: tone.rule }, style]}>
       <Text style={[s.monogramChar, { color: tone.accent }]}>
         {(title?.trim() || categoryName(category) || 'Chay').charAt(0).toLocaleUpperCase('vi-VN')}
       </Text>
@@ -67,7 +69,7 @@ export function RecipeCard({ recipe, onPress, reason, suppressPhoto = false }) {
         <Text style={[s.kicker, { color: tone.accent }]} numberOfLines={1}>
           {catLabel}
         </Text>
-        <Text style={s.serifTitle} numberOfLines={2}>
+        <Text style={s.serifTitle}>
           {recipe.title}
         </Text>
         {reason ? (
@@ -76,7 +78,7 @@ export function RecipeCard({ recipe, onPress, reason, suppressPhoto = false }) {
           </Text>
         ) : null}
         {nutritionMeta.length > 0 ? (
-          <Text style={s.metaText} numberOfLines={1}>
+          <Text style={s.metaText}>
             {nutritionMeta.join('  ·  ')}
           </Text>
         ) : null}
@@ -103,8 +105,9 @@ const s = StyleSheet.create({
   editorialRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11,
-    paddingBottom: 10,
+    gap: 12,
+    minHeight: 76,
+    paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: c.line,
   },
@@ -115,8 +118,8 @@ const s = StyleSheet.create({
   },
   serifTitle: {
     fontFamily: font.semi,
-    fontSize: 15,
-    lineHeight: 21,
+    fontSize: 16,
+    lineHeight: 22,
     color: c.ink,
     letterSpacing: -0.2,
     includeFontPadding: false,
@@ -137,8 +140,8 @@ const s = StyleSheet.create({
     marginTop: 1,
   },
   thumb: {
-    width: 70,
-    height: 70,
+    width: 64,
+    height: 64,
     borderRadius: r.md,
   },
 });

@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Pressable } from 'react-native';
-import { Eye, EyeOff, UserPlus } from 'lucide-react-native';
+import { Eye, EyeOff } from 'lucide-react-native';
 import { useMutation } from '@tanstack/react-query';
 import { AuthLayout } from './AuthLayout';
 import { Field } from '../../components/ui/Kit';
@@ -15,22 +15,31 @@ export function RegisterScreen({ navigation }) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [showPwd, setShowPwd] = useState(false);
+  const emailRef = useRef(null);
+  const passwordRef = useRef(null);
+  const confirmRef = useRef(null);
+  const address = email.trim().toLowerCase();
+  const mismatch = !!confirm && confirm !== password;
+  const canSubmit = name.trim().length >= 2 && /^[^\s@]+@[^\s@]+$/.test(address)
+    && password.length >= 6 && confirm === password;
   const remember = useAuthStore(state => state.rememberVerification);
 
   const mutation = useMutation({
-    mutationFn: async () => {
-      if (name.trim().length < 2) throw new Error('Tên hiển thị cần ít nhất 2 ký tự.');
-      if (password !== confirm) throw new Error('Mật khẩu xác nhận chưa khớp.');
-      return authService.register(email.trim().toLowerCase(), password, name.trim());
-    },
-    onSuccess: data => {
+    mutationFn: variables => authService.register(variables.email, variables.password, variables.name),
+    onSuccess: (data, submitted) => {
       setPassword('');
       setConfirm('');
-      const address = data?.email || email.trim().toLowerCase();
+      const address = data?.email || submitted.email;
       remember(address, data ?? {});
       navigation.replace('OtpVerify', { email: address, alreadySent: data?.codeSent === false });
     },
   });
+
+  function submit() {
+    if (canSubmit && !mutation.isPending) {
+      mutation.mutate({ email: address, password, name: name.trim() });
+    }
+  }
 
   return (
     <AuthLayout
@@ -44,6 +53,8 @@ export function RegisterScreen({ navigation }) {
         label="Tên hiển thị"
         placeholder="Ví dụ: Minh Khang"
         autoComplete="name"
+        returnKeyType="next"
+        onSubmitEditing={() => emailRef.current?.focus()}
         maxLength={100}
         value={name}
         onChangeText={setName}
@@ -51,7 +62,11 @@ export function RegisterScreen({ navigation }) {
       <Field
         label="Email"
         placeholder="ban@email.com"
+        ref={emailRef}
         autoComplete="email"
+        autoCorrect={false}
+        returnKeyType="next"
+        onSubmitEditing={() => passwordRef.current?.focus()}
         autoCapitalize="none"
         keyboardType="email-address"
         value={email}
@@ -59,8 +74,11 @@ export function RegisterScreen({ navigation }) {
       />
       <Field
         label="Mật khẩu"
-        hint="Tối thiểu 6 ký tự"
-        placeholder="Tạo mật khẩu"
+        placeholder="Ít nhất 6 ký tự"
+        ref={passwordRef}
+        autoCapitalize="none"
+        returnKeyType="next"
+        onSubmitEditing={() => confirmRef.current?.focus()}
         autoComplete="new-password"
         secureTextEntry={!showPwd}
         value={password}
@@ -69,8 +87,8 @@ export function RegisterScreen({ navigation }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={showPwd ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-            hitSlop={10}
-            onPress={() => setShowPwd(!showPwd)}
+            style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+            onPress={() => setShowPwd(value => !value)}
           >
             {showPwd ? <EyeOff size={19} color={c.muted} /> : <Eye size={19} color={c.muted} />}
           </Pressable>
@@ -78,6 +96,11 @@ export function RegisterScreen({ navigation }) {
       />
       <Field
         label="Xác nhận mật khẩu"
+        error={mismatch ? 'Mật khẩu xác nhận chưa khớp.' : undefined}
+        ref={confirmRef}
+        autoCapitalize="none"
+        returnKeyType="go"
+        onSubmitEditing={submit}
         placeholder="Nhập lại mật khẩu"
         autoComplete="new-password"
         secureTextEntry={!showPwd}
@@ -86,10 +109,9 @@ export function RegisterScreen({ navigation }) {
       />
       <Button
         title="Nhận mã xác thực"
-        icon={UserPlus}
         loading={mutation.isPending}
-        disabled={!name.trim() || !email.includes('@') || password.length < 6 || !confirm}
-        onPress={() => mutation.mutate()}
+        disabled={!canSubmit}
+        onPress={submit}
       />
       <Button
         title="Đã có tài khoản? Đăng nhập"

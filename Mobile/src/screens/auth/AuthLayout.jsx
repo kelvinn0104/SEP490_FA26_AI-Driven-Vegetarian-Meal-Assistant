@@ -1,17 +1,13 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { BowlChopsticksIcon } from '../../components/ui/Gauges';
-import { Badge, Notice, Page, ui } from '../../components/ui/Kit';
-import { c, font, r } from '../../styles/theme';
+import { Notice, Page, ui } from '../../components/ui/Kit';
+import { c, font } from '../../styles/theme';
 
 export function AuthLayout({ navigation, title, detail, step, error, children, footer }) {
   return (
     <Page title="VeggieAI" back={navigation.goBack} keyboard>
       <View style={s.heading}>
-        <View style={s.brandRow}>
-          <View style={s.mark}><BowlChopsticksIcon size={23} color={c.primary} strokeWidth={1.9} /></View>
-          {step ? <Badge label={step} tone="neutral" /> : null}
-        </View>
+        {step ? <Text style={ui.small}>{step}</Text> : null}
         <Text accessibilityRole="header" style={s.title}>
           {title}
         </Text>
@@ -19,32 +15,15 @@ export function AuthLayout({ navigation, title, detail, step, error, children, f
       </View>
 
       <Notice error>{error}</Notice>
-      <View style={ui.card}>{children}</View>
+      <View style={s.form}>{children}</View>
       {footer}
     </Page>
   );
 }
 
 const s = StyleSheet.create({
-  heading: {
-    gap: 10,
-    padding: 16,
-    borderRadius: r.xl,
-    backgroundColor: c.primaryLight,
-  },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  mark: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: c.lime,
-  },
+  heading: { gap: 5, paddingTop: 8, paddingBottom: 2 },
+  form: { gap: 12 },
   title: {
     fontFamily: font.serifBold,
     fontSize: 28,

@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   BackHandler,
-  Image,
   Keyboard,
   Pressable,
   RefreshControl,
@@ -20,6 +19,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronLeft,
   ChevronUp,
   History,
   MessageCircle,
@@ -33,7 +33,7 @@ import {
 import { useAuthStore } from '../../store/useAuthStore';
 import { mealPlanService as api } from '../../api/services/mealPlanService';
 import { healthProfileService } from '../../api/services/healthProfileService';
-import { imgUrl } from '../../api/client';
+import { FoodImage } from '../../components/recipe/RecipeCard';
 import { Button } from '../../components/ui/Button';
 import { IconButton } from '../../components/ui/Header';
 import { StepProgress } from '../../components/ui/Gauges';
@@ -624,7 +624,7 @@ function Planner({ user, route, navigation }) {
                   ) : null}
                 </View>
 
-                <WeekRail days={planDays} day={day} index={selectedIndex} disabled={busy} select={setDayDate} />
+                <WeekRail days={planDays} index={selectedIndex} disabled={busy} select={setDayDate} />
 
                 <View style={s.utilityStrip}>
                   <Pressable
@@ -699,7 +699,7 @@ function Planner({ user, route, navigation }) {
                   <View style={[s.dayMetric, s.energyMetric]}>
                     <Text style={ui.small}>Năng lượng</Text>
                     <Text style={s.metricValue}>{number(day.total?.kcal, 'kcal')}</Text>
-                    {day.kcalTarget > 0 && <Text style={ui.small}>Mục tiêu {number(day.kcalTarget, 'kcal')}</Text>}
+                    {day.kcalTarget > 0 && <Text style={ui.small}>Mục tiêu {number(day.kcalTarget, 'kcal').replace(/ (?=kcal$)/, '\u00a0')}</Text>}
                   </View>
                   <View style={s.dayMetric}>
                     <Text style={ui.small}>Chất đạm</Text>
@@ -719,85 +719,70 @@ function Planner({ user, route, navigation }) {
                   </View>
                 ) : null}
 
-                <View style={ui.divider} />
-
-                {!meals.length ? (
-                  <Empty title="Chưa xếp bữa cho ngày này" icon={Utensils} />
-                ) : (
-                  <View>
-                    {meals.map((meal, idx) => {
-                      const done = logged.has(String(meal.id));
-                      const tone = mealTones[meal.mealType] || mealTones.lunch;
-                      const canLogMeal =
-                        !busy &&
-                        !done &&
-                        diary.data?.date === day.date &&
-                        !diary.isError &&
-                        day.date <= today() &&
-                        ['active', 'completed'].includes(plan.status);
-                      const photo = imgUrl(meal.recipeImageUrl || meal.imageUrl);
-
-                      return (
-                        <View
-                          key={meal.id}
-                          style={[s.mealRow, idx === meals.length - 1 && { borderBottomWidth: 0 }]}
-                        >
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={'Xem công thức ' + meal.recipeTitle}
-                            onPress={() => openRecipe(meal.recipeId)}
-                            style={s.mealPress}
-                          >
-                            <View style={[s.mealThumbnail, { backgroundColor: tone.bg }]}>
-                              <Utensils size={16} color={tone.text} />
-                              {photo ? <Image key={photo} source={{ uri: photo }} resizeMode="cover" resizeMethod="resize"
-                                style={[StyleSheet.absoluteFill, { borderRadius: r.sm }]} /> : null}
-                            </View>
-                            <View style={[ui.fill, { gap: 3 }]}>
-                              <View style={ui.row}>
-                                <View style={[s.mealDot, { backgroundColor: tone.fill }]} />
-                                <Text style={[s.mealSession, { color: tone.text }]}>
-                                  {mealNames[meal.mealType] || 'Bữa ăn'}
-                                </Text>
-                              </View>
-                              <Text style={s.mealDishTitle}>
-                                {meal.recipeTitle}
-                              </Text>
-                            </View>
-                          </Pressable>
-
-                          <View style={s.mealFooter}>
-                            <Text style={[s.mealMeta, ui.fill]}>
-                              {number(meal.servings, 'phần')}
-                              {meal.nutrition?.kcal != null ? `  ·  ${number(meal.nutrition.kcal, 'kcal')}` : ''}
-                              {meal.nutrition?.proteinG != null ? `  ·  ${number(meal.nutrition.proteinG, 'g')} đạm` : ''}
-                            </Text>
-                            {(done || canLogMeal) ? (
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel={done ? 'Đã ghi nhận' : 'Ghi nhận đã ăn ' + meal.recipeTitle}
-                                disabled={!canLogMeal}
-                                onPress={() => run('log', { item: meal })}
-                                style={[s.mealCheckBtn, done && s.mealCheckDone]}
-                              >
-                                {done ? <Check size={14} color={c.ink} strokeWidth={2.4} /> : null}
-                                <Text style={[s.mealCheckText, done && { fontFamily: font.semi }]}>
-                                  {done ? 'Đã ăn' : 'Ghi bữa'}
-                                </Text>
-                              </Pressable>
-                            ) : null}
-                            <IconButton label={'Tùy chọn ' + meal.recipeTitle} icon={MoreHorizontal} tone="plain"
-                              disabled={busy} onPress={() => {
-                                setServings(Number(meal.servings) || 1);
-                                setSelectedMeal(meal);
-                              }} />
-                          </View>
-                        </View>
-                      );
-                    })}
-                  </View>
-                )}
               </View>
+
+              {!meals.length ? (
+                <Empty title="Chưa xếp bữa cho ngày này" icon={Utensils} />
+              ) : (
+                <View style={s.mealStack}>
+                  {meals.map(meal => {
+                    const done = logged.has(String(meal.id));
+                    const tone = mealTones[meal.mealType] || mealTones.lunch;
+                    const canLogMeal = canLogDay && diary.data?.date === day.date && !diary.isError
+                      && ['active', 'completed'].includes(plan.status);
+                    const recording = busy && mutation.variables?.type === 'log' && mutation.variables?.item?.id === meal.id;
+                    const mealLabel = mealNames[meal.mealType] || 'Bữa ăn';
+
+                    return (
+                      <View key={meal.id} style={s.mealRow}>
+                        <View style={[s.mealHeader, { backgroundColor: tone.bg }]}>
+                          <View style={[s.mealDot, { backgroundColor: tone.fill }]} />
+                          <Text accessibilityRole="header" style={[s.mealSession, { color: tone.text }]}>
+                            {mealLabel}
+                          </Text>
+                        </View>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={'Xem công thức ' + meal.recipeTitle}
+                          onPress={() => openRecipe(meal.recipeId)}
+                          style={({ pressed }) => [s.mealPress, pressed && { opacity: 0.74 }]}
+                        >
+                          <FoodImage uri={meal.recipeImageUrl || meal.imageUrl} title={meal.recipeTitle}
+                            style={[s.mealThumbnail, { backgroundColor: tone.bg }]} />
+                          <View style={[ui.fill, { gap: 5 }]}>
+                            <Text style={s.mealDishTitle}>{meal.recipeTitle}</Text>
+                            <View style={s.mealStats}>
+                              {meal.servings != null && <Text style={s.mealMeta}>{number(meal.servings, 'phần')}</Text>}
+                              {meal.nutrition?.kcal != null && <Text style={s.mealMeta}>{number(meal.nutrition.kcal, 'kcal')}</Text>}
+                              {meal.nutrition?.proteinG != null && <Text style={s.mealMeta}>{number(meal.nutrition.proteinG, 'g')} đạm</Text>}
+                            </View>
+                          </View>
+                        </Pressable>
+
+                        <View style={s.mealFooter}>
+                          <View style={ui.fill}>
+                            {done ? (
+                              <View style={s.mealLogStatus} accessibilityLiveRegion="polite">
+                                <Check size={16} color={c.primary} strokeWidth={2.3} />
+                                <Text style={s.mealLogText}>Đã ghi nhận</Text>
+                              </View>
+                            ) : canLogMeal ? (
+                              <Button title="Ghi đã ăn" size="sm" icon={Plus} variant="secondary"
+                                style={s.mealLogButton} loading={recording} disabled={busy}
+                                onPress={() => run('log', { item: meal })} />
+                            ) : null}
+                          </View>
+                          <IconButton label={'Tùy chọn ' + mealLabel.toLowerCase()} icon={MoreHorizontal}
+                            disabled={busy} onPress={() => {
+                              setServings(Number(meal.servings) || 1);
+                              setSelectedMeal(meal);
+                            }} />
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
               {selectedMeal ? (
                 <Sheet visible title={selectedMeal.recipeTitle} close={() => setSelectedMeal(null)}>
                   <Button title="Hỏi Veggie về bữa này" icon={MessageCircle} onPress={() => askAbout(selectedMeal)} />
@@ -839,23 +824,24 @@ function Planner({ user, route, navigation }) {
   );
 }
 
-function WeekRail({ days, day, index, disabled, select }) {
+function WeekRail({ days, index, disabled, select }) {
   const scroll = useRef(null);
-  const { width, fontScale } = useWindowDimensions();
+  const [railWidth, setRailWidth] = useState(0);
+  const { fontScale } = useWindowDimensions();
   const currentToday = today();
-  const cellWidth = Math.max(48, Math.ceil(fontScale * 32));
-  const fitAll = days.length <= 7 && (Math.min(width, 660) - 64) / days.length >= 34 * fontScale;
+  const weekStart = index - index % 7;
+  const week = days.slice(weekStart, weekStart + 7);
+  const cellWidth = Math.max(44, Math.ceil(fontScale * 34));
+  const compact = fontScale > 1.15 && railWidth > 0 && railWidth < week.length * 34 * fontScale;
 
   const revealSelection = useCallback(() => {
-    if (!fitAll) {
-      scroll.current?.scrollTo({ x: Math.max(0, (index - 2) * cellWidth), animated: false });
-    }
-  }, [fitAll, index, cellWidth]);
+    scroll.current?.scrollTo({ x: Math.max(0, (index % 7 - 2) * cellWidth), animated: false });
+  }, [index, cellWidth]);
 
   useEffect(revealSelection, [revealSelection]);
 
   const renderItem = entry => {
-    const selected = entry.date === day.date;
+    const selected = entry.date === days[index].date;
     const isToday = entry.date === currentToday;
     return (
       <Pressable
@@ -866,7 +852,7 @@ function WeekRail({ days, day, index, disabled, select }) {
         disabled={disabled}
         style={[
           s.dayCell,
-          fitAll ? { flex: 1, maxWidth: Math.round(58 * Math.max(fontScale, 1)) } : { width: cellWidth },
+          compact ? { width: cellWidth } : s.dayColumn,
           selected && s.dayCellSelected,
         ]}
         onPress={() => select(entry.date)}
@@ -878,24 +864,24 @@ function WeekRail({ days, day, index, disabled, select }) {
     );
   };
 
-  if (fitAll) {
-    return <View style={s.weekGrid}>{days.map(renderItem)}</View>;
-  }
-
   return (
-    <View style={{ gap: 4 }}>
-      <View style={ui.between}>
-        <Text style={ui.small}>Ngày {index + 1}/{days.length}</Text>
-        <Text style={ui.small}>Vuốt ngang ›</Text>
-      </View>
-      <ScrollView
-        ref={scroll}
-        onContentSizeChange={revealSelection}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-      >
-        {days.map(renderItem)}
-      </ScrollView>
+    <View onLayout={event => setRailWidth(event.nativeEvent.layout.width)}>
+      {days.length > 7 && (
+        <View style={ui.between}>
+          <IconButton label="Tuần trước" icon={ChevronLeft}
+            disabled={disabled || weekStart === 0} onPress={() => select(days[weekStart - 7].date)} />
+          <Text style={[ui.small, s.weekLabel]}>Tuần {Math.floor(index / 7) + 1}/{Math.ceil(days.length / 7)}</Text>
+          <IconButton label="Tuần sau" icon={ChevronRight}
+            disabled={disabled || weekStart + 7 >= days.length} onPress={() => select(days[weekStart + 7].date)} />
+        </View>
+      )}
+      {compact ? (
+        <ScrollView ref={scroll} onContentSizeChange={revealSelection} horizontal>
+          {week.map(renderItem)}
+        </ScrollView>
+      ) : (
+        <View style={s.weekGrid}>{week.map(renderItem)}</View>
+      )}
     </View>
   );
 }
@@ -910,8 +896,8 @@ const s = StyleSheet.create({
   quickDay: { flex: 1, minHeight: 52, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 4,
     borderWidth: 1, borderColor: c.line, borderRadius: r.md, overflow: 'hidden' },
   quickDaySelected: { borderColor: c.primary, backgroundColor: c.lime },
-  mealPress: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  mealThumbnail: { width: 54, height: 54, alignItems: 'center', justifyContent: 'center', borderRadius: r.sm, overflow: 'hidden' },
+  mealPress: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 8 },
+  mealThumbnail: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center', borderRadius: r.sm, overflow: 'hidden' },
   planMasthead: {
     gap: 10, paddingHorizontal: 12, paddingTop: 12, paddingBottom: 3,
     backgroundColor: c.surfaceElevated, borderRadius: r.xl,
@@ -926,9 +912,11 @@ const s = StyleSheet.create({
     minHeight: 46, gap: 7, paddingHorizontal: 3, paddingVertical: 4,
   },
   utilLinkText: { flexShrink: 1, fontFamily: font.semi, fontSize: 13.5, color: c.inkSoft, includeFontPadding: false },
-  weekGrid: { flexDirection: 'row' },
+  weekGrid: { flexDirection: 'row', gap: 2 },
+  weekLabel: { flexShrink: 1, textAlign: 'center' },
+  dayColumn: { flex: 1, minWidth: 0, maxWidth: 57 },
   dayCell: {
-    minHeight: 55, paddingVertical: 5, alignItems: 'center', justifyContent: 'center', borderRadius: r.pill, gap: 1,
+    minHeight: 52, paddingVertical: 5, alignItems: 'center', justifyContent: 'center', borderRadius: r.pill, gap: 1,
   },
   dayCellSelected: { backgroundColor: c.primaryDark },
   dayCode: { fontFamily: font.regular, fontSize: 11, color: c.muted, includeFontPadding: false },
@@ -968,20 +956,20 @@ const s = StyleSheet.create({
   progressSegDone: {
     backgroundColor: c.lime,
   },
-  mealFooter: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  mealRow: {
-    gap: 4,
-    paddingVertical: 13,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: c.line,
-  },
+  mealStack: { gap: 10 },
+  mealRow: { borderRadius: r.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: c.line,
+    backgroundColor: c.surfaceElevated, overflow: 'hidden' },
+  mealHeader: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 6 },
+  mealStats: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, rowGap: 3 },
+  mealFooter: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 12, paddingRight: 6, paddingBottom: 4 },
   mealDot: {
     width: 7,
     height: 7,
     borderRadius: 3.5,
   },
   mealSession: {
-    fontFamily: font.medium,
+    flexShrink: 1,
+    fontFamily: font.semi,
     fontSize: 12,
     includeFontPadding: false,
   },
@@ -999,27 +987,9 @@ const s = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
   },
-  mealCheckBtn: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    borderRadius: r.pill,
-    borderWidth: 1,
-    borderColor: c.lineStrong,
-    backgroundColor: 'transparent',
-  },
-  mealCheckDone: {
-    backgroundColor: c.lime,
-    borderColor: c.lime,
-  },
-  mealCheckText: {
-    fontFamily: font.regular,
-    fontSize: 12,
-    color: c.ink,
-    includeFontPadding: false,
-  },
+  mealLogButton: { alignSelf: 'flex-start', maxWidth: '100%', minHeight: 44, backgroundColor: c.limeSoft },
+  mealLogStatus: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
+  mealLogText: { flexShrink: 1, fontFamily: font.semi, fontSize: 13, color: c.primary },
   aisleHeader: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -1,18 +1,19 @@
 import React, { useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { Bell, CheckCheck } from 'lucide-react-native';
+import { Bell, CheckCheck, Leaf, MessageCircle, ShieldCheck } from 'lucide-react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { notificationService } from '../../api/services/notificationService';
 import { Button } from '../../components/ui/Button';
 import { Empty, Notice, Page, QueryState, SegmentedControl, ui } from '../../components/ui/Kit';
-import { c, font } from '../../styles/theme';
+import { c, font, r } from '../../styles/theme';
 import { formatPostDate, listOf } from '../../styles/content.mjs';
 
-function typeKicker(type, content) {
-  if (/b12|sắt|đạm|vi chất|dinh dưỡng/i.test(String(content ?? ''))) return 'Lưu ý dinh dưỡng';
-  if (type?.includes('post')) return 'Góc bếp cộng đồng';
-  if (type?.includes('report')) return 'Kiểm duyệt';
-  return 'Thông báo bếp';
+function notificationKind(type, content) {
+  const code = String(type ?? '').toLowerCase();
+  if (code.includes('report')) return { label: 'Kiểm duyệt', Icon: ShieldCheck };
+  if (code.includes('post')) return { label: 'Cộng đồng', Icon: MessageCircle };
+  if (/b12|sắt|đạm|vi chất|dinh dưỡng/i.test(String(content ?? ''))) return { label: 'Dinh dưỡng', Icon: Leaf };
+  return { label: 'Thông báo', Icon: Bell };
 }
 
 export function NotificationsScreen({ navigation }) {
@@ -26,34 +27,28 @@ export function NotificationsScreen({ navigation }) {
     queryFn: ({ signal }) => notificationService.getNotifications(page, unreadOnly, signal),
   });
 
-  const action = useMutation({
-    mutationFn: id => (id ? notificationService.markRead(id) : notificationService.markAllRead()),
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: ['notifications'] });
-      client.invalidateQueries({ queryKey: ['notifications-unread'] });
-    },
-  });
-
   const items = listOf(query.data);
   const totalPages = query.data?.totalPages || 1;
-  const hasUnread = items.some(item => !item.isRead);
+  const unread = useQuery({
+    queryKey: ['notifications-unread'],
+    queryFn: ({ signal }) => notificationService.getUnreadCount(signal),
+  });
+  const hasUnread = unread.data > 0 || items.some(item => !item.isRead);
+  const action = useMutation({
+    mutationFn: id => (id == null ? notificationService.markAllRead() : notificationService.markRead(id)),
+    onSuccess: async (_, id) => {
+      if (unreadOnly && (id == null || items.length === 1)) setPage(1);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['notifications'] }),
+        client.invalidateQueries({ queryKey: ['notifications-unread'] }),
+      ]);
+    },
+  });
 
   return (
     <Page
       title="Thông báo"
       back={navigation.goBack}
-      action={
-        hasUnread ? (
-          <Button
-            title="Đọc tất cả"
-            icon={CheckCheck}
-            size="sm"
-            variant="secondary"
-            loading={action.isPending && !action.variables}
-            onPress={() => action.mutate(null)}
-          />
-        ) : null
-      }
       refreshControl={
         <RefreshControl refreshing={query.isRefetching} onRefresh={query.refetch} colors={[c.terracotta]} />
       }
@@ -70,6 +65,15 @@ export function NotificationsScreen({ navigation }) {
         }}
       />
 
+      {hasUnread ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="Đánh dấu tất cả đã đọc"
+          accessibilityState={{ disabled: action.isPending, busy: action.isPending && action.variables == null }}
+          disabled={action.isPending} onPress={() => action.mutate(null)} style={s.markAll}>
+          <CheckCheck size={17} color={c.primary} />
+          <Text style={s.markLabel}>{action.isPending && action.variables == null ? 'Đang cập nhật…' : 'Đọc tất cả'}</Text>
+        </Pressable>
+      ) : null}
+
       <Notice error>{action.error?.message}</Notice>
 
       <QueryState query={query} skeletonCount={4}>
@@ -82,46 +86,33 @@ export function NotificationsScreen({ navigation }) {
         ) : (
           <View style={s.stream}>
             {items.map((item, idx) => {
-              const kicker = typeKicker(item.type, item.content);
-              const isNutrientAlert = kicker === 'Lưu ý dinh dưỡng';
-              return (
-                <Pressable
-                  key={item.id}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: !item.isRead }}
-                  disabled={item.isRead || action.isPending}
-                  onPress={() => {
-                    if (!item.isRead) action.mutate(item.id);
-                  }}
-                  style={({ pressed }) => [
-                    s.row,
-                    idx < items.length - 1 && s.rowDivider,
-                    pressed && !item.isRead && { opacity: 0.72 },
-                  ]}
-                >
-                  <View
-                    style={[
-                      s.dot,
-                      !item.isRead
-                        ? { backgroundColor: isNutrientAlert ? c.turmeric : c.terracotta }
-                        : s.dotRead,
-                    ]}
-                  />
-                  <View style={ui.fill}>
-                    <View style={ui.between}>
-                      <Text
-                        style={[
-                          ui.kicker,
-                          isNutrientAlert && { color: c.turmeric },
-                          item.isRead && { color: c.muted },
-                        ]}
-                      >
-                        {kicker}
-                      </Text>
-                      <Text style={ui.small}>{formatPostDate(item.createdAt)}</Text>
-                    </View>
-                    <Text style={[s.content, !item.isRead && s.contentUnread]}>{item.content}</Text>
+              const { label, Icon } = notificationKind(item.type, item.content);
+              const date = formatPostDate(item.createdAt);
+              const content = (
+                <>
+                  <View style={[s.icon, !item.isRead && s.iconUnread]} importantForAccessibility="no-hide-descendants">
+                    <Icon size={18} color={c.primary} />
+                    {!item.isRead && <View style={s.dot} />}
                   </View>
+                  <View style={[ui.fill, s.copy]}>
+                    <Text style={s.kind}>{label}</Text>
+                    <Text style={[s.content, item.isRead && s.contentRead]}>{item.content}</Text>
+                    {date ? <Text style={ui.small}>{date}</Text> : null}
+                  </View>
+                </>
+              );
+              const rowStyle = [s.row, idx < items.length - 1 && s.rowDivider];
+              return item.isRead ? (
+                <View key={item.id} style={rowStyle}>{content}</View>
+              ) : (
+                <Pressable key={item.id} accessibilityRole="button"
+                  accessibilityLabel={`Chưa đọc. ${label}. ${item.content}. ${date}`}
+                  accessibilityHint="Đánh dấu đã đọc"
+                  accessibilityState={{ disabled: action.isPending }}
+                  disabled={action.isPending}
+                  onPress={() => action.mutate(item.id)}
+                  style={({ pressed }) => [...rowStyle, pressed && { backgroundColor: c.primarySoft }]}>
+                  {content}
                 </Pressable>
               );
             })}
@@ -134,7 +125,7 @@ export function NotificationsScreen({ navigation }) {
               title="Trang trước"
               variant="outline"
               size="sm"
-              disabled={page <= 1}
+              disabled={page <= 1 || action.isPending}
               onPress={() => setPage(page - 1)}
             />
             <Text style={ui.small}>
@@ -144,7 +135,7 @@ export function NotificationsScreen({ navigation }) {
               title="Trang sau"
               variant="outline"
               size="sm"
-              disabled={page >= totalPages}
+              disabled={page >= totalPages || action.isPending}
               onPress={() => setPage(page + 1)}
             />
           </View>
@@ -156,41 +147,24 @@ export function NotificationsScreen({ navigation }) {
 
 const s = StyleSheet.create({
   stream: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    backgroundColor: c.surfaceElevated,
+    borderRadius: r.lg,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: c.line,
+    overflow: 'hidden',
   },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    paddingVertical: 14,
+  markAll: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', minHeight: 44, gap: 6 },
+  markLabel: { flexShrink: 1, fontFamily: font.semi, fontSize: 13, color: c.primary },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, padding: 12 },
+  rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line },
+  icon: {
+    width: 36, height: 36, alignItems: 'center', justifyContent: 'center',
+    borderRadius: r.pill, backgroundColor: c.surfaceMuted,
   },
-  rowDivider: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: c.line,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginTop: 6,
-  },
-  dotRead: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: c.lineStrong,
-  },
-  content: {
-    fontFamily: font.regular,
-    fontSize: 14.5,
-    lineHeight: 22,
-    color: c.muted,
-    marginTop: 3,
-    includeFontPadding: false,
-  },
-  contentUnread: {
-    fontFamily: font.semi,
-    color: c.ink,
-  },
+  iconUnread: { backgroundColor: c.limeSoft },
+  dot: { position: 'absolute', top: 0, right: 0, width: 8, height: 8, borderRadius: 4, backgroundColor: c.terracotta },
+  copy: { gap: 4 },
+  kind: { fontFamily: font.semi, fontSize: 12, color: c.primary },
+  content: { fontFamily: font.medium, fontSize: 14.5, lineHeight: 22, color: c.ink, includeFontPadding: false },
+  contentRead: { fontFamily: font.regular, color: c.inkSoft },
 });
