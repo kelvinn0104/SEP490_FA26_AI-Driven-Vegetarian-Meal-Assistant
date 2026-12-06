@@ -136,6 +136,8 @@ public class AiController : ControllerBase
         catch { dbOk = false; }
 
         var started = System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime();
+        var canConfigureModels = User.Identity?.IsAuthenticated == true
+            && AppRoles.IsAdmin(User.FindFirstValue(ClaimTypes.Role));
         return Ok(ApiResponse<object>.Ok(new
         {
             status = dbOk ? "healthy" : "degraded",
@@ -143,6 +145,7 @@ public class AiController : ControllerBase
             databaseReachable = dbOk,
             aiConfigured = llm.IsConfigured,
             durableFileStorage = storage.IsDurable,
+            canConfigureModels,
             startedAt = started,
             uptimeSeconds = (long)(DateTime.UtcNow - started).TotalSeconds,
         }, dbOk ? "API đang hoạt động" : "API chạy nhưng không kết nối được cơ sở dữ liệu"));
@@ -227,7 +230,7 @@ public class DashboardController : ControllerBase
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Policy = RoleConstants.SuperAdminOnlyPolicy)]
+[Authorize]
 public class RolesController : ControllerBase
 {
     private readonly IRoleService _roleService;
@@ -237,7 +240,18 @@ public class RolesController : ControllerBase
         _roleService = roleService;
     }
 
+    [HttpGet("my-permissions")]
+    [Authorize(Policy = RoleConstants.AuthenticatedUserPolicy)]
+    public async Task<ActionResult<ApiResponse<object>>> GetMyPermissions()
+    {
+        var rawRole = User.FindFirstValue(ClaimTypes.Role) ?? RoleConstants.User;
+        var role = RoleConstants.Normalize(rawRole);
+        var permissions = await _roleService.GetPermissionsByRoleAsync(role);
+        return Ok(ApiResponse<object>.Ok(new { role, permissions }));
+    }
+
     [HttpGet]
+    [Authorize(Policy = RoleConstants.SuperAdminOnlyPolicy)]
     public async Task<ActionResult<ApiResponse<List<RoleDto>>>> GetRoles()
     {
         var result = await _roleService.GetRolesAsync();
@@ -245,6 +259,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpGet("permissions")]
+    [Authorize(Policy = RoleConstants.SuperAdminOnlyPolicy)]
     public async Task<ActionResult<ApiResponse<List<PermissionDto>>>> GetPermissions()
     {
         var result = await _roleService.GetAllPermissionsAsync();
@@ -252,6 +267,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = RoleConstants.SuperAdminOnlyPolicy)]
     public async Task<ActionResult<ApiResponse<RoleDto>>> CreateRole([FromBody] SaveRoleRequest request)
     {
         var result = await _roleService.SaveRoleAsync(null, request);
@@ -259,9 +275,28 @@ public class RolesController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize(Policy = RoleConstants.SuperAdminOnlyPolicy)]
     public async Task<ActionResult<ApiResponse<RoleDto>>> UpdateRole(string id, [FromBody] SaveRoleRequest request)
     {
         var result = await _roleService.SaveRoleAsync(id, request);
         return Ok(ApiResponse<RoleDto>.Ok(result, "Cập nhật vai trò thành công"));
+    }
+
+    [HttpDelete("{id}")]
+    [Authorize(Policy = RoleConstants.SuperAdminOnlyPolicy)]
+    public async Task<ActionResult<ApiResponse<object>>> DeleteRole(string id)
+    {
+        try
+        {
+            var deleted = await _roleService.DeleteRoleAsync(id);
+            if (!deleted)
+                return NotFound(ApiResponse<object>.Fail("Không tìm thấy vai trò cần xóa"));
+
+            return Ok(ApiResponse<object>.Ok(new { id }, "Xóa vai trò thành công"));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
     }
 }
