@@ -97,20 +97,19 @@ export function Vision({ open, flash, go }) {
           className={result ? "done" : "current"}
           aria-current={!result ? "step" : undefined}
         >
-          <span>{file ? <Check size={16} /> : "01"}</span>Chọn ảnh
+          <span>{file ? <Check size={14} aria-hidden="true" /> : "1"}</span>Chọn ảnh
         </li>
         <li
           className={showSuggestions ? "done" : result ? "current" : ""}
           aria-current={result && !showSuggestions ? "step" : undefined}
         >
-          <span>{showSuggestions ? <Check size={16} /> : "02"}</span>Kiểm tra nguyên
-          liệu
+          <span>{showSuggestions ? <Check size={14} aria-hidden="true" /> : "2"}</span>Kiểm tra
         </li>
         <li
           className={showSuggestions ? "current" : ""}
           aria-current={showSuggestions ? "step" : undefined}
         >
-          <span>03</span>Tìm món
+          <span>3</span>Tìm món
         </li>
       </ol>
       <div className="vp-two-columns vp-scan-layout">
@@ -140,7 +139,6 @@ export function Vision({ open, flash, go }) {
                 width="900"
                 height="600"
               />
-              <figcaption>Ảnh minh họa</figcaption>
             </figure>
           )}
           <label className={`vp-upload ${preview ? "has-preview" : ""}`}>
@@ -172,8 +170,7 @@ export function Vision({ open, flash, go }) {
                 width="92"
                 height="92"
               />
-                <h3>Kiểm tra trước khi chọn món</h3>
-                <p>Sau khi quét, bạn có thể bỏ những nguyên liệu nhận diện sai.</p>
+                <p>Kết quả sẽ hiện ở đây. Bạn có thể bỏ nguyên liệu nhận diện sai trước khi tìm món.</p>
             </div>
           ) : (
             <>

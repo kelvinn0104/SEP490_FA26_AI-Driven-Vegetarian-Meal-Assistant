@@ -55,17 +55,21 @@ export function RecipeDetail({ id, go, user, flash }) {
   ];
   return (
     <div className="vp-detail">
-      <button className="vp-back" onClick={() => go("discover")}>
-        <ArrowLeft size={17} />
+      <a className="vp-back" href="/discover" onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        go("discover");
+      }}>
+        <ArrowLeft size={17} aria-hidden="true" />
         Công thức chay
-      </button>
-      <State resource={resource}>
+      </a>
+      <State resource={resource} heading="h1">
         {recipe && (
           <>
             <div className="vp-detail-top">
-              <RecipeImage key={id} recipe={recipe} priority />
-              <div>
-                <span className="vp-eyebrow">
+              <RecipeImage key={id} recipe={recipe} priority width="640" height="480" />
+              <div className="vp-recipe-intro">
+                <span className="vp-recipe-category">
                   {categoryLabel(recipe.category) || "Công thức chay"}
                 </span>
                 <h1>{recipe.title}</h1>
@@ -74,6 +78,9 @@ export function RecipeDetail({ id, go, user, flash }) {
                   <label className="vp-recipe-portions">
                     Số khẩu phần
                     <input
+                      name="servings"
+                      autoComplete="off"
+                      inputMode="numeric"
                       type="number"
                       min="1"
                       max="20"
@@ -92,7 +99,7 @@ export function RecipeDetail({ id, go, user, flash }) {
                   <div>
                     <small>Mỗi khẩu phần</small>
                     <strong>
-                      {amount(recipe.kcalPerServing)} <small>kcal</small>
+                      {amount(recipe.kcalPerServing)}{recipe.kcalPerServing != null && <small> kcal</small>}
                     </strong>
                   </div>
                 </div>
@@ -101,20 +108,25 @@ export function RecipeDetail({ id, go, user, flash }) {
                     onClick={() => setCooking(true)}
                     disabled={!recipe.instructions}
                   >
-                    <CookingPot size={18} />
+                    <CookingPot size={18} aria-hidden="true" />
                     Vào bếp
                   </Button>
                   <Button secondary disabled={saving} aria-pressed={saved} onClick={save}>
-                    {saved ? <Check size={17} /> : <Bookmark size={17} />}
+                    {saved ? <Check size={17} aria-hidden="true" /> : <Bookmark size={17} aria-hidden="true" />}
                     {saving ? "Đang cập nhật…" : saved ? "Đã lưu" : "Lưu món"}
                   </Button>
                 </div>
               </div>
             </div>
+            <nav className="vp-recipe-jumps" aria-label="Trong công thức">
+              <a href="#nguyen-lieu">Nguyên liệu</a>
+              <a href="#cach-lam">Cách làm</a>
+              <a href="#dinh-duong">Dinh dưỡng</a>
+            </nav>
             <div className="vp-detail-columns">
               <section>
                 <div className="vp-section-heading vp-recipe-section-title">
-                  <h2>Nguyên liệu</h2>
+                  <h2 id="nguyen-lieu">Nguyên liệu</h2>
                   {!!recipe.ingredients?.length && <span>{recipe.ingredients.length} loại</span>}
                 </div>
                 {recipe.ingredients?.length ? (
@@ -122,11 +134,12 @@ export function RecipeDetail({ id, go, user, flash }) {
                     {recipe.ingredients.map((item, i) => (
                       <li key={i}>
                         {/^https:\/\/fdc\.nal\.usda\.gov\/food-details\/\d+\/nutrients$/.test(item.dataSource || "")
-                          ? <a href={item.dataSource} target="_blank" rel="noreferrer" title="Nguồn USDA FoodData Central">{item.name}</a>
+                          ? <a href={item.dataSource} target="_blank" rel="noreferrer" title="Nguồn USDA FoodData Central">{item.name || item.ingredientName}</a>
                           : item.name || item.ingredientName}
                         <span>
-                          {amount(item.quantityG ?? item.quantity, factor)}{" "}
-                          {item.unit || "g"}
+                          {item.quantityG == null && item.quantity == null
+                            ? "—"
+                            : `${amount(item.quantityG ?? item.quantity, factor)} ${item.unit || "g"}`}
                         </span>
                       </li>
                     ))}
@@ -137,7 +150,7 @@ export function RecipeDetail({ id, go, user, flash }) {
                     chỉnh nguyên liệu theo số khẩu phần.
                   </p>
                 )}
-                <h2>Cách làm</h2>
+                <h2 id="cach-lam">Cách làm</h2>
                 {recipe.instructions ? (() => {
                   const { steps, videos } = splitRecipeInstructions(recipe.instructions);
                   return (
@@ -161,6 +174,8 @@ export function RecipeDetail({ id, go, user, flash }) {
                                   <img
                                     src={`https://i.ytimg.com/vi/${v.youtubeId}/mqdefault.jpg`}
                                     alt=""
+                                    width="320"
+                                    height="180"
                                     loading="lazy"
                                     referrerPolicy="no-referrer"
                                   />
@@ -182,8 +197,8 @@ export function RecipeDetail({ id, go, user, flash }) {
                 )}
               </section>
               <aside className="vp-panel">
-                <h2>Dinh dưỡng</h2>
-                <p>Tổng theo số khẩu phần đã chọn.</p>
+                <h2 id="dinh-duong">Dinh dưỡng</h2>
+                <p aria-live="polite">Tổng cho {amount(servings || base)} khẩu phần</p>
                 <dl className="vp-nutrients">
                   {nutrients.slice(0, 4).map(([label, value, unit]) => (
                     <div key={label}>

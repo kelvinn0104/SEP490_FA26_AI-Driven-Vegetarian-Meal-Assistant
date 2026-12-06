@@ -87,14 +87,12 @@ function FeedCard({ post, mine, navigation, signedIn }) {
       ) : null}
       {post.status === 'published' ? (
         <>
-          <View style={ui.between}>
-            <Text style={ui.small}>{post.likeCount ?? post.score ?? 0} {post.likeCount == null ? 'điểm hữu ích' : 'lượt thích'}</Text>
-            <Text style={ui.small}>{post.commentCount ?? 0} bình luận</Text>
-          </View>
+          {post.likeCount == null && post.score != null ? <Text style={ui.small}>{post.score} điểm hữu ích</Text> : null}
           <View style={s.actions}>
             <FeedAction icon={Heart} label={liked ? 'Đã thích' : 'Thích'} selected={liked} disabled={reaction.isPending}
+              count={post.likeCount}
               onPress={() => signedIn ? reaction.mutate() : navigation.navigate('Login')} />
-            <FeedAction icon={MessageCircle} label="Bình luận" onPress={() => open(true)} />
+            <FeedAction icon={MessageCircle} label="Bình luận" count={post.commentCount} onPress={() => open(true)} />
           </View>
         </>
       ) : null}
@@ -108,12 +106,14 @@ function FeedCard({ post, mine, navigation, signedIn }) {
   );
 }
 
-function FeedAction({ icon: Icon, label, onPress, selected, disabled }) {
+function FeedAction({ icon: Icon, label, count, onPress, selected, disabled }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected, disabled }} disabled={disabled} onPress={onPress}
+    <Pressable accessibilityRole="button" accessibilityLabel={count == null ? label : `${label}, ${count}`}
+      accessibilityState={{ selected, disabled }} disabled={disabled} onPress={onPress}
       style={({ pressed }) => [s.action, selected && s.actionSelected, pressed && s.pressed]}>
       <Icon size={18} color={selected ? c.terracotta : c.primary} fill={selected ? c.terracotta : 'none'} />
       <Text style={ui.label}>{label}</Text>
+      {count != null ? <Text style={s.actionCount}>{count}</Text> : null}
     </Pressable>
   );
 }
@@ -181,10 +181,10 @@ export function CommunityScreen({ navigation, route }) {
           <Avatar name={user?.displayName || user?.name || 'VeggieAI'} size={40} tone="paper" />
           <Text style={s.prompt}>{signedIn ? 'Bạn muốn chia sẻ gì?' : 'Đăng nhập để viết bài'}</Text>
         </Pressable>
-        <View style={s.actions}>
-          <FeedAction icon={ImagePlus} label="Ảnh / video" onPress={() => navigation.navigate(signedIn ? 'CreatePost' : 'Login', signedIn ? { tool: 'file' } : undefined)} />
-          <FeedAction icon={BookOpen} label="Công thức" onPress={() => navigation.navigate(signedIn ? 'CreatePost' : 'Login', signedIn ? { tool: 'recipe' } : undefined)} />
-        </View>
+        {signedIn ? <View style={[s.actions, s.composerTools]}>
+          <FeedAction icon={ImagePlus} label="Ảnh / video" onPress={() => navigation.navigate('CreatePost', { tool: 'file' })} />
+          <FeedAction icon={BookOpen} label="Công thức" onPress={() => navigation.navigate('CreatePost', { tool: 'recipe' })} />
+        </View> : null}
       </View>
       {mine ? (
         <View style={s.reviewNote}>
@@ -304,16 +304,16 @@ const s = StyleSheet.create({
     backgroundColor: c.surface,
   },
   sortSelected: { backgroundColor: c.primaryLight, borderColor: c.primary },
-  stream: { gap: 14 },
+  stream: { gap: 12 },
   composer: {
-    padding: 10, gap: 8, backgroundColor: c.surfaceElevated, borderWidth: 1, borderColor: c.line, borderRadius: r.lg,
+    padding: 12, gap: 8, backgroundColor: c.primaryLight, borderWidth: 1, borderColor: c.line, borderRadius: r.xl,
   },
   prompt: {
     flex: 1, minHeight: 44, paddingVertical: 12, paddingHorizontal: 14,
-    backgroundColor: c.background, borderRadius: r.pill, color: c.muted, fontFamily: font.medium, fontSize: 14,
+    backgroundColor: c.surfaceElevated, borderRadius: r.pill, color: c.primary, fontFamily: font.medium, fontSize: 14,
   },
   articleRow: {
-    padding: 12, gap: 10, backgroundColor: c.surfaceElevated, borderWidth: 1, borderColor: c.line, borderRadius: r.lg,
+    padding: 14, gap: 12, backgroundColor: c.surfaceElevated, borderWidth: StyleSheet.hairlineWidth, borderColor: c.line, borderRadius: r.lg,
   },
   postCopy: { gap: 8 },
   postTitle: { fontFamily: font.semi, fontSize: 17, lineHeight: 23, color: c.ink },
@@ -322,8 +322,10 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.turmericBg, padding: 12, borderRadius: r.md,
   },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, borderTopWidth: 1, borderTopColor: c.line, paddingTop: 3 },
+  composerTools: { borderTopWidth: 0, paddingTop: 0 },
   action: { flexGrow: 1, minHeight: 44, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 7, paddingHorizontal: 8, borderRadius: r.sm },
   actionSelected: { backgroundColor: c.terracottaSoft },
+  actionCount: { fontFamily: font.medium, color: c.muted, fontSize: 12, fontVariant: ['tabular-nums'], includeFontPadding: false },
   pressed: { opacity: 0.72 },
   recipeAttach: {
     flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: r.sm, backgroundColor: c.primarySoft,

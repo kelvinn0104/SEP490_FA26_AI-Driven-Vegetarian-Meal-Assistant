@@ -190,12 +190,12 @@ export function CeramicBowlGauge({
                 {hasTarget ? `/ ${number(target)} kcal` : 'kcal đã nạp'}
               </Text>
             </View>
-            <Text style={s.macroInline} numberOfLines={1}>
+            {[proteinG, carbG, fatG].some(value => value != null) && <Text style={s.macroInline} numberOfLines={1}>
               Đạm {number(proteinG, 'g')}
               {proteinTarget > 0 ? `/${number(proteinTarget, 'g')}` : ''}
               {'  ·  '}Tinh bột {number(carbG, 'g')}
               {'  ·  '}Béo {number(fatG, 'g')}
-            </Text>
+            </Text>}
           </>
         )}
       </View>
@@ -307,10 +307,10 @@ export function MacroBar({ label, value, target, unit = 'g', tone = c.primary })
   const hasTarget = target != null && Number(target) > 0;
   return (
     <View style={s.macroItem}>
-      <Text style={s.macroLabel} numberOfLines={1}>{label}</Text>
-      <Text style={s.macroValue} numberOfLines={1}>
-        {number(value)}
-        <Text style={s.macroUnit}>{hasTarget ? ` / ${number(target, unit)}` : ` ${unit}`}</Text>
+      <Text style={s.macroLabel}>{label}</Text>
+      <Text style={s.macroValue}>
+        {number(value, unit)}
+        {hasTarget && <Text style={s.macroUnit}> / {number(target, unit)}</Text>}
       </Text>
       <View style={s.macroTrack}>
         {pct != null && pct > 0 ? (
@@ -497,7 +497,7 @@ const s = StyleSheet.create({
     color: c.subtle,
     includeFontPadding: false,
   },
-  macroItem: { flex: 1, minWidth: 82, gap: 5 },
+  macroItem: { flex: 1, minWidth: 0, gap: 5 },
   macroLabel: { fontFamily: font.regular, fontSize: 12, color: c.muted, includeFontPadding: false },
   macroValue: {
     fontFamily: font.regular,

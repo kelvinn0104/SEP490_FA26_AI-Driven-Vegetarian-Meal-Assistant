@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Leaf, ArrowRight, Mail, Check, Eye, EyeOff } from "lucide-react";
+import { Leaf, ArrowRight, Mail, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { request } from "./api";
 import { BrandArt } from "./BrandArt";
@@ -21,6 +21,7 @@ export function AuthForm({ register, go, onLogin }) {
   const [email, setEmail] = useState(
     () => readPending(sessionStorage)?.email || "",
   );
+  const [resetting, setResetting] = useState(false);
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -208,7 +209,7 @@ export function AuthForm({ register, go, onLogin }) {
 
   return (
     <div className="vp-auth">
-      <div className="vp-auth-photo" aria-hidden="true" />
+      {step !== "otp" && !resetting && <div className="vp-auth-photo" aria-hidden="true" />}
       <aside>
         <BrandArt />
         <div className="vp-auth-aside-card">
@@ -224,37 +225,36 @@ export function AuthForm({ register, go, onLogin }) {
             <Leaf size={14} strokeWidth={1.8} /> Sổ tay bếp chay
           </span>
           <p className="vp-auth-masthead">Ăn chay nhẹ nhàng, đủ chất mỗi ngày.</p>
-          <div className="vp-auth-benefits">
-            <span>
-              <Check size={15} /> Hơn 160 công thức chay rõ dinh dưỡng
-            </span>
-            <span>
-              <Check size={15} /> Thực đơn cá nhân theo thể trạng & dị ứng
-            </span>
-            <span>
-              <Check size={15} /> Nhật ký bữa ăn & cộng đồng chia sẻ bếp chay
-            </span>
-          </div>
         </div>
       </aside>
       <section>
+        {resetting ? (
+          <PasswordReset initialEmail={email} onReturn={(address, updated) => {
+            if (updated && pending?.email === address) {
+              setPending(null);
+              try {
+                sessionStorage.removeItem(PENDING_KEY);
+              } catch {
+                /* Pending verification is optional. */
+              }
+            }
+            setEmail(address);
+            setPassword("");
+            setError("");
+            setInfo(updated ? "Đã đặt lại mật khẩu. Đăng nhập bằng mật khẩu mới." : "");
+            setResetting(false);
+          }} />
+        ) : (<>
         {(register || step === "otp") && (
           <div className="vp-auth-steps" aria-label="Tiến trình đăng ký">
             <span aria-current={step === "form" ? "step" : undefined}>
-              01 · Tài khoản
+              1. Tài khoản
             </span>
             <span aria-current={step === "otp" ? "step" : undefined}>
-              02 · Xác thực email
+              2. Xác thực email
             </span>
           </div>
         )}
-        <span className="vp-eyebrow">
-          {step === "otp"
-            ? "Chỉ còn một bước"
-            : register
-              ? "Bắt đầu cùng VeggieAI"
-              : "Chào bạn trở lại"}
-        </span>
         <h1>
           {step === "otp"
             ? "Mở hộp thư của bạn"
@@ -262,17 +262,13 @@ export function AuthForm({ register, go, onLogin }) {
               ? "Tạo tài khoản"
               : "Đăng nhập"}
         </h1>
-        <p>
+        {(register || step === "otp") && <p>
           {step === "otp" ? (
             <>
               Nhập mã 6 số gửi đến <strong>{email}</strong>.
             </>
-          ) : register ? (
-            "Lưu công thức yêu thích và lên thực đơn chay riêng cho bạn."
-          ) : (
-            "Dùng email của bạn để tiếp tục."
-          )}
-        </p>
+          ) : "Dùng email để tạo và xác thực tài khoản."}
+        </p>}
         <form
           onSubmit={submit}
           aria-busy={busy}
@@ -468,7 +464,7 @@ export function AuthForm({ register, go, onLogin }) {
               Đăng nhập bằng mật khẩu
             </button>
             <p className="vp-otp-help">
-              Chưa nhận được? Kiểm tra thư rác, địa chỉ email và chờ hết thời gian gửi lại.
+              Chưa thấy mã? Kiểm tra cả thư rác.
             </p>
           </div>
         ) : (
@@ -479,6 +475,11 @@ export function AuthForm({ register, go, onLogin }) {
                 {register ? "Đăng nhập" : "Tạo tài khoản"}
               </button>
             </p>
+            {!register && (
+              <button type="button" className="vp-text-button" disabled={busy} onClick={() => setResetting(true)}>
+                Quên mật khẩu?
+              </button>
+            )}
             {!register && pending && (
               <button type="button" className="vp-text-button" onClick={() => go("register")}>
                 Tiếp tục xác thực {pending.email}
@@ -516,7 +517,89 @@ export function AuthForm({ register, go, onLogin }) {
             )}
           </div>
         )}
+        </>)}
       </section>
     </div>
   );
+}
+
+
+function PasswordReset({ initialEmail, onReturn }) {
+  const [email, setEmail] = useState(initialEmail);
+  const [challenge, setChallenge] = useState(null);
+  const [otp, setOtp] = useState("");
+  const [password, setPassword] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const lock = useRef(false);
+
+  useEffect(() => {
+    if (!challenge) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [challenge]);
+
+  const cooldown = secondsUntil(challenge?.resendAt, now);
+  const expired = secondsUntil(challenge?.expiresAt, now) === 0;
+
+  async function submit(sendCode) {
+    if (lock.current || (sendCode && cooldown > 0)) return;
+    if (!sendCode && (expired || otp.length !== 6 || password.length < 8)) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    setFeedback("");
+    const address = challenge?.email ?? email.trim().toLowerCase();
+    try {
+      if (sendCode) {
+        const response = await request("/Auth/forgot-password", { email: address });
+        setChallenge(pendingVerification(response, address));
+        setNow(Date.now());
+        setOtp("");
+        setFeedback("Nếu email đã đăng ký, mã đặt lại sẽ được gửi tới hộp thư.");
+      } else {
+        await request("/Auth/reset-password", { email: address, otpCode: otp, newPassword: password });
+        onReturn(address, true);
+      }
+    } catch (failure) {
+      if (failure.status === 429 && failure.retryAfterSeconds > 0 && challenge) {
+        setChallenge({ ...challenge, resendAt: Date.now() + failure.retryAfterSeconds * 1000 });
+        setNow(Date.now());
+      }
+      setError(failure.status === 400 || failure.status === 429 ? failure.message : userError(failure));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <>
+    <h1>Đặt lại mật khẩu</h1>
+    {challenge && <p>Nhập mã 6 số và mật khẩu mới cho <strong>{challenge.email}</strong>.</p>}
+    <form aria-busy={busy} onSubmit={(event) => { event.preventDefault(); submit(!challenge); }}>
+      {!challenge ? (
+        <label>Email<input type="email" autoComplete="email" required value={email} disabled={busy}
+          onChange={(event) => setEmail(event.target.value)} /></label>
+      ) : <>
+        <label>Mã đặt lại mật khẩu<input inputMode="numeric" autoComplete="one-time-code" value={otp}
+          onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))} disabled={busy} /></label>
+        <label>Mật khẩu mới<input type="password" autoComplete="new-password" value={password} minLength={8}
+          placeholder="Ít nhất 8 ký tự" onChange={(event) => setPassword(event.target.value)} disabled={busy} /></label>
+      </>}
+      {error && <Notice error>{error}</Notice>}
+      {expired ? <Notice>Mã đã hết hạn. Gửi lại mã để tiếp tục.</Notice> : feedback && <Notice>{feedback}</Notice>}
+      <Button disabled={busy || (challenge ? expired || otp.length !== 6 || password.length < 8 : !email.trim())}>
+        {busy ? "Đang xử lý…" : challenge ? "Lưu mật khẩu mới" : "Gửi mã đặt lại"}
+      </Button>
+    </form>
+    <div className="vp-auth-footer">
+      {challenge && <button type="button" className="vp-text-button" disabled={busy || cooldown > 0}
+        onClick={() => submit(true)}>{cooldown > 0 ? `Gửi lại sau ${cooldown} giây` : "Gửi lại mã"}</button>}
+      <button type="button" className="vp-text-button" disabled={busy} onClick={() => onReturn(email, false)}>
+        Về đăng nhập
+      </button>
+    </div>
+  </>;
 }

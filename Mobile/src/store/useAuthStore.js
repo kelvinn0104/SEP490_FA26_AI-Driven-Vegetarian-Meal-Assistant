@@ -16,6 +16,11 @@ export const useAuthStore = create((set, get) => ({
     set({ pendingVerification: next });
     saveVerification(next).catch(() => {});
   },
+  clearVerification: email => {
+    if (get().pendingVerification?.email !== email) return;
+    set({ pendingVerification: null });
+    saveVerification(null).catch(() => {});
+  },
   initAuth: async () => {
     try {
       const pending = await restoreVerification().catch(() => null);

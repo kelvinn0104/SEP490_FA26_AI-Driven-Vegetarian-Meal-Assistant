@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   BackHandler,
-  Image,
   Keyboard,
   Pressable,
   RefreshControl,
@@ -12,7 +11,6 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import * as SecureStore from 'expo-secure-store';
 import { useFocusEffect } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -20,6 +18,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronLeft,
   ChevronUp,
   History,
   MessageCircle,
@@ -33,12 +32,11 @@ import {
 import { useAuthStore } from '../../store/useAuthStore';
 import { mealPlanService as api } from '../../api/services/mealPlanService';
 import { healthProfileService } from '../../api/services/healthProfileService';
-import { imgUrl } from '../../api/client';
+import { FoodImage } from '../../components/recipe/RecipeCard';
 import { Button } from '../../components/ui/Button';
 import { IconButton } from '../../components/ui/Header';
 import { StepProgress } from '../../components/ui/Gauges';
 import {
-  Badge,
   Chip,
   DateField,
   Empty,
@@ -80,6 +78,18 @@ function weekdayCode(isoDate) {
   return shortDayLabels[dt.getUTCDay()];
 }
 
+function planPeriod(start, end) {
+  if (!validDate(start) || !validDate(end)) return shortDate(start) || shortDate(end);
+  const last = new Date(end + 'T12:00:00Z');
+  if (start.slice(0, 7) === end.slice(0, 7)) {
+    const firstDay = Number(start.slice(-2));
+    const lastDay = last.getUTCDate();
+    return (firstDay === lastDay ? lastDay : firstDay + '–' + lastDay) + ' tháng ' + (last.getUTCMonth() + 1);
+  }
+  if (start.slice(0, 4) === end.slice(0, 4)) return shortDate(start) + ' – ' + shortDate(end);
+  return shortDate(start) + '/' + start.slice(0, 4) + ' – ' + shortDate(end) + '/' + end.slice(0, 4);
+}
+
 async function loadPlan(id, signal) {
   if (id) {
     try {
@@ -90,8 +100,8 @@ async function loadPlan(id, signal) {
   }
   const active = await api.getCurrentPlan(signal);
   if (active) return active;
-  const recent = listOf(await api.getHistory(1, signal))[0];
-  return recent ? api.getPlan(recent.id, signal) : null;
+  const draft = listOf(await api.getHistory(1, signal, 'draft')).find(item => item.endDate >= today());
+  return draft ? api.getPlan(draft.id, signal) : null;
 }
 
 export function PlannerScreen(props) {
@@ -114,9 +124,8 @@ export function PlannerScreen(props) {
 function Planner({ user, route, navigation }) {
   const scanId = route.params?.scanId;
   const client = useQueryClient();
-  const storageKey = 'veggie_plan_' + String(user.id ?? user.email).replace(/[^\w.-]/g, '_');
 
-  const [selection, setSelection] = useState(undefined);
+  const [selection, setSelection] = useState(null);
   const [screen, setScreen] = useState('plan');
   const [historyPage, setHistoryPage] = useState(1);
   const [mode, setMode] = useState('quick');
@@ -131,6 +140,7 @@ function Planner({ user, route, navigation }) {
   const [servings, setServings] = useState(1);
   const [dayDate, setDayDate] = useState(today);
   const [generation, setGeneration] = useState(null);
+  const [statusAction, setStatusAction] = useState(null);
   const [showWarnings, setShowWarnings] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [shopping, setShopping] = useState(null);
@@ -152,18 +162,6 @@ function Planner({ user, route, navigation }) {
   });
 
   useEffect(() => {
-    let live = true;
-    SecureStore.getItemAsync(storageKey)
-      .catch(() => null)
-      .then(id => {
-        if (live) setSelection(previous => (previous === undefined ? id || null : previous));
-      });
-    return () => {
-      live = false;
-    };
-  }, [storageKey]);
-
-  useEffect(() => {
     if (!route.params?.createRequestedAt) return;
     setMode(scanId ? 'custom' : 'quick');
     setScreen('create');
@@ -180,7 +178,6 @@ function Planner({ user, route, navigation }) {
   const query = useQuery({
     queryKey: ['plan', selection],
     queryFn: ({ signal }) => loadPlan(selection, signal),
-    enabled: selection !== undefined,
   });
 
   const plan = query.data;
@@ -212,7 +209,6 @@ function Planner({ user, route, navigation }) {
     const id = String(next.id);
     client.setQueryData(['plan', id], next);
     setSelection(id);
-    SecureStore.setItemAsync(storageKey, id).catch(() => {});
     setDayDate(previous => (next.days.some(item => item.date === previous) ? previous : next.days[0]?.date));
   }
 
@@ -260,7 +256,6 @@ function Planner({ user, route, navigation }) {
         } else {
           setFeedback({ activate: 'Đã áp dụng thực đơn.', stop: 'Đã dừng áp dụng.', swap: 'Đã đổi món.', edit: 'Đã lưu khẩu phần.', remove: 'Đã bỏ món.' }[type]);
         }
-        if (type === 'activate') client.invalidateQueries({ queryKey: ['current-plan-home'] });
       } else if (type === 'log') {
         await client.invalidateQueries({ queryKey: ['diary', day?.date] });
         setFeedback('Đã ghi nhận bữa ăn.');
@@ -277,6 +272,7 @@ function Planner({ user, route, navigation }) {
         }));
       }
       if (['generate', 'activate', 'stop', 'swap', 'edit', 'remove'].includes(type)) {
+        client.invalidateQueries({ queryKey: ['plan', null] });
         client.invalidateQueries({ queryKey: ['plan-history'] });
         client.invalidateQueries({ queryKey: ['current-plan-home'] });
       }
@@ -315,6 +311,12 @@ function Planner({ user, route, navigation }) {
     }, [screen, backToPlan])
   );
 
+  const showCurrent = () => {
+    setSelection(null);
+    setDayDate(today());
+    changeScreen('plan');
+  };
+
   const startNew = () => {
     navigation.setParams({ scanId: undefined, createRequestedAt: undefined });
     setMode('quick');
@@ -324,13 +326,6 @@ function Planner({ user, route, navigation }) {
     setSelectedMeal(null);
     navigation.navigate('ChatTab', { planId: plan.id, planDate: day.date, mealType: meal?.mealType });
   };
-  const confirmStatus = active => Alert.alert(
-    active ? 'Dùng thực đơn này?' : 'Dừng áp dụng?',
-    active ? 'Nếu trùng ngày, thực đơn đang dùng sẽ dừng áp dụng.' : 'Thực đơn và nhật ký vẫn được lưu.',
-    [{ text: 'Quay lại', style: 'cancel' }, { text: active ? 'Dùng thực đơn' : 'Dừng', onPress: () => run(active ? 'activate' : 'stop') }],
-    { cancelable: true }
-  );
-
   const openRecipe = recipeId => navigation.navigate('RecipeDetail', { recipeId });
   const details = generation?.id === plan?.id ? generation : null;
   const generationPending = busy && mutation.variables?.type === 'generate';
@@ -465,7 +460,7 @@ function Planner({ user, route, navigation }) {
                   onChangeText={setNote} multiline maxLength={500} editable={!busy} />}
               </>
             )}
-            <Button variant="ink" icon={quick ? Zap : undefined} title={quick ? 'Tạo thực đơn ' + dayCount + ' ngày' : 'Tạo thực đơn'}
+            <Button variant="primary" icon={quick ? Zap : undefined} title={quick ? 'Tạo thực đơn ' + dayCount + ' ngày' : 'Tạo thực đơn'}
               loading={generationPending} disabled={busy || !rangeOk || !profile.data || profile.isError}
               onPress={() => run('generate')} />
             {generationPending ? <Pending label="Veggie đang xếp bữa…" /> : null}
@@ -604,34 +599,25 @@ function Planner({ user, route, navigation }) {
           ) : (
             <>
               <View style={s.planMasthead}>
+                {selection && plan.status !== 'active' && (
+                  <Button title="Về thực đơn hiện hành" size="sm" variant="ghost" disabled={busy} onPress={showCurrent} />
+                )}
                 <View style={ui.between}>
-                  <View style={ui.row}>
-                    <Badge
-                      label={statusMeta.label}
-                      tone={statusMeta.expired ? 'warm' : plan.status === 'active' ? 'soft' : 'neutral'}
-                    />
-                    <Text style={ui.small}>{planDays.length} ngày</Text>
+                  <View style={ui.fill}>
+                    <Text accessibilityRole="header" style={s.planHeadline}>
+                      {planPeriod(plan.startDate, plan.endDate)}
+                    </Text>
+                    <Text style={ui.small}>{statusMeta.label} · {planDays.length} ngày</Text>
                   </View>
-                  {plan.status !== 'active' && plan.endDate >= today() && hasMeals ? (
-                    <Button
-                      title="Áp dụng"
-                      size="sm"
-                      variant="primary"
-                      disabled={busy}
-                      onPress={() => confirmStatus(true)}
-                    />
+                  {plan.status === 'active' && !statusMeta.expired ? (
+                    <IconButton label="Tùy chọn thực đơn" icon={MoreHorizontal} disabled={busy}
+                      onPress={() => setStatusAction('stop')} />
+                  ) : plan.status !== 'active' && plan.endDate >= today() && hasMeals ? (
+                    <Button title="Áp dụng" size="sm" disabled={busy} onPress={() => setStatusAction('activate')} />
                   ) : null}
                 </View>
 
-                <Text accessibilityRole="header" style={s.planHeadline}>
-                  {shortDate(plan.startDate)} – {shortDate(plan.endDate)}
-                </Text>
-
-                {statusMeta.expired ? (
-                  <Notice warning>
-                    Thực đơn đã kết thúc.
-                  </Notice>
-                ) : null}
+                <WeekRail days={planDays} index={selectedIndex} disabled={busy} select={setDayDate} />
 
                 <View style={s.utilityStrip}>
                   <Pressable
@@ -640,10 +626,9 @@ function Planner({ user, route, navigation }) {
                     onPress={() => run('shop')}
                     style={s.utilLink}
                   >
-                    <ShoppingBasket size={16} color={c.terracotta} strokeWidth={1.9} />
+                    <ShoppingBasket size={16} color={c.inkSoft} strokeWidth={1.9} />
                     <Text style={s.utilLinkText}>Đi chợ</Text>
                   </Pressable>
-                  <View style={s.utilDot} />
                   <Pressable
                     accessibilityRole="button"
                     disabled={busy}
@@ -651,15 +636,24 @@ function Planner({ user, route, navigation }) {
                     style={s.utilLink}
                   >
                     <MessageCircle size={16} color={c.inkSoft} strokeWidth={1.9} />
-                    <Text style={[s.utilLinkText, { color: c.inkSoft }]}>Hỏi ngày này</Text>
+                    <Text style={s.utilLinkText}>Hỏi Veggie</Text>
                   </Pressable>
-                  {plan.status === 'active' && !statusMeta.expired ? (
-                    <Pressable accessibilityRole="button" disabled={busy} onPress={() => confirmStatus(false)} style={s.utilLink}>
-                      <Text style={s.utilLinkText}>Dừng</Text>
-                    </Pressable>
-                  ) : null}
                 </View>
               </View>
+
+              {statusAction && (
+                <Sheet visible title={statusAction === 'stop' ? 'Dừng thực đơn này?' : 'Dùng thực đơn này?'}
+                  close={() => setStatusAction(null)}>
+                  <Text style={ui.body}>{statusAction === 'stop' ? 'Bạn vẫn có thể xem lại thực đơn và nhật ký.'
+                    : 'Nếu trùng ngày, thực đơn đang dùng sẽ dừng áp dụng.'}</Text>
+                  <Button title={statusAction === 'stop' ? 'Dừng áp dụng' : 'Dùng thực đơn'}
+                    variant={statusAction === 'stop' ? 'danger' : 'primary'} disabled={busy}
+                    onPress={() => {
+                      setStatusAction(null);
+                      run(statusAction);
+                    }} />
+                </Sheet>
+              )}
 
               {details?.warnings?.length ? (
                 <View style={ui.group}>
@@ -675,21 +669,11 @@ function Planner({ user, route, navigation }) {
                 </View>
               ) : null}
 
-              {/* Full-Width 7-Day Grid (ZERO 7th-day cutoff!) */}
-              <WeekRail days={planDays} day={day} index={selectedIndex} disabled={busy} select={setDayDate} />
-
-              {/* Single Elevated Card: Today's Selected Day Summary & Meals */}
               <View style={ui.card}>
                 <View style={ui.between}>
                   <View style={ui.fill}>
                     <Text style={s.selectedDayTitle}>
                       {dayFormat.format(new Date(day.date + 'T12:00:00Z'))}, {shortDate(day.date)}
-                    </Text>
-                    <Text style={s.dayMacroSummary}>
-                      {number(day.total?.kcal, 'kcal')}
-                      {day.kcalTarget > 0 ? ` / ${number(day.kcalTarget, 'kcal')}` : ''}
-                      {'  ·  '}Đạm {number(day.total?.proteinG, 'g')}
-                      {'  ·  '}Carb {number(day.total?.carbG, 'g')}
                     </Text>
                   </View>
                   {canLogDay ? (
@@ -704,6 +688,19 @@ function Planner({ user, route, navigation }) {
                   ) : null}
                 </View>
 
+                <View style={s.dayMetrics}>
+                  <View style={[s.dayMetric, s.energyMetric]}>
+                    <Text style={ui.small}>Năng lượng</Text>
+                    <Text style={s.metricValue}>{number(day.total?.kcal, 'kcal')}</Text>
+                    {day.kcalTarget > 0 && <Text style={ui.small}>Mục tiêu {number(day.kcalTarget, 'kcal').replace(/ (?=kcal$)/, '\u00a0')}</Text>}
+                  </View>
+                  <View style={s.dayMetric}>
+                    <Text style={ui.small}>Chất đạm</Text>
+                    <Text style={s.metricValue}>{number(day.total?.proteinG, 'g')}</Text>
+                    <Text style={ui.small}>Carb {number(day.total?.carbG, 'g')}</Text>
+                  </View>
+                </View>
+
                 {canLogDay && diary.data?.date === day.date && meals.length > 0 ? (
                   <View style={s.progressRow}>
                     <View style={s.progressStrip} importantForAccessibility="no-hide-descendants">
@@ -715,83 +712,70 @@ function Planner({ user, route, navigation }) {
                   </View>
                 ) : null}
 
-                <View style={ui.divider} />
+              </View>
 
-                {!meals.length ? (
-                  <Empty title="Chưa xếp bữa cho ngày này" icon={Utensils} />
-                ) : (
-                  <View>
-                    {meals.map((meal, idx) => {
-                      const done = logged.has(String(meal.id));
-                      const tone = mealTones[meal.mealType] || mealTones.lunch;
-                      const canLogMeal =
-                        !busy &&
-                        !done &&
-                        diary.data?.date === day.date &&
-                        !diary.isError &&
-                        day.date <= today() &&
-                        ['active', 'completed'].includes(plan.status);
-                      const photo = imgUrl(meal.recipeImageUrl || meal.imageUrl);
+              {!meals.length ? (
+                <Empty title="Chưa xếp bữa cho ngày này" icon={Utensils} />
+              ) : (
+                <View style={s.mealStack}>
+                  {meals.map(meal => {
+                    const done = logged.has(String(meal.id));
+                    const tone = mealTones[meal.mealType] || mealTones.lunch;
+                    const canLogMeal = canLogDay && diary.data?.date === day.date && !diary.isError
+                      && ['active', 'completed'].includes(plan.status);
+                    const recording = busy && mutation.variables?.type === 'log' && mutation.variables?.item?.id === meal.id;
+                    const mealLabel = mealNames[meal.mealType] || 'Bữa ăn';
 
-                      return (
-                        <View
-                          key={meal.id}
-                          style={[s.mealRow, idx === meals.length - 1 && { borderBottomWidth: 0 }]}
+                    return (
+                      <View key={meal.id} style={s.mealRow}>
+                        <View style={[s.mealHeader, { backgroundColor: tone.bg }]}>
+                          <View style={[s.mealDot, { backgroundColor: tone.fill }]} />
+                          <Text accessibilityRole="header" style={[s.mealSession, { color: tone.text }]}>
+                            {mealLabel}
+                          </Text>
+                        </View>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={'Xem công thức ' + meal.recipeTitle}
+                          onPress={() => openRecipe(meal.recipeId)}
+                          style={({ pressed }) => [s.mealPress, pressed && { opacity: 0.74 }]}
                         >
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={'Xem công thức ' + meal.recipeTitle}
-                            onPress={() => openRecipe(meal.recipeId)}
-                            style={s.mealPress}
-                          >
-                            <View style={[s.mealThumbnail, { backgroundColor: tone.bg }]}>
-                              <Utensils size={16} color={tone.text} />
-                              {photo ? <Image key={photo} source={{ uri: photo }} resizeMode="cover" resizeMethod="resize"
-                                style={[StyleSheet.absoluteFill, { borderRadius: r.sm }]} /> : null}
+                          <FoodImage uri={meal.recipeImageUrl || meal.imageUrl} title={meal.recipeTitle}
+                            style={[s.mealThumbnail, { backgroundColor: tone.bg }]} />
+                          <View style={[ui.fill, { gap: 5 }]}>
+                            <Text style={s.mealDishTitle}>{meal.recipeTitle}</Text>
+                            <View style={s.mealStats}>
+                              {meal.servings != null && <Text style={s.mealMeta}>{number(meal.servings, 'phần')}</Text>}
+                              {meal.nutrition?.kcal != null && <Text style={s.mealMeta}>{number(meal.nutrition.kcal, 'kcal')}</Text>}
+                              {meal.nutrition?.proteinG != null && <Text style={s.mealMeta}>{number(meal.nutrition.proteinG, 'g')} đạm</Text>}
                             </View>
-                            <View style={[ui.fill, { gap: 3 }]}>
-                            <View style={ui.row}>
-                              <View style={[s.mealDot, { backgroundColor: tone.fill }]} />
-                              <Text style={[s.mealSession, { color: tone.text }]}>
-                                {mealNames[meal.mealType] || 'Bữa ăn'}
-                              </Text>
-                            </View>
-                            <Text style={s.mealDishTitle} numberOfLines={2}>
-                              {meal.recipeTitle}
-                            </Text>
-                            <Text style={s.mealMeta}>
-                              {number(meal.servings, 'phần')}  ·  {number(meal.nutrition?.kcal, 'kcal')}
-                              {meal.nutrition?.proteinG != null ? `  ·  ${number(meal.nutrition.proteinG, 'g')} đạm` : ''}
-                            </Text>
-                            </View>
-                          </Pressable>
+                          </View>
+                        </Pressable>
 
-                          <IconButton label={'Tùy chọn ' + meal.recipeTitle} icon={MoreHorizontal} tone="plain"
+                        <View style={s.mealFooter}>
+                          <View style={ui.fill}>
+                            {done ? (
+                              <View style={s.mealLogStatus} accessibilityLiveRegion="polite">
+                                <Check size={16} color={c.primary} strokeWidth={2.3} />
+                                <Text style={s.mealLogText}>Đã ghi nhận</Text>
+                              </View>
+                            ) : canLogMeal ? (
+                              <Button title="Ghi đã ăn" size="sm" icon={Plus} variant="secondary"
+                                style={s.mealLogButton} loading={recording} disabled={busy}
+                                onPress={() => run('log', { item: meal })} />
+                            ) : null}
+                          </View>
+                          <IconButton label={'Tùy chọn ' + mealLabel.toLowerCase()} icon={MoreHorizontal}
                             disabled={busy} onPress={() => {
                               setServings(Number(meal.servings) || 1);
                               setSelectedMeal(meal);
                             }} />
-
-                          {(done || canLogMeal) ? (
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={done ? 'Đã ghi nhận' : 'Ghi nhận đã ăn ' + meal.recipeTitle}
-                              disabled={!canLogMeal}
-                              onPress={() => run('log', { item: meal })}
-                              style={[s.mealCheckBtn, done && s.mealCheckDone]}
-                            >
-                              {done ? <Check size={14} color={c.ink} strokeWidth={2.4} /> : null}
-                              <Text style={[s.mealCheckText, done && { fontFamily: font.semi }]}>
-                                {done ? 'Đã ăn' : 'Ghi bữa'}
-                              </Text>
-                            </Pressable>
-                          ) : null}
                         </View>
-                      );
-                    })}
-                  </View>
-                )}
-              </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
               {selectedMeal ? (
                 <Sheet visible title={selectedMeal.recipeTitle} close={() => setSelectedMeal(null)}>
                   <Button title="Hỏi Veggie về bữa này" icon={MessageCircle} onPress={() => askAbout(selectedMeal)} />
@@ -833,64 +817,64 @@ function Planner({ user, route, navigation }) {
   );
 }
 
-// 7-day plan fits 100% inside viewport with flex:1 columns; >7 days shows explicit scroll affordance
-function WeekRail({ days, day, index, disabled, select }) {
+function WeekRail({ days, index, disabled, select }) {
   const scroll = useRef(null);
-  const { width, fontScale } = useWindowDimensions();
+  const [railWidth, setRailWidth] = useState(0);
+  const { fontScale } = useWindowDimensions();
   const currentToday = today();
-  const fitAll = days.length <= 7 && (Math.min(width, 660) - 36) / days.length >= 50 && fontScale <= 1.25;
+  const weekStart = index - index % 7;
+  const week = days.slice(weekStart, weekStart + 7);
+  const cellWidth = Math.max(44, Math.ceil(fontScale * 34));
+  const compact = fontScale > 1.15 && railWidth > 0 && railWidth < week.length * 34 * fontScale;
 
   const revealSelection = useCallback(() => {
-    if (!fitAll) {
-      scroll.current?.scrollTo({ x: Math.max(0, (index - 2) * 52), animated: false });
-    }
-  }, [fitAll, index]);
+    scroll.current?.scrollTo({ x: Math.max(0, (index % 7 - 2) * cellWidth), animated: false });
+  }, [index, cellWidth]);
 
   useEffect(revealSelection, [revealSelection]);
 
   const renderItem = entry => {
-    const selected = entry.date === day.date;
+    const selected = entry.date === days[index].date;
     const isToday = entry.date === currentToday;
     return (
       <Pressable
         key={entry.date}
         accessibilityRole="button"
-        accessibilityLabel={'Ngày ' + shortDate(entry.date)}
+        accessibilityLabel={'Ngày ' + shortDate(entry.date) + (isToday ? ', hôm nay' : '')}
         accessibilityState={{ selected, disabled }}
         disabled={disabled}
         style={[
           s.dayCell,
-          fitAll ? { flex: 1 } : { width: 48 },
+          compact ? { width: cellWidth } : s.dayColumn,
           selected && s.dayCellSelected,
         ]}
         onPress={() => select(entry.date)}
       >
         <Text style={[s.dayCode, selected && s.dayTextSelected]}>{weekdayCode(entry.date)}</Text>
         <Text style={[s.dayNumber, selected && s.dayTextSelected]}>{entry.date.slice(-2)}</Text>
-        {isToday ? <View style={[s.todayDot, selected && { backgroundColor: '#FFFEFA' }]} /> : null}
+        <View style={[s.todayDot, !isToday && { opacity: 0 }, selected && { backgroundColor: c.lime }]} />
       </Pressable>
     );
   };
 
-  if (fitAll) {
-    return <View style={s.weekGrid}>{days.map(renderItem)}</View>;
-  }
-
   return (
-    <View style={{ gap: 4 }}>
-      <View style={ui.between}>
-        <Text style={ui.small}>Ngày {index + 1}/{days.length}</Text>
-        <Text style={ui.small}>Vuốt ngang ›</Text>
-      </View>
-      <ScrollView
-        ref={scroll}
-        onContentSizeChange={revealSelection}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 6 }}
-      >
-        {days.map(renderItem)}
-      </ScrollView>
+    <View onLayout={event => setRailWidth(event.nativeEvent.layout.width)}>
+      {days.length > 7 && (
+        <View style={ui.between}>
+          <IconButton label="Tuần trước" icon={ChevronLeft}
+            disabled={disabled || weekStart === 0} onPress={() => select(days[weekStart - 7].date)} />
+          <Text style={[ui.small, s.weekLabel]}>Tuần {Math.floor(index / 7) + 1}/{Math.ceil(days.length / 7)}</Text>
+          <IconButton label="Tuần sau" icon={ChevronRight}
+            disabled={disabled || weekStart + 7 >= days.length} onPress={() => select(days[weekStart + 7].date)} />
+        </View>
+      )}
+      {compact ? (
+        <ScrollView ref={scroll} onContentSizeChange={revealSelection} horizontal>
+          {week.map(renderItem)}
+        </ScrollView>
+      ) : (
+        <View style={s.weekGrid}>{week.map(renderItem)}</View>
+      )}
     </View>
   );
 }
@@ -904,90 +888,34 @@ const s = StyleSheet.create({
   quickDays: { flexDirection: 'row', gap: 8 },
   quickDay: { flex: 1, minHeight: 52, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 4,
     borderWidth: 1, borderColor: c.line, borderRadius: r.md, overflow: 'hidden' },
-  quickDaySelected: { borderColor: c.primary, backgroundColor: c.primaryLight },
-  mealPress: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  mealThumbnail: { width: 39, height: 39, alignItems: 'center', justifyContent: 'center', borderRadius: r.sm, overflow: 'hidden' },
+  quickDaySelected: { borderColor: c.primary, backgroundColor: c.lime },
+  mealPress: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 8 },
+  mealThumbnail: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center', borderRadius: r.sm, overflow: 'hidden' },
   planMasthead: {
-    gap: 7,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    backgroundColor: c.primarySoft,
-    borderRadius: r.xl,
+    gap: 10, paddingHorizontal: 12, paddingTop: 12, paddingBottom: 3,
+    backgroundColor: c.surfaceElevated, borderRadius: r.xl,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: c.line,
   },
   planHeadline: {
-    fontFamily: font.serifBold,
-    fontSize: 26,
-    lineHeight: 34,
-    color: c.ink,
-    fontVariant: ['tabular-nums'],
-    includeFontPadding: false,
+    fontFamily: font.serifBold, fontSize: 23, lineHeight: 30, color: c.ink, includeFontPadding: false,
   },
-  utilityStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingTop: 1,
-  },
+  utilityStrip: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line },
   utilLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 44,
+    flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center',
+    minHeight: 46, gap: 7, paddingHorizontal: 3, paddingVertical: 4,
   },
-  utilLinkText: {
-    fontFamily: font.semi,
-    fontSize: 13.5,
-    color: c.terracotta,
-    includeFontPadding: false,
-  },
-  utilDot: {
-    width: 3,
-    height: 3,
-    borderRadius: 1.5,
-    backgroundColor: c.lineStrong,
-  },
-  weekGrid: {
-    flexDirection: 'row',
-    gap: 5,
-  },
+  utilLinkText: { flexShrink: 1, fontFamily: font.semi, fontSize: 13.5, color: c.inkSoft, includeFontPadding: false },
+  weekGrid: { flexDirection: 'row', gap: 2 },
+  weekLabel: { flexShrink: 1, textAlign: 'center' },
+  dayColumn: { flex: 1, minWidth: 0, maxWidth: 57 },
   dayCell: {
-    minHeight: 53,
-    paddingVertical: 7,
-    borderRadius: r.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: c.lineStrong,
-    backgroundColor: c.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
+    minHeight: 52, paddingVertical: 5, alignItems: 'center', justifyContent: 'center', borderRadius: r.pill, gap: 1,
   },
-  dayCellSelected: {
-    backgroundColor: c.ink,
-    borderColor: c.ink,
-  },
-  dayCode: {
-    fontFamily: font.regular,
-    fontSize: 11,
-    color: c.muted,
-    includeFontPadding: false,
-  },
-  dayNumber: {
-    fontFamily: font.medium,
-    fontSize: 15,
-    color: c.ink,
-    fontVariant: ['tabular-nums'],
-    includeFontPadding: false,
-  },
-  dayTextSelected: {
-    color: '#FFFEFA',
-  },
-  todayDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: c.terracotta,
-    marginTop: 1,
-  },
+  dayCellSelected: { backgroundColor: c.primaryDark },
+  dayCode: { fontFamily: font.regular, fontSize: 11, color: c.muted, includeFontPadding: false },
+  dayNumber: { fontFamily: font.semi, fontSize: 16, color: c.ink, fontVariant: ['tabular-nums'], includeFontPadding: false },
+  dayTextSelected: { color: c.surfaceElevated },
+  todayDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: c.primary, marginTop: 1 },
   selectedDayTitle: {
     fontFamily: font.serifBold,
     fontSize: 17.5,
@@ -995,13 +923,16 @@ const s = StyleSheet.create({
     textTransform: 'capitalize',
     includeFontPadding: false,
   },
-  dayMacroSummary: {
-    fontFamily: font.regular,
-    fontSize: 12.5,
-    color: c.muted,
+  dayMetrics: { flexDirection: 'row', paddingVertical: 10, backgroundColor: c.primarySoft, borderRadius: r.md },
+  dayMetric: { flex: 1, minWidth: 0, gap: 3, paddingHorizontal: 12 },
+  energyMetric: { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: c.lineStrong },
+  metricValue: {
+    fontFamily: font.semi,
+    fontSize: 17,
+    lineHeight: 24,
+    color: c.ink,
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
-    marginTop: 2,
   },
   progressStrip: {
     flex: 1,
@@ -1018,21 +949,20 @@ const s = StyleSheet.create({
   progressSegDone: {
     backgroundColor: c.lime,
   },
-  mealRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 13,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: c.line,
-  },
+  mealStack: { gap: 10 },
+  mealRow: { borderRadius: r.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: c.line,
+    backgroundColor: c.surfaceElevated, overflow: 'hidden' },
+  mealHeader: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 6 },
+  mealStats: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, rowGap: 3 },
+  mealFooter: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 12, paddingRight: 6, paddingBottom: 4 },
   mealDot: {
     width: 7,
     height: 7,
     borderRadius: 3.5,
   },
   mealSession: {
-    fontFamily: font.medium,
+    flexShrink: 1,
+    fontFamily: font.semi,
     fontSize: 12,
     includeFontPadding: false,
   },
@@ -1050,27 +980,9 @@ const s = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
   },
-  mealCheckBtn: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    borderRadius: r.pill,
-    borderWidth: 1,
-    borderColor: c.lineStrong,
-    backgroundColor: 'transparent',
-  },
-  mealCheckDone: {
-    backgroundColor: c.lime,
-    borderColor: c.lime,
-  },
-  mealCheckText: {
-    fontFamily: font.regular,
-    fontSize: 12,
-    color: c.ink,
-    includeFontPadding: false,
-  },
+  mealLogButton: { alignSelf: 'flex-start', maxWidth: '100%', minHeight: 44, backgroundColor: c.limeSoft },
+  mealLogStatus: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
+  mealLogText: { flexShrink: 1, fontFamily: font.semi, fontSize: 13, color: c.primary },
   aisleHeader: {
     flexDirection: 'row',
     alignItems: 'center',

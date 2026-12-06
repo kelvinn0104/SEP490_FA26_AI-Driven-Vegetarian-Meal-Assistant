@@ -40,10 +40,13 @@ export function EditPost({ id, go, user }) {
     (signal) => request(`/community/posts/${id}`, undefined, undefined, signal),
     [id],
   );
-  return <State resource={resource}>
+  return <State resource={resource} heading="h1">
     {resource.data?.canEdit
       ? <CreatePost go={go} user={user} editPost={resource.data} />
-      : resource.data && <Notice error>Bạn không thể sửa bài viết này.</Notice>}
+      : <section className="vp-empty">
+          <h1>Bạn không thể sửa bài viết này</h1>
+          <Button secondary onClick={() => go("community")}>Về cộng đồng</Button>
+        </section>}
   </State>;
 }
 
@@ -281,7 +284,7 @@ export function CreatePost({ go, user, video = false, editPost = null, close, to
           type="text"
           className="vp-compose-title-input"
           aria-label="Tiêu đề bài viết hoặc tên món"
-          placeholder={mode === "recipe" ? "Tên món chay của bạn (ví dụ: Đậu hũ sốt nấm đông cô)…" : "Tiêu đề ngắn gọn (không bắt buộc)…"}
+          placeholder={mode === "recipe" ? "Tên món của bạn" : "Tiêu đề (không bắt buộc)"}
           maxLength={200}
           value={draft.title}
           disabled={busy}
@@ -302,10 +305,10 @@ export function CreatePost({ go, user, video = false, editPost = null, close, to
           maxLength={20000}
           placeholder={
             mode === "recipe"
-              ? "Viết nguyên liệu, các bước làm và mẹo nhỏ từ căn bếp của bạn… (hỗ trợ Markdown: ## Tiêu đề, - gạch đầu dòng)"
+              ? "Nguyên liệu và cách làm…"
               : mode === "video"
                 ? "Giới thiệu ngắn về video nấu chay của bạn…"
-                : "Bạn muốn chia sẻ câu chuyện, mẹo bếp hay món chay nào hôm nay?"
+                : "Bạn muốn chia sẻ gì?"
           }
           value={draft.content}
           disabled={busy}

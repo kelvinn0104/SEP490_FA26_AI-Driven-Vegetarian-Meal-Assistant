@@ -32,16 +32,16 @@ export function RecipeRoll({ resource, open }) {
   return (
     <section className="vp-recipe-roll" data-rolling={rolling || undefined} aria-labelledby={titleId}>
       <div className="vp-roll-copy">
-        <h2 id={titleId}>Hôm nay <em>ăn gì?</em></h2>
+        <h2 id={titleId}>Hôm nay ăn gì?</h2>
         <div className="vp-roll-result" role="status">
           {rolling ? <p>Veggie đang chọn món…</p> : pick ? (
             <div key={pick.id} className="vp-roll-reveal">
               <strong>{pick.title}</strong>
-              <span>{pick.kcalPerServing > 0 ? `${amount(pick.kcalPerServing)} kcal / phần` : ""}</span>
+              {pick.kcalPerServing > 0 && <span>{amount(pick.kcalPerServing)} kcal / phần</span>}
             </div>
           ) : (
-            <p>{resource.error ? "Chưa tải được kho món." : resource.loading || recipes.length
-              ? "Để Veggie bốc cho bạn một món." : "Kho món chưa có công thức."}</p>
+            <p>{resource.error ? "Chưa tải được kho món." : resource.loading ? "Đang tải kho món…" : recipes.length
+              ? "Chọn ngẫu nhiên từ kho công thức." : "Kho món chưa có công thức."}</p>
           )}
         </div>
         <div className="vp-roll-actions">
@@ -57,7 +57,7 @@ export function RecipeRoll({ resource, open }) {
       </div>
       <div className="vp-roll-stage" aria-hidden="true">
         <div className="vp-roll-plate" key={pick?.id ?? "empty"} data-picked={!!pick || undefined}>
-          {photo ? <img src={photo} alt="" onError={(event) => { event.currentTarget.hidden = true; }} /> : null}
+          {photo ? <img src={photo} alt="" width="240" height="240" loading="lazy" onError={(event) => { event.currentTarget.hidden = true; }} /> : null}
           <CookingPot size={38} strokeWidth={1.35} />
         </div>
         <span className="vp-roll-lid" />

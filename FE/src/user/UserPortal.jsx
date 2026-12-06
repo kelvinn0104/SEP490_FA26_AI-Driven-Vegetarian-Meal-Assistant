@@ -115,23 +115,23 @@ const protectedScreens = [
 ];
 const guestCopy = {
   planner: [
-    "Lên thực đơn, bớt nghĩ mỗi bữa.",
+    "Thực đơn của bạn",
     "Lưu hồ sơ và chọn số ngày. Thực đơn được tạo theo nhu cầu và dị ứng của bạn.",
   ],
   chatbot: [
-    "Bạn muốn hỏi gì về bữa chay?",
+    "Trợ lý bếp chay",
     "Đăng nhập để hỏi trợ lý và xem lại những cuộc trò chuyện của bạn.",
   ],
   scan: [
-    "Có gì trong bếp, nấu món đó.",
+    "Quét nguyên liệu",
     "Đăng nhập để quét ảnh nguyên liệu và nhận gợi ý món phù hợp với dị ứng của bạn.",
   ],
   "user-collection": [
-    "Giữ lại món bạn muốn nấu.",
+    "Món đã lưu",
     "Đăng nhập để lưu công thức và mở lại trên các thiết bị của bạn.",
   ],
   "user-profile": [
-    "Bắt đầu từ nhu cầu của bạn.",
+    "Hồ sơ sức khỏe",
     "Hồ sơ sức khỏe và dị ứng giúp điều chỉnh thực đơn. Bạn có thể cập nhật bất cứ lúc nào.",
   ],
 };
@@ -157,7 +157,6 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
   });
   const dark = theme === "dark";
   const tab = activeTab(screen);
-  const navTab = !user && tab === "discover" ? "home" : tab;
   const themeLabel = dark ? "Bật giao diện sáng" : "Bật giao diện tối";
   const toggleTheme = () => {
     const next = dark ? "light" : "dark";
@@ -170,7 +169,7 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
   };
   const links = [
     ...(user ? [["home", "Hôm nay"]] : []),
-    [user ? "discover" : "home", "Khám phá"],
+    ["discover", "Khám phá"],
     ["planner", "Thực đơn"],
     ["community", "Cộng đồng"],
   ];
@@ -235,8 +234,8 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
     }
   };
   const gate = guestCopy[screen] || [
-    "Một góc bếp của riêng bạn.",
-    "Đăng nhập để lưu món, quản lý bài viết và theo dõi những bữa ăn của bạn.",
+    "Đăng nhập để tiếp tục",
+    "Bạn cần tài khoản để dùng tính năng này.",
   ];
   let content;
   const routeParams = new URLSearchParams(routeSearch);
@@ -253,7 +252,6 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
         {["planner", "create-plan", "chatbot"].includes(screen)
           ? <span className="vp-veggie-gate"><VeggieMascot pose="happy" /></span>
           : <Leaf size={36} />}
-        <span className="vp-eyebrow">Không gian của bạn</span>
         <h1>{gate[0]}</h1>
         <p>{gate[1]}</p>
         <div className="vp-actions">
@@ -359,6 +357,7 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
       <PostDetail
         key={`${screen}:${routeSearch}:${user?.id || "guest"}`}
         id={routeId}
+        video={screen === "video-detail"}
         go={go}
         user={user}
         flash={flash}
@@ -402,6 +401,7 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
                 className="vp-brand"
                 href="/"
                 onClick={(e) => {
+                  if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
                   e.preventDefault();
                   go("home");
                 }}
@@ -415,11 +415,12 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
                     key={id}
                     href={id === "home" ? "/" : "/" + id}
                     aria-current={
-                      navTab === id
+                      tab === id
                         ? "page"
                         : undefined
                     }
                     onClick={(e) => {
+                      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
                       e.preventDefault();
                       go(id);
                     }}
@@ -507,13 +508,13 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
             <a
               href="/"
               onClick={(e) => {
+                if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
                 e.preventDefault();
                 go("home");
               }}
             >
               <Leaf size={18} /> VeggieAI
             </a>
-            <p>Ăn chay mỗi ngày, theo cách của bạn.</p>
             <span>Thông tin dinh dưỡng mang tính tham khảo.</span>
           </footer>
           <BottomNav screen={screen} go={go} user={user} />

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
-import { LogOut, UserRound } from 'lucide-react-native';
+import { Bookmark, CalendarDays, LogOut, MessageCircle, UserRound } from 'lucide-react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../../store/useAuthStore';
 import { notificationService } from '../../api/services/notificationService';
@@ -60,9 +60,9 @@ export function ProfileScreen({ navigation }) {
   const postList = listOf(myPosts.data);
   const planList = listOf(plans.data);
 
-  const savedTotal = favorites.isPending ? '—' : totalCountOf(favorites.data, savedList);
-  const postTotal = myPosts.isPending ? '—' : totalCountOf(myPosts.data, postList);
-  const planTotal = plans.isPending ? '—' : totalCountOf(plans.data, planList);
+  const savedTotal = favorites.data ? totalCountOf(favorites.data, savedList) : '—';
+  const postTotal = myPosts.data ? totalCountOf(myPosts.data, postList) : '—';
+  const planTotal = plans.data ? totalCountOf(plans.data, planList) : '—';
   return (
     <Page title="Cá nhân" tab>
       {!user ? (
@@ -74,11 +74,10 @@ export function ProfileScreen({ navigation }) {
           />
       ) : (
         <>
-          {/* Chef Identity Header directly on Giấy dó paper */}
           <View style={s.chefHeader}>
-            <Avatar name={label} uri={user.avatar} size={62} tone="terracotta" />
+            <Avatar name={label} uri={user.avatar} size={58} tone="paper" />
             <View style={[ui.fill, { gap: 3 }]}>
-              <Text style={s.chefName} numberOfLines={1}>
+              <Text style={s.chefName} numberOfLines={2}>
                 {label}
               </Text>
               {user.dietType ? <Text style={ui.small}>{dietLabel(user.dietType)}</Text> : null}
@@ -94,13 +93,13 @@ export function ProfileScreen({ navigation }) {
             </Notice>
           ) : null}
 
-          {/* Single Focal Surface: 3-Column Chef Ledger Stats */}
           <View style={s.ledgerCard}>
             <Pressable
               accessibilityRole="button"
               onPress={() => navigation.navigate('SavedRecipes')}
               style={({ pressed }) => [s.statCol, s.statDivider, pressed && { opacity: 0.7 }]}
             >
+              <Bookmark size={17} color={c.primary} />
               <Text style={s.statValue}>{savedTotal}</Text>
               <Text style={s.statLabel}>Món đã lưu</Text>
             </Pressable>
@@ -110,6 +109,7 @@ export function ProfileScreen({ navigation }) {
               onPress={() => navigation.navigate('CommunityTab', { showMyPostsAt: Date.now() })}
               style={({ pressed }) => [s.statCol, s.statDivider, pressed && { opacity: 0.7 }]}
             >
+              <MessageCircle size={17} color={c.primary} />
               <Text style={s.statValue}>{postTotal}</Text>
               <Text style={s.statLabel}>Bài chia sẻ</Text>
             </Pressable>
@@ -119,6 +119,7 @@ export function ProfileScreen({ navigation }) {
               onPress={() => navigation.navigate('PlannerTab')}
               style={({ pressed }) => [s.statCol, pressed && { opacity: 0.7 }]}
             >
+              <CalendarDays size={17} color={c.primary} />
               <Text style={s.statValue}>{planTotal}</Text>
               <Text style={s.statLabel}>Thực đơn</Text>
             </Pressable>
@@ -232,7 +233,9 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    paddingVertical: 4,
+    padding: 16,
+    borderRadius: r.xl,
+    backgroundColor: c.primaryLight,
   },
   chefName: {
     fontFamily: font.serifBold,
@@ -248,14 +251,15 @@ const s = StyleSheet.create({
     borderRadius: r.lg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: c.line,
-    paddingVertical: 15,
+    paddingVertical: 8,
     ...sh.card,
   },
   statCol: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 5,
+    paddingVertical: 6,
     paddingHorizontal: 6,
   },
   statDivider: {
@@ -263,7 +267,7 @@ const s = StyleSheet.create({
     borderRightColor: c.line,
   },
   statValue: {
-    fontFamily: font.serifBold,
+    fontFamily: font.semi,
     fontSize: 23,
     lineHeight: 29,
     color: c.ink,
@@ -274,6 +278,7 @@ const s = StyleSheet.create({
     fontFamily: font.regular,
     fontSize: 12.5,
     color: c.muted,
+    textAlign: 'center',
     includeFontPadding: false,
   },
 });
