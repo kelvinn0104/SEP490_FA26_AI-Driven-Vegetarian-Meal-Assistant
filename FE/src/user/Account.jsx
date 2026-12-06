@@ -62,6 +62,7 @@ export function Profile({ flash, go }) {
     });
   }, [stage]);
   const [saved, setSaved] = useState(false);
+  const [allergiesChanged, setAllergiesChanged] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     if (resource.data) {
@@ -129,6 +130,8 @@ export function Profile({ flash, go }) {
         },
         "PUT",
       );
+      const before = resource.data?.allergyIds || resource.data?.allergies?.map(item => item.id ?? item.allergyId) || [];
+      setAllergiesChanged(form.allergyIds.length !== before.length || form.allergyIds.some(id => !before.includes(id)));
       const updatedUser = { ...user, hasHealthProfile: true };
       setUser(updatedUser);
       setStoredUser(updatedUser);
@@ -146,12 +149,9 @@ export function Profile({ flash, go }) {
     return (
       <section className="vp-profile-complete">
         <h1>Hồ sơ đã lưu.</h1>
-        <p>Bạn có thể cập nhật bất cứ lúc nào. Chọn việc muốn làm tiếp.</p>
+        {allergiesChanged && <Notice>Đã cập nhật dị ứng. Kiểm tra các món trong thực đơn cũ trước khi dùng.</Notice>}
         <div className="vp-actions">
-          <Button onClick={() => go("discover")}>Khám phá món</Button>
-          <Button secondary onClick={() => go("planner")}>
-            Xem thực đơn
-          </Button>
+          <Button onClick={() => go("planner")}>Xem thực đơn</Button>
         </div>
         <button
           className="vp-text-button"

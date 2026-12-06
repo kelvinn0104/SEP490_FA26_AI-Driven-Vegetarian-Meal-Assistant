@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { CalendarDays, ChevronLeft, ChevronRight, Flame, Footprints, Trash2, X } from 'lucide-react-native';
+import { CalendarDays, ChevronLeft, ChevronRight, Flame, Footprints, Pencil, X } from 'lucide-react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { mealPlanService } from '../../api/services/mealPlanService';
 import { apiRequest, writeJson } from '../../api/client';
@@ -193,10 +193,15 @@ function Diary({ date, data }) {
   const [steps, setSteps] = useState(data.steps == null ? '' : String(data.steps));
   const [burned, setBurned] = useState(data.kcalBurned == null ? '' : String(data.kcalBurned));
   const [saved, setSaved] = useState('');
+  const [logEditor, setLogEditor] = useState(null);
+  const [portion, setPortion] = useState('');
+  const amount = Number(portion.trim().replace(',', '.'));
+  const validPortion = /^\d+(?:[.,]\d+)?$/.test(portion.trim()) && amount >= 0.25 && amount <= 10;
   const client = useQueryClient();
 
   const action = useMutation({
-    mutationFn: ({ id }) => {
+    mutationFn: ({ id, servings }) => {
+      if (id && servings != null) return writeJson('/nutrition/logs/' + id, { servings }, 'PATCH');
       if (id) return apiRequest('/nutrition/logs/' + id, { method: 'DELETE' });
       const energy = Number(String(burned).replace(',', '.'));
       if (
@@ -213,8 +218,9 @@ function Diary({ date, data }) {
         'PUT'
       );
     },
-    onSuccess: async (_, { id }) => {
-      setSaved(id ? 'Đã bỏ ghi nhận bữa ăn.' : 'Đã cập nhật chỉ số vận động.');
+    onSuccess: async (_, { id, servings }) => {
+      if (id) setLogEditor(null);
+      setSaved(servings != null ? 'Đã lưu khẩu phần.' : id ? 'Đã bỏ ghi nhận bữa ăn.' : 'Đã cập nhật chỉ số vận động.');
       await client.invalidateQueries({ queryKey: ['diary', date] });
     },
   });
@@ -224,7 +230,7 @@ function Diary({ date, data }) {
 
   return (
     <>
-      <Notice error>{action.error?.message}</Notice>
+      {!logEditor && <Notice error>{action.error?.message}</Notice>}
       <Notice success>{saved}</Notice>
 
       {/* Single Focal Surface: Unified Ceramic Bowl Gauge + Macros & Micronutrients */}
@@ -232,10 +238,7 @@ function Diary({ date, data }) {
         <CeramicBowlGauge
           value={consumed.kcal ?? 0}
           target={target.kcal}
-          proteinG={consumed.proteinG}
-          proteinTarget={target.proteinG}
-          carbG={consumed.carbG}
-          fatG={consumed.fatG}
+          compact
         />
 
         {data.kcalBurned > 0 || data.steps > 0 ? (
@@ -301,28 +304,47 @@ function Diary({ date, data }) {
             {data.logs.map((log, idx, arr) => {
               const tone = mealTones[log.mealType] || mealTones.lunch;
               return (
-                <View key={log.id} style={[s.logRow, idx < arr.length - 1 && s.logDivider]}>
-                  <View style={[s.mealDot, { backgroundColor: tone.fill }]} />
-                  <View style={ui.fill}>
-                    <Text style={ui.small}>
-                      {mealNames[log.mealType] || 'Bữa ăn'} · {number(log.kcalConsumed, 'kcal')}
-                      {log.servings ? ` · ${number(log.servings, 'phần')}` : ''}
-                    </Text>
-                    <Text style={s.dishTitle}>{log.recipeTitle}</Text>
+                <View key={log.id} style={idx < arr.length - 1 && s.logDivider}>
+                  <View style={s.logRow}>
+                    <View style={[s.mealDot, { backgroundColor: tone.fill }]} />
+                    <View style={ui.fill}>
+                      <Text style={ui.small}>
+                        {mealNames[log.mealType] || 'Bữa ăn'} · {number(log.kcalConsumed, 'kcal')}
+                        {log.servings ? ` · ${number(log.servings, 'phần')}` : ''}
+                      </Text>
+                      <Text style={s.dishTitle}>{log.recipeTitle}</Text>
+                    </View>
+                    <IconButton
+                      label={'Sửa khẩu phần ' + log.recipeTitle}
+                      icon={Pencil}
+                      tone="plain"
+                      disabled={action.isPending}
+                      onPress={() => {
+                        action.reset();
+                        setPortion(String(log.servings ?? ''));
+                        setLogEditor(log);
+                      }}
+                    />
                   </View>
-                  <IconButton
-                    label={'Bỏ ghi ' + log.recipeTitle}
-                    icon={Trash2}
-                    size={36}
-                    tone="plain"
-                    disabled={action.isPending}
-                    onPress={() =>
-                      Alert.alert('Bỏ ghi nhận bữa ăn?', log.recipeTitle, [
-                        { text: 'Hủy', style: 'cancel' },
-                        { text: 'Bỏ ghi', style: 'destructive', onPress: () => action.mutate({ id: log.id }) },
-                      ])
-                    }
-                  />
+                  {logEditor?.id === log.id && (
+                    <View style={ui.card}>
+                      <SectionHeader title="Sửa bữa đã ghi" detail={logEditor.recipeTitle} />
+                      <Field label="Khẩu phần đã ăn" placeholder="0,25–10" value={portion}
+                        onChangeText={setPortion} inputMode="decimal" editable={!action.isPending} />
+                      <Text style={ui.small}>Từ 0,25 đến 10 phần.</Text>
+                      <Notice error>{action.error?.message}</Notice>
+                      <Button title="Lưu khẩu phần" loading={action.isPending && action.variables?.servings != null}
+                        disabled={action.isPending || !validPortion || amount === Number(logEditor.servings)}
+                        onPress={() => action.mutate({ id: logEditor.id, servings: amount })} />
+                      <Button title="Đóng" variant="outline" disabled={action.isPending}
+                        onPress={() => { action.reset(); setLogEditor(null); }} />
+                      <Button title="Bỏ ghi nhận" variant="danger" disabled={action.isPending}
+                        onPress={() => Alert.alert('Bỏ ghi nhận bữa ăn?', logEditor.recipeTitle, [
+                          { text: 'Hủy', style: 'cancel' },
+                          { text: 'Bỏ ghi', style: 'destructive', onPress: () => action.mutate({ id: logEditor.id }) },
+                        ])} />
+                    </View>
+                  )}
                 </View>
               );
             })}

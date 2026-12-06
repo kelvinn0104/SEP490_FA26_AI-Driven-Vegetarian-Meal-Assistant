@@ -1,19 +1,26 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable } from 'react-native';
 import { Eye, EyeOff, MailCheck } from 'lucide-react-native';
 import { useMutation } from '@tanstack/react-query';
 import { AuthLayout } from './AuthLayout';
-import { Field } from '../../components/ui/Kit';
+import { Field, Notice } from '../../components/ui/Kit';
 import { Button } from '../../components/ui/Button';
 import { authService } from '../../api/services/authService';
 import { useAuthStore } from '../../store/useAuthStore';
 import { c } from '../../styles/theme';
 
-export function LoginScreen({ navigation }) {
-  const [email, setEmail] = useState('');
+export function LoginScreen({ navigation, route }) {
+  const [email, setEmail] = useState(route.params?.email || '');
   const [password, setPassword] = useState('');
   const passwordRef = useRef(null);
   const [showPwd, setShowPwd] = useState(false);
+
+  useEffect(() => {
+    if (route.params?.email && route.params?.passwordUpdated) {
+      setEmail(route.params.email);
+      setPassword('');
+    }
+  }, [route.params?.email, route.params?.passwordUpdated]);
 
   const notice = useAuthStore(state => state.notice);
   const pending = useAuthStore(state => state.pendingVerification);
@@ -63,7 +70,10 @@ export function LoginScreen({ navigation }) {
         onSubmitEditing={() => { if (canSubmit && !mutation.isPending) mutation.mutate(); }}
         secureTextEntry={!showPwd}
         value={password}
-        onChangeText={setPassword}
+        onChangeText={value => {
+          setPassword(value);
+          if (route.params?.passwordUpdated) navigation.setParams({ passwordUpdated: undefined });
+        }}
         rightAction={
           <Pressable
             accessibilityRole="button"
@@ -75,12 +85,15 @@ export function LoginScreen({ navigation }) {
           </Pressable>
         }
       />
+      {route.params?.passwordUpdated && <Notice success>Đã đặt lại mật khẩu. Đăng nhập bằng mật khẩu mới.</Notice>}
       <Button
         title="Đăng nhập"
         loading={mutation.isPending}
         disabled={!canSubmit}
         onPress={() => mutation.mutate()}
       />
+      <Button title="Quên mật khẩu?" size="sm" variant="ghost" disabled={mutation.isPending}
+        onPress={() => navigation.navigate('PasswordReset', { email: address })} />
       <Button
         title="Chưa có tài khoản? Đăng ký"
         variant="ghost"

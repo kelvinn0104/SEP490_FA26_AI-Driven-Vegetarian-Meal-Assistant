@@ -10,6 +10,7 @@ import {
   PageControls,
   NutrientMeter,
   EnergyGauge,
+  Dialog,
 } from "./ui";
 import {
   amount,
@@ -253,6 +254,10 @@ export function Nutrition({ initialDate, go, flash }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [activity, setActivity] = useState({ steps: "", kcalBurned: "" });
+  const [logEditor, setLogEditor] = useState(null);
+  const [portion, setPortion] = useState("");
+  const portionValue = Number(portion.trim().replace(",", "."));
+  const validPortion = /^\d+(?:[.,]\d+)?$/.test(portion.trim()) && portionValue >= 0.25 && portionValue <= 10;
   useEffect(() => {
     if (data)
       setActivity({
@@ -289,7 +294,7 @@ export function Nutrition({ initialDate, go, flash }) {
           />
         </label>
       </PageHeading>
-      {error && <Notice error>{error}</Notice>}
+      {error && !logEditor && <Notice error>{error}</Notice>}
       <State resource={resource}>
         {data && (
           <>
@@ -353,20 +358,14 @@ export function Nutrition({ initialDate, go, flash }) {
                           {amount(log.kcalConsumed)} kcal
                         </p>
                       </div>
-                      <button
-                        className="vp-text-button"
-                        disabled={busy}
-                        onClick={() =>
-                          act(() =>
-                            request(
-                              `/nutrition/logs/${log.id}`,
-                              undefined,
-                              "DELETE",
-                            ),
-                          )
-                        }
-                      >
-                        Bỏ ghi nhận
+                      <button type="button" className="vp-text-button" disabled={busy}
+                        aria-label={`Sửa khẩu phần ${log.recipeTitle}`}
+                        onClick={() => {
+                          setPortion(String(log.servings ?? ""));
+                          setLogEditor(log);
+                          setError("");
+                        }}>
+                        Sửa khẩu phần
                       </button>
                     </article>
                   ))
@@ -437,6 +436,36 @@ export function Nutrition({ initialDate, go, flash }) {
           </>
         )}
       </State>
+      {logEditor && (
+        <Dialog title="Sửa bữa đã ghi" busy={busy} close={() => { setLogEditor(null); setError(""); }}>
+          <form className="vp-log-editor" onSubmit={(event) => {
+            event.preventDefault();
+            if (!validPortion) return;
+            act(async () => {
+              await request(`/nutrition/logs/${logEditor.id}`, { servings: portionValue }, "PATCH");
+              setLogEditor(null);
+            }, "Đã lưu khẩu phần.");
+          }}>
+            <p>{logEditor.recipeTitle}</p>
+            <label>Khẩu phần đã ăn
+              <input autoFocus inputMode="decimal" value={portion} onChange={(event) => setPortion(event.target.value)}
+                aria-describedby="vp-log-editor-hint" />
+            </label>
+            <small id="vp-log-editor-hint">Từ 0,25 đến 10 phần</small>
+            {error && <Notice error>{error}</Notice>}
+            <div className="vp-actions">
+              <Button disabled={busy || !validPortion || portionValue === Number(logEditor.servings)}>Lưu khẩu phần</Button>
+              <button type="button" className="vp-text-button" disabled={busy} onClick={() => {
+                if (!window.confirm("Bỏ ghi nhận bữa ăn này?")) return;
+                act(async () => {
+                  await request(`/nutrition/logs/${logEditor.id}`, undefined, "DELETE");
+                  setLogEditor(null);
+                }, "Đã bỏ ghi nhận.");
+              }}>Bỏ ghi nhận</button>
+            </div>
+          </form>
+        </Dialog>
+      )}
     </>
   );
 }

@@ -25,6 +25,7 @@ import { NotificationsScreen } from '../screens/profile/NotificationsScreen';
 import { LoginScreen } from '../screens/auth/LoginScreen';
 import { RegisterScreen } from '../screens/auth/RegisterScreen';
 import { OtpScreen } from '../screens/auth/OtpScreen';
+import { PasswordResetScreen } from '../screens/auth/PasswordResetScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -126,6 +127,7 @@ export function AppNavigator({ fontsReady = true }) {
             <Stack.Screen name="Login" component={LoginScreen} />
             <Stack.Screen name="Register" component={RegisterScreen} />
             <Stack.Screen name="OtpVerify" component={OtpScreen} />
+            <Stack.Screen name="PasswordReset" component={PasswordResetScreen} />
           </>
         )}
       </Stack.Navigator>

@@ -357,38 +357,29 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
   };
   const loadPlan = async (signal) => {
     if (initialPlanId) return request(`/meal-plans/${initialPlanId}`, undefined, undefined, signal);
+    const current = await request("/meal-plans/current", undefined, undefined, signal);
+    if (current) return current;
     let id;
     try {
       id = selectionKey ? localStorage.getItem(selectionKey) : null;
     } catch {
-      /* Optional selection. */
+      /* The selected draft can also be opened from history. */
     }
     if (id && /^[1-9][0-9]*$/.test(id)) {
       try {
-        return await request(`/meal-plans/${id}`, undefined, undefined, signal);
+        const selected = await request(`/meal-plans/${id}`, undefined, undefined, signal);
+        if (selected?.status === "draft" && selected.endDate >= vietnamDate()) return selected;
       } catch (error) {
         if (error.status !== 404) throw error;
-        try {
-          localStorage.removeItem(selectionKey);
-        } catch {
-          /* Optional selection. */
-        }
       }
     }
-    const current = await request(
-      "/meal-plans/current",
-      undefined,
-      undefined,
-      signal,
-    );
-    if (current) return current;
     const drafts = await request(
       "/meal-plans?status=draft&page=1&pageSize=1",
       undefined,
       undefined,
       signal,
     );
-    const draft = listOf(drafts)[0];
+    const draft = listOf(drafts).find((item) => item.endDate >= vietnamDate());
     return draft
       ? request(`/meal-plans/${draft.id}`, undefined, undefined, signal)
       : null;
@@ -416,6 +407,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
   const [busy, setBusy] = useState(null);
   const lock = useRef(false);
   const [error, setError] = useState("");
+  const [generationUncertain, setGenerationUncertain] = useState(false);
   const [quickDays, setQuickDays] = useState(3);
   const [days, setDays] = useState(7);
   const [note, setNote] = useState("");
@@ -439,6 +431,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
   const selectedDay =
     plan?.days?.find((day) => day.date === selectedDate) || plan?.days?.[0];
   const dayIndex = plan?.days?.indexOf(selectedDay) ?? -1;
+  const weekStart = Math.max(0, dayIndex - dayIndex % 7);
   useEffect(() => {
     if (!editing && generated && showNewPlan.current) {
       showNewPlan.current = false;
@@ -501,6 +494,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
     go("chatbot", plan.id, { date, ask: mealType || "day" });
   const generate = (e) => {
     e.preventDefault();
+    setGenerationUncertain(false);
     action(
       async () => {
         setProfileRequired(false);
@@ -514,14 +508,20 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
           throw error;
         }
         setBusy({ kind: "generate" });
-        const result = await request("/meal-plans/ai/generate", {
-          startDate: quick ? today : date,
-          days: quick ? quickDays : Number(days),
-          mealTypes: quick ? mainMeals : mealTypes,
-          selectionStyle: quick ? "balanced" : selectionStyle,
-          ...(quick ? { quick: true } : { note, ...(goal && { healthGoal: goal }) }),
-          ...(scanId && { scanId }),
-        });
+        let result;
+        try {
+          result = await request("/meal-plans/ai/generate", {
+            startDate: quick ? today : date,
+            days: quick ? quickDays : Number(days),
+            mealTypes: quick ? mainMeals : mealTypes,
+            selectionStyle: quick ? "balanced" : selectionStyle,
+            ...(quick ? { quick: true } : { note, ...(goal && { healthGoal: goal }) }),
+            ...(scanId && { scanId }),
+          });
+        } catch (error) {
+          if (!error.status || error.status === 408 || error.status >= 500) setGenerationUncertain(true);
+          throw error;
+        }
         const next = result?.plan;
         if (!next?.days?.length)
           throw new Error("Chưa nhận được thực đơn hợp lệ. Vui lòng thử lại.");
@@ -635,10 +635,20 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
   return (
     <>
       <PageHeading
-        eyebrow={editing ? undefined : "Bữa ăn của bạn"}
         title={editing ? "Tạo thực đơn" : "Thực đơn"}
       >
         <div className="vp-plan-heading-actions">
+          {!editing && !history && !resource.loading && (initialPlanId || generated?.status === "draft") && (
+            <button type="button" className="vp-text-button" onClick={() => {
+              if (initialPlanId) go("planner");
+              else {
+                setGenerated(null);
+                setWarnings([]);
+                setSelectedDate(vietnamDate());
+                resource.reload();
+              }
+            }}>Về thực đơn hiện hành</button>
+          )}
           {!editing && <button
             className="vp-text-button"
             onClick={() => (history ? setGenerated(null) : go("meal-history"))}
@@ -652,11 +662,6 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
               onClick={() => setEditing(false)}
             >
               Quay lại
-            </button>
-          )}
-          {!editing && plan?.id && (
-            <button type="button" className="vp-text-button" onClick={() => go("chatbot", plan.id)}>
-              Hỏi Veggie <ArrowRight size={16} aria-hidden="true" />
             </button>
           )}
           {!editing && plan?.days && (
@@ -771,6 +776,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
               </div>
             </fieldset>
             {error && <Notice error>{error}</Notice>}
+            {generationUncertain && <Notice>Chưa xác nhận được kết quả. Kiểm tra <a href="/meal-history" onClick={(event) => { event.preventDefault(); go("meal-history"); }}>lịch sử thực đơn</a> trước khi tạo lại.</Notice>}
             {profileRequired && (
               <Button secondary onClick={() => go("user-profile")}>
                 Thiết lập hồ sơ
@@ -799,11 +805,11 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                 <div className="vp-section-heading">
                   <div>
                     <span className="vp-eyebrow">
-                      Lịch bữa ăn · {plan.days.length} ngày{distinctRecipes > 0 ? ` · ${distinctRecipes} món khác nhau` : ""}
+                      {plan.days.length} ngày
                     </span>
                     <h2>
-                      {formatPlanDate(plan.startDate)} –{" "}
-                      {formatPlanDate(plan.endDate)}
+                      {formatPlanDate(plan.startDate)}
+                      {plan.startDate !== plan.endDate && ` – ${formatPlanDate(plan.endDate)}`}
                     </h2>
                   </div>
                   <span className="vp-plan-status">
@@ -866,35 +872,31 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                   </div>
                 </Dialog>}
               </div>
-              <div className="vp-plan-calendar-label">
-                <span>Ngày {dayIndex + 1} / {plan.days.length}</span>
-                <div>
-                  <button className="vp-icon" aria-label="Ngày trước" disabled={dayIndex <= 0} onClick={() => setSelectedDate(plan.days[dayIndex - 1].date)}><ChevronLeft size={18} /></button>
-                  <button className="vp-icon" aria-label="Ngày tiếp" disabled={dayIndex >= plan.days.length - 1} onClick={() => setSelectedDate(plan.days[dayIndex + 1].date)}><ChevronRight size={18} /></button>
+              {plan.days.length > 7 && (
+                <div className="vp-plan-calendar-label">
+                  <span>Tuần {Math.floor(weekStart / 7) + 1} / {Math.ceil(plan.days.length / 7)}</span>
+                  <div>
+                    <button className="vp-icon" aria-label="Tuần trước" disabled={weekStart === 0}
+                      onClick={() => setSelectedDate(plan.days[weekStart - 7].date)}><ChevronLeft size={18} /></button>
+                    <button className="vp-icon" aria-label="Tuần sau" disabled={weekStart + 7 >= plan.days.length}
+                      onClick={() => setSelectedDate(plan.days[weekStart + 7].date)}><ChevronRight size={18} /></button>
+                  </div>
                 </div>
-              </div>
-              <nav ref={dayPicker} className="vp-day-picker" aria-label="Ngày trong thực đơn">
-                {plan.days.map((day) => (
-                  <button
-                    key={day.date}
-                    aria-pressed={day.date === selectedDay?.date}
-                    onClick={() => setSelectedDate(day.date)}
-                  >
-                    <span>
-                      {new Date(day.date + "T12:00:00").toLocaleDateString(
-                        "vi-VN",
-                        { weekday: "short" },
-                      )}
-                    </span>
-                    <strong>
-                      {new Date(day.date + "T12:00:00").getDate()}
-                    </strong>
-                    <small>
-                      Tháng {new Date(day.date + "T12:00:00").getMonth() + 1}
-                    </small>
-                  </button>
-                ))}
-              </nav>
+              )}
+              {plan.days.length > 1 && (
+                <nav ref={dayPicker} className="vp-day-picker vp-week-picker" aria-label="Ngày trong thực đơn">
+                  {plan.days.slice(weekStart, weekStart + 7).map((day) => {
+                    const date = new Date(day.date + "T12:00:00");
+                    return <button key={day.date} aria-label={`Ngày ${formatPlanDate(day.date)}`}
+                      aria-current={day.date === today ? "date" : undefined}
+                      aria-pressed={day.date === selectedDay?.date} onClick={() => setSelectedDate(day.date)}>
+                      <span>{date.toLocaleDateString("vi-VN", { weekday: "short" })}</span>
+                      <strong>{date.getDate()}</strong>
+                      <small>Tháng {date.getMonth() + 1}</small>
+                    </button>;
+                  })}
+                </nav>
+              )}
               {[selectedDay].filter(Boolean).map((day) => (
                 <article className="vp-day" key={day.date}>
                   <div className="vp-plan-day-heading"><h3>

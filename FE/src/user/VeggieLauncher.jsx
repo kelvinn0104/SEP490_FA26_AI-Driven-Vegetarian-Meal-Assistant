@@ -353,7 +353,7 @@ export function VeggieLauncher({ go, screen, user }) {
         }}
       >
         <VeggieMascot pose={activePose} facing={dragging ? undefined : facing} walking={!position && walking && !hovered} />
-        {!conversationOpen && !dragging && <span className="vp-veggie-greeting" aria-hidden="true" key={greeting}>{greeting}</span>}
+        {!conversationOpen && !dragging && !(narrow && (inPlanner || screen === "user-nutrition")) && <span className="vp-veggie-greeting" aria-hidden="true" key={greeting}>{greeting}</span>}
       </button>
       {conversationOpen && (
         <div ref={balloon} role="dialog" id={panelId} aria-labelledby={titleId} tabIndex={-1}

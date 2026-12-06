@@ -11,7 +11,6 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import * as SecureStore from 'expo-secure-store';
 import { useFocusEffect } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -101,8 +100,8 @@ async function loadPlan(id, signal) {
   }
   const active = await api.getCurrentPlan(signal);
   if (active) return active;
-  const recent = listOf(await api.getHistory(1, signal))[0];
-  return recent ? api.getPlan(recent.id, signal) : null;
+  const draft = listOf(await api.getHistory(1, signal, 'draft')).find(item => item.endDate >= today());
+  return draft ? api.getPlan(draft.id, signal) : null;
 }
 
 export function PlannerScreen(props) {
@@ -125,9 +124,8 @@ export function PlannerScreen(props) {
 function Planner({ user, route, navigation }) {
   const scanId = route.params?.scanId;
   const client = useQueryClient();
-  const storageKey = 'veggie_plan_' + String(user.id ?? user.email).replace(/[^\w.-]/g, '_');
 
-  const [selection, setSelection] = useState(undefined);
+  const [selection, setSelection] = useState(null);
   const [screen, setScreen] = useState('plan');
   const [historyPage, setHistoryPage] = useState(1);
   const [mode, setMode] = useState('quick');
@@ -164,18 +162,6 @@ function Planner({ user, route, navigation }) {
   });
 
   useEffect(() => {
-    let live = true;
-    SecureStore.getItemAsync(storageKey)
-      .catch(() => null)
-      .then(id => {
-        if (live) setSelection(previous => (previous === undefined ? id || null : previous));
-      });
-    return () => {
-      live = false;
-    };
-  }, [storageKey]);
-
-  useEffect(() => {
     if (!route.params?.createRequestedAt) return;
     setMode(scanId ? 'custom' : 'quick');
     setScreen('create');
@@ -192,7 +178,6 @@ function Planner({ user, route, navigation }) {
   const query = useQuery({
     queryKey: ['plan', selection],
     queryFn: ({ signal }) => loadPlan(selection, signal),
-    enabled: selection !== undefined,
   });
 
   const plan = query.data;
@@ -224,7 +209,6 @@ function Planner({ user, route, navigation }) {
     const id = String(next.id);
     client.setQueryData(['plan', id], next);
     setSelection(id);
-    SecureStore.setItemAsync(storageKey, id).catch(() => {});
     setDayDate(previous => (next.days.some(item => item.date === previous) ? previous : next.days[0]?.date));
   }
 
@@ -272,7 +256,6 @@ function Planner({ user, route, navigation }) {
         } else {
           setFeedback({ activate: 'Đã áp dụng thực đơn.', stop: 'Đã dừng áp dụng.', swap: 'Đã đổi món.', edit: 'Đã lưu khẩu phần.', remove: 'Đã bỏ món.' }[type]);
         }
-        if (type === 'activate') client.invalidateQueries({ queryKey: ['current-plan-home'] });
       } else if (type === 'log') {
         await client.invalidateQueries({ queryKey: ['diary', day?.date] });
         setFeedback('Đã ghi nhận bữa ăn.');
@@ -289,6 +272,7 @@ function Planner({ user, route, navigation }) {
         }));
       }
       if (['generate', 'activate', 'stop', 'swap', 'edit', 'remove'].includes(type)) {
+        client.invalidateQueries({ queryKey: ['plan', null] });
         client.invalidateQueries({ queryKey: ['plan-history'] });
         client.invalidateQueries({ queryKey: ['current-plan-home'] });
       }
@@ -326,6 +310,12 @@ function Planner({ user, route, navigation }) {
       return () => listener.remove();
     }, [screen, backToPlan])
   );
+
+  const showCurrent = () => {
+    setSelection(null);
+    setDayDate(today());
+    changeScreen('plan');
+  };
 
   const startNew = () => {
     navigation.setParams({ scanId: undefined, createRequestedAt: undefined });
@@ -609,6 +599,9 @@ function Planner({ user, route, navigation }) {
           ) : (
             <>
               <View style={s.planMasthead}>
+                {selection && plan.status !== 'active' && (
+                  <Button title="Về thực đơn hiện hành" size="sm" variant="ghost" disabled={busy} onPress={showCurrent} />
+                )}
                 <View style={ui.between}>
                   <View style={ui.fill}>
                     <Text accessibilityRole="header" style={s.planHeadline}>

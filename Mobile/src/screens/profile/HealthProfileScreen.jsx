@@ -86,6 +86,7 @@ function ProfileForm({ profile, allergies, navigation }) {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [saved, setSaved] = useState(null);
+  const [allergiesChanged, setAllergiesChanged] = useState(false);
 
   const client = useQueryClient();
   const updateUser = useAuthStore(state => state.updateUser);
@@ -109,6 +110,8 @@ function ProfileForm({ profile, allergies, navigation }) {
       if (!data?.id) throw new Error('Chưa xác nhận được hồ sơ đã lưu.');
       client.setQueryData(['profile'], data);
       client.invalidateQueries({ queryKey: ['diary'] });
+      const before = (profile?.allergies || []).map(item => item.id);
+      setAllergiesChanged(form.allergyIds.length !== before.length || form.allergyIds.some(id => !before.includes(id)));
       updateUser({ hasHealthProfile: true });
       setSaved(data);
     },
@@ -168,7 +171,8 @@ function ProfileForm({ profile, allergies, navigation }) {
 
       {saved ? (
         <View style={{ gap: 10 }}>
-          <Notice success>Hồ sơ sức khỏe đã được lưu thành công.</Notice>
+          <Notice success>Đã lưu hồ sơ sức khỏe.</Notice>
+          {allergiesChanged && <Notice warning>Đã cập nhật dị ứng. Kiểm tra các món trong thực đơn cũ trước khi dùng.</Notice>}
           <Button title="Hoàn tất & quay lại" variant="done" icon={Check} onPress={navigation.goBack} />
         </View>
       ) : (
