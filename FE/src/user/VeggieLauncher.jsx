@@ -115,6 +115,7 @@ export function VeggieLauncher({ go, screen, user }) {
   const conversationPlaced = placement != null;
 
   const inPlanner = ["planner", "create-plan", "create-mealplan", "meal-history"].includes(screen);
+  const showGreeting = !inPlanner && !["user-nutrition", "article-detail"].includes(screen);
   const inCommunity = ["community", "post-detail", "video-detail"].includes(screen);
   const inLibrary = ["discover", "article-detail", "user-collection"].includes(screen);
 
@@ -353,7 +354,7 @@ export function VeggieLauncher({ go, screen, user }) {
         }}
       >
         <VeggieMascot pose={activePose} facing={dragging ? undefined : facing} walking={!position && walking && !hovered} />
-        {!conversationOpen && !dragging && !(narrow && (inPlanner || screen === "user-nutrition")) && <span className="vp-veggie-greeting" aria-hidden="true" key={greeting}>{greeting}</span>}
+        {!conversationOpen && !dragging && showGreeting && <span className="vp-veggie-greeting" aria-hidden="true" key={greeting}>{greeting}</span>}
       </button>
       {conversationOpen && (
         <div ref={balloon} role="dialog" id={panelId} aria-labelledby={titleId} tabIndex={-1}

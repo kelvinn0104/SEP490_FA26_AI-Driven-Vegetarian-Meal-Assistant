@@ -142,94 +142,38 @@ function DayOverview({ day }) {
 }
 
 function DayTracking({ meals, resource, date, go }) {
+  const ready = !resource.loading && !resource.error && resource.data?.date === date;
   const completed = meals.filter((meal) => meal.recorded).length;
-  const ready =
-    !resource.loading && !resource.error && resource.data?.date === date;
   return (
     <section className="vp-plan-tracking" aria-label="Theo dõi bữa ăn">
-      <div className="vp-plan-track-ring">
-        <svg viewBox="0 0 64 64" aria-hidden="true">
-          <circle
-            cx="32"
-            cy="32"
-            r="27"
-            fill="none"
-            stroke="var(--line)"
-            strokeWidth="5"
-          />
-          {ready && meals.length > 0 && (
-            <circle
-              cx="32"
-              cy="32"
-              r="27"
-              fill="none"
-              stroke="var(--green)"
-              strokeWidth="5"
-              pathLength="100"
-              strokeDasharray={`${(completed / meals.length) * 100} 100`}
-              strokeLinecap="round"
-              transform="rotate(-90 32 32)"
-            />
-          )}
-        </svg>
-        <strong>{ready ? `${completed}/${meals.length}` : "—"}</strong>
+      <div className="vp-plan-track-copy" aria-live="polite">
+        <strong>{ready
+          ? meals.length ? <><span>{completed}/{meals.length}</span> bữa đã ghi</> : "Ngày này chưa có món"
+          : resource.loading ? "Đang tải nhật ký…" : "Chưa tải được nhật ký"}</strong>
+        {resource.error && <button type="button" className="vp-text-button" onClick={resource.reload}>Thử lại</button>}
       </div>
-      <div className="vp-plan-track-copy">
-        <strong>
-          {resource.loading
-            ? "Đang tải nhật ký…"
-            : !ready
-              ? "Chưa tải được nhật ký"
-              : completed === meals.length && meals.length
-                ? "Đã ghi nhận đủ các bữa"
-                : "Bữa ăn trong ngày"}
-        </strong>
-        {ready ? (
-          <div className="vp-plan-track-stops">
-            {meals.map((meal) => {
-              const Icon = mealIcons[meal.mealType] || CalendarDays;
-              return (
-                <a
-                  key={meal.id}
-                  href={`#plan-meal-${meal.id}`}
-                  data-recorded={meal.recorded}
-                  aria-label={`${mealLabels[meal.mealType] || meal.mealType}: ${meal.recorded ? "đã ghi nhận" : "chưa ghi nhận"}`}
-                >
-                  {meal.recorded ? <Check size={14} /> : <Icon size={14} />}
-                  <span>{mealLabels[meal.mealType] || meal.mealType}</span>
-                </a>
-              );
-            })}
-          </div>
-        ) : resource.error ? (
-          <button className="vp-text-button" onClick={resource.reload}>
-            Thử tải lại
-          </button>
-        ) : null}
-      </div>
-      <button
-        className="vp-icon"
-        aria-label="Mở nhật ký dinh dưỡng"
-        onClick={() => go("user-nutrition", date)}
-      >
-        <ArrowRight size={18} />
+      <button type="button" className="vp-text-button vp-day-journal" onClick={() => go("user-nutrition", date)}>
+        Nhật ký <ArrowRight size={16} aria-hidden="true" />
       </button>
+      {ready && meals.length > 0 && (
+        <nav className="vp-plan-track-stops" aria-label="Bữa ăn trong ngày">
+          {meals.map((meal) => (
+            <a key={meal.id} href={`#plan-meal-${meal.id}`} data-recorded={meal.recorded}
+              aria-label={`${mealLabels[meal.mealType] || meal.mealType}: ${meal.recorded ? "đã ghi nhận" : "chưa ghi nhận"}`}>
+              {mealLabels[meal.mealType] || meal.mealType}
+            </a>
+          ))}
+        </nav>
+      )}
     </section>
   );
 }
 
 function PlanMealVisual({ meal }) {
-  const Icon = mealIcons[meal.mealType] || CalendarDays;
   if (safeImage(meal.recipeImageUrl || meal.imageUrl)) return <MealImage meal={meal} />;
   return (
-    <div
-      className="vp-plan-meal-art"
-      data-meal={meal.mealType}
-      aria-hidden="true"
-    >
-      <span />
-      <Icon size={38} strokeWidth={1.2} />
-      <span />
+    <div className="vp-plan-meal-art" aria-hidden="true">
+      {Array.from(meal.recipeTitle?.trim() || "")[0]?.toLocaleUpperCase("vi-VN")}
     </div>
   );
 }
@@ -804,9 +748,6 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
               <div className="vp-plan-overview">
                 <div className="vp-section-heading">
                   <div>
-                    <span className="vp-eyebrow">
-                      {plan.days.length} ngày
-                    </span>
                     <h2>
                       {formatPlanDate(plan.startDate)}
                       {plan.startDate !== plan.endDate && ` – ${formatPlanDate(plan.endDate)}`}
@@ -814,6 +755,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                   </div>
                   <span className="vp-plan-status">
                     {pastPlan && plan.status === "active" ? "Đã kết thúc" : statusLabel(plan.status)}
+                    {plan.days.length > 1 && ` · ${plan.days.length} ngày`}
                   </span>
                 </div>
                 <div className="vp-actions">
@@ -826,7 +768,8 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                     </Button>
                   )}
                   <Button
-                    secondary={plan.status !== "active"}
+                    secondary
+                    aria-label="Danh sách đi chợ"
                     disabled={!!busy || distinctRecipes === 0}
                     onClick={() =>
                       action(async () => {
@@ -850,7 +793,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                     }
                   >
                     <ShoppingBasket size={18} />
-                    Danh sách đi chợ
+                    Đi chợ
                   </Button>
                   {plan.status === "active" && !pastPlan && <button type="button" className="vp-text-button" disabled={!!busy}
                     onClick={() => { setError(""); setStatusAction("cancelled"); }}>Dừng áp dụng</button>}
@@ -906,8 +849,8 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                     )}
                   </h3>
                     <div className="vp-actions">
-                      <button type="button" className="vp-text-button" onClick={() => askAbout(day.date)}>
-                        <MessageCircle size={17} aria-hidden="true" /> Hỏi về ngày này
+                      <button type="button" className="vp-text-button" aria-label="Hỏi Veggie về ngày này" onClick={() => askAbout(day.date)}>
+                        <MessageCircle size={17} aria-hidden="true" /> Hỏi Veggie
                       </button>
                       {canEdit && <button type="button" className="vp-text-button" disabled={!!busy} onClick={() => {
                         setError("");
@@ -915,12 +858,12 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                       }}><Plus size={17} aria-hidden="true" /> Thêm món</button>}
                     </div>
                   </div>
-                  <DayTracking
+                  {day.date <= today && <DayTracking
                     meals={trackedMeals}
                     resource={daily}
                     date={day.date}
                     go={go}
-                  />
+                  />}
                   <details className="vp-plan-nutrition-details">
                     <summary>
                       Dinh dưỡng dự kiến{" "}
@@ -935,76 +878,51 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                     <p className="vp-day-empty">Ngày này chưa có món.</p>
                   )}
                   <div className="vp-meal-cards">
-                    {trackedMeals.map((meal) => (
-                      <div
-                        className="vp-meal"
-                        key={meal.id}
-                        id={`plan-meal-${meal.id}`}
-                        data-recorded={
-                          !daily.loading && !daily.error && meal.recorded
-                        }
-                      >
-                        <PlanMealVisual meal={meal} />
-                        <div>
-                          <span className="vp-eyebrow">
-                            {mealLabels[meal.mealType] || meal.mealType}
-                          </span>
-                          <button onClick={() => open(meal.recipeId)}>
-                            {meal.recipeTitle}
-                          </button>
-                          <small>
-                            {amount(meal.servings)} khẩu phần ·{" "}
-                            {amount(meal.nutrition?.kcal)} kcal
-                          </small>
-                          {recipeFacts.has(meal.recipeId) && <div className="vp-plan-recipe-facts">
-                            {recipeFacts.get(meal.recipeId).saved && <span><Heart size={13} aria-hidden="true" /> Món đã lưu</span>}
-                            {recipeFacts.get(meal.recipeId).preferredIngredientCount > 0 && <span><Check size={13} aria-hidden="true" />
-                              {recipeFacts.get(meal.recipeId).preferredIngredientCount} nguyên liệu có sẵn
-                            </span>}
-                          </div>}
-                        </div>
-                        <div className="vp-actions">
-                          {canEdit && <button
-                            className="vp-icon"
-                            disabled={!!busy}
-                            aria-label={`Tùy chọn ${meal.recipeTitle}`}
-                            onClick={() => { setError(""); setItemEditor({ date: day.date, meal }); }}
-                          >
-                            <MoreHorizontal size={18} aria-hidden="true" />
-                            <span>Tùy chọn</span>
-                          </button>}
-                          <button
-                            className="vp-icon"
-                            disabled={
-                              !!busy ||
-                              daily.loading ||
-                              !!daily.error ||
-                              daily.data?.date !== day.date ||
-                              day.date > today ||
-                              !["active", "completed"].includes(plan.status) ||
-                              meal.recorded
-                            }
-                            aria-label={`${meal.recorded && !daily.loading && !daily.error ? "Đã ghi nhận" : "Ghi nhận đã ăn"} ${meal.recipeTitle}`}
-                            onClick={() =>
-                              action(async () => {
-                                await request("/nutrition/logs", {
-                                  planItemId: meal.id,
-                                  logDate: day.date,
-                                });
+                    {trackedMeals.map((meal) => {
+                      const ready = !daily.loading && !daily.error && daily.data?.date === day.date;
+                      const recorded = ready && meal.recorded;
+                      const canLog = ready && !recorded && day.date <= today && ["active", "completed"].includes(plan.status);
+                      const facts = recipeFacts.get(meal.recipeId);
+                      return (
+                        <article className="vp-meal" key={meal.id} id={`plan-meal-${meal.id}`} data-recorded={recorded}>
+                          <PlanMealVisual meal={meal} />
+                          <div className="vp-plan-meal-copy">
+                            <span className="vp-plan-meal-time">{mealLabels[meal.mealType] || meal.mealType}</span>
+                            <h4><a href={`/article-detail?id=${encodeURIComponent(meal.recipeId)}`} onClick={(event) => {
+                              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                              event.preventDefault();
+                              open(meal.recipeId);
+                            }}>{meal.recipeTitle}</a></h4>
+                            <div className="vp-plan-meal-values">
+                              {meal.servings != null && <span>{amount(meal.servings)} khẩu phần</span>}
+                              {meal.nutrition?.kcal != null && <span>{amount(meal.nutrition.kcal)} kcal</span>}
+                            </div>
+                            {facts && <div className="vp-plan-recipe-facts">
+                              {facts.saved && <span><Heart size={13} aria-hidden="true" /> Món đã lưu</span>}
+                              {facts.preferredIngredientCount > 0 && <span><Check size={13} aria-hidden="true" />
+                                {facts.preferredIngredientCount} nguyên liệu có sẵn
+                              </span>}
+                            </div>}
+                          </div>
+                          {(canEdit || recorded || canLog) && <div className="vp-plan-meal-actions">
+                            {recorded && <span className="vp-plan-meal-recorded"><Check size={16} aria-hidden="true" /> Đã ghi nhận</span>}
+                            {canLog && <button type="button" className="vp-text-button vp-plan-log-button" disabled={!!busy}
+                              aria-label={`Ghi nhận đã ăn ${meal.recipeTitle}`}
+                              onClick={() => action(async () => {
+                                await request("/nutrition/logs", { planItemId: meal.id, logDate: day.date });
                                 daily.reload();
-                              }, "Đã ghi nhận bữa ăn.")
-                            }
-                          >
-                            <Check size={19} />
-                            <span>
-                              {meal.recorded && !daily.loading && !daily.error
-                                ? "Đã ghi nhận"
-                                : day.date > today ? "Bữa sắp tới" : "Ghi nhận bữa"}
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                              }, "Đã ghi nhận bữa ăn.")}>
+                              <Plus size={16} aria-hidden="true" /> Ghi đã ăn
+                            </button>}
+                            {canEdit && <button type="button" className="vp-icon"
+                              disabled={!!busy} aria-label={`Tùy chọn ${meal.recipeTitle}`} title="Tùy chọn bữa ăn"
+                              onClick={() => { setError(""); setItemEditor({ date: day.date, meal }); }}>
+                              <MoreHorizontal size={20} aria-hidden="true" />
+                            </button>}
+                          </div>}
+                        </article>
+                      );
+                    })}
                   </div>
                 </article>
               ))}

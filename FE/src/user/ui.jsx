@@ -216,6 +216,8 @@ export function MealImage({ meal }) {
       {safeImage(imageUrl) ? (
         <RecipeImage
           key={imageUrl}
+          width="480"
+          height="270"
           recipe={{ imageUrl, title: meal.recipeTitle }}
         />
       ) : (
