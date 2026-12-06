@@ -1,4 +1,4 @@
-import { BookmarkMinus, CookingPot, Utensils, Bell, Sparkles } from "lucide-react";
+import { BookmarkMinus, ChevronLeft, ChevronRight, CookingPot, Utensils, Bell, Sparkles } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import {
   useResource,
@@ -36,7 +36,7 @@ export function Collection({ open, flash, go }) {
   };
   return (
     <>
-      <PageHeading eyebrow="Một góc dành cho món bạn thích" title="Món đã lưu">
+      <PageHeading title="Món đã lưu">
         <Button secondary onClick={() => go(tab === "community" ? "community" : "discover")}>
           {tab === "community" ? "Xem cộng đồng" : "Khám phá thêm"}
         </Button>
@@ -245,7 +245,22 @@ function CommunitySaved({ flash, go }) {
   );
 }
 export function Nutrition({ initialDate, go, flash }) {
-  const [date, setDate] = useState(initialDate || vietnamDate());
+  const today = vietnamDate();
+  const [date, setDate] = useState(() => {
+    if (!initialDate) return today;
+    const day = new Date(initialDate + "T00:00:00Z");
+    return Number.isFinite(+day) && day.toISOString().slice(0, 10) === initialDate ? initialDate : today;
+  });
+  const selectedDay = new Date(date + "T00:00:00Z");
+  const dayLabel = new Intl.DateTimeFormat("vi-VN", {
+    weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Ho_Chi_Minh",
+  }).format(selectedDay);
+  function moveDay(offset) {
+    const next = new Date(selectedDay);
+    next.setUTCDate(next.getUTCDate() + offset);
+    const key = next.toISOString().slice(0, 10);
+    if (key.length === 10 && !key.startsWith("0000")) setDate(key);
+  }
   const resource = useResource(
     (signal) => request(`/nutrition/daily?date=${date}`, undefined, undefined, signal),
     [date],
@@ -281,19 +296,28 @@ export function Nutrition({ initialDate, go, flash }) {
   };
   return (
     <>
-      <PageHeading title="Nhật ký dinh dưỡng">
-        <label>
-          Ngày
+      <PageHeading title="Nhật ký dinh dưỡng" />
+      <div className="vp-journal-date">
+        <button type="button" className="vp-icon" aria-label="Ngày trước" disabled={busy} onClick={() => moveDay(-1)}>
+          <ChevronLeft size={20} aria-hidden="true" />
+        </button>
+        <time dateTime={date} className="vp-journal-current" aria-live="polite">{dayLabel}</time>
+        <button type="button" className="vp-icon" aria-label="Ngày sau" disabled={busy} onClick={() => moveDay(1)}>
+          <ChevronRight size={20} aria-hidden="true" />
+        </button>
+        <div className="vp-journal-picker">
           <input
             aria-label="Ngày nhật ký"
             type="date"
-            required
+            min="0001-01-01"
+            max="9999-12-31"
             value={date}
             disabled={busy}
-            onChange={(e) => e.target.value && setDate(e.target.value)}
+            onChange={(e) => e.target.value && e.target.validity.valid && setDate(e.target.value)}
           />
-        </label>
-      </PageHeading>
+          {date !== today && <button type="button" className="vp-text-button" disabled={busy} onClick={() => setDate(today)}>Hôm nay</button>}
+        </div>
+      </div>
       {error && !logEditor && <Notice error>{error}</Notice>}
       <State resource={resource}>
         {data && (
@@ -471,9 +495,10 @@ export function Nutrition({ initialDate, go, flash }) {
 }
 export function Notifications({ selectedId, revision, onChange }) {
   const [page, setPage] = useState(1);
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const resource = useResource(
-    (signal) => request(`/notifications?page=${page}&pageSize=20`, undefined, undefined, signal),
-    [page, revision],
+    (signal) => request(`/notifications?page=${page}&pageSize=20&unreadOnly=${unreadOnly}`, undefined, undefined, signal),
+    [page, revision, unreadOnly],
   );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -491,6 +516,7 @@ export function Notifications({ selectedId, revision, onChange }) {
     setError("");
     try {
       await markNotificationRead(id);
+      if (unreadOnly && (id == null || listOf(resource.data).length === 1)) setPage(1);
       onChange();
     } catch (exception) {
       setError(userError(exception));
@@ -506,13 +532,21 @@ export function Notifications({ selectedId, revision, onChange }) {
           disabled={busy || resource.loading || !listOf(resource.data).length}
           onClick={() => mark()}
         >
-          Đánh dấu tất cả đã đọc
+          Đọc tất cả
         </Button>
       </PageHeading>
       {error && <Notice error>{error}</Notice>}
-      <State resource={resource} empty="Chưa có thông báo">
-        {listOf(resource.data).length ? (
-          listOf(resource.data).map((n) => (
+      <div className="vp-inbox-filter" role="group" aria-label="Lọc thông báo">
+        {[false, true].map((unread) => (
+          <button key={String(unread)} type="button" aria-pressed={unread === unreadOnly} onClick={() => {
+            setUnreadOnly(unread);
+            setPage(1);
+          }}>{unread ? "Chưa đọc" : "Tất cả"}</button>
+        ))}
+      </div>
+      <State resource={{ ...resource, data: listOf(resource.data) }} empty={unreadOnly ? "Bạn đã đọc hết thông báo" : "Chưa có thông báo"}>
+        <div className="vp-inbox-list">
+          {listOf(resource.data).map((n) => (
             <article
               className={`vp-list-card vp-notification ${n.isRead ? "is-read" : "is-unread"}`}
               key={n.id}
@@ -526,7 +560,7 @@ export function Notifications({ selectedId, revision, onChange }) {
               </h3>
               <p>{n.content}</p>
               <div className="vp-notification-foot">
-                <time dateTime={n.createdAt}>{new Date(n.createdAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time>
+                <time dateTime={n.createdAt}>{new Date(n.createdAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "medium", timeStyle: "short" })}</time>
                 {!n.isRead && (
                   <button
                     className="vp-text-button"
@@ -538,10 +572,8 @@ export function Notifications({ selectedId, revision, onChange }) {
                 )}
               </div>
             </article>
-          ))
-        ) : (
-          <p>Chưa có thông báo.</p>
-        )}
+          ))}
+        </div>
       </State>
       <PageControls
         data={resource.data}

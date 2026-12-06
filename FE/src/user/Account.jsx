@@ -53,12 +53,14 @@ export function Profile({ flash, go }) {
   const [stage, setStage] = useState(1);
   const stageHeading = useRef(null);
   const formCard = useRef(null);
+  const lastStage = useRef(stage);
   useEffect(() => {
-    if (stage !== 2) return;
+    if (stage === lastStage.current) return;
+    lastStage.current = stage;
     stageHeading.current?.focus({ preventScroll: true });
     formCard.current?.scrollIntoView({
       block: "start",
-      behavior: "smooth",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
     });
   }, [stage]);
   const [saved, setSaved] = useState(false);
@@ -218,27 +220,25 @@ export function Profile({ flash, go }) {
       )}
       {resource.loading && <p role="status">Đang tải hồ sơ…</p>}
       <form ref={formCard} className="vp-panel vp-profile-form" onSubmit={save}>
-        <div className="vp-profile-stepper" role="tablist" aria-label="Các bước hồ sơ">
+        <div className="vp-profile-stepper" role="group" aria-label="Các bước hồ sơ">
           <button
             type="button"
-            role="tab"
-            aria-selected={stage === 1}
+            aria-current={stage === 1 ? "step" : undefined}
+            disabled={busy}
             onClick={() => { setError(""); setStage(1); }}
           >
-            01 · Chỉ số cơ thể
+            Chỉ số cơ thể
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={stage === 2}
-            disabled={!resource.data && stage === 1}
-            onClick={() => { if (resource.data) { setError(""); setStage(2); } }}
+            aria-current={stage === 2 ? "step" : undefined}
+            disabled={busy || resource.loading || (!resource.data && stage === 1)}
+            onClick={(event) => { if (stage === 1) event.currentTarget.form?.requestSubmit(); }}
           >
-            02 · Nhu cầu & dị ứng
+            Nhu cầu & dị ứng
           </button>
         </div>
         <div className="vp-flow-step" aria-live="polite">
-          <span>Bước {stage}/2</span>
           <h2
             ref={stageHeading}
             tabIndex={-1}
@@ -247,12 +247,6 @@ export function Profile({ flash, go }) {
             {stage === 1 ? "Chỉ số cơ thể" : "Nhu cầu và dị ứng"}
           </h2>
         </div>
-        <progress
-          className="vp-profile-progress"
-          value={stage}
-          max={2}
-          aria-label="Tiến trình hồ sơ"
-        />
           <fieldset
             className="vp-profile-fields"
             disabled={

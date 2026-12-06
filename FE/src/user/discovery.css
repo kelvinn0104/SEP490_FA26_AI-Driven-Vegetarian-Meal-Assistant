@@ -848,15 +848,15 @@
   .vp-card-body h3 button {
     -webkit-line-clamp: 3;
   }
-  .vp-toolbar {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 12px;
-  }
+  .vp-toolbar { align-items: stretch; gap: 8px; margin-bottom: 10px; }
+  .vp .vp-search { gap: 7px; padding-inline: 8px; }
+  .vp-search > svg { flex: none; }
+  .vp-search button { width: 44px; flex: none; }
   .vp-toolbar select {
-    width: 100%;
+    width: min(37%, 154px);
     font-size: 13px;
     min-height: 46px;
+    padding-inline: 8px;
   }
   .vp-chips {
     margin-bottom: 16px;
@@ -1128,80 +1128,50 @@
 }
 .vp-recipe-roll {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(180px, .86fr);
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 23%);
   align-items: center;
-  min-height: 280px;
-  margin-block: 12px 28px;
-  overflow: hidden;
-  isolation: isolate;
+  margin-block: 16px 28px;
+  overflow: clip;
   border: 1px solid var(--line);
-  border-radius: 28px;
-  background: var(--theme-tint);
+  border-radius: 18px;
+  background: var(--theme-tint, var(--mint));
   color: var(--ink);
 }
-.vp-roll-copy { position: relative; z-index: 1; padding: clamp(24px, 5vw, 72px); min-width: 0; }
-.vp-roll-copy h2 {
-  font: 600 clamp(32px, 4.5vw, 61px)/1.05 var(--font-editorial);
-  letter-spacing: -.04em;
-  margin: 0 0 16px;
-}
-.vp-roll-copy h2 em { color: var(--green); font-weight: 500; }
-.vp-roll-result { min-height: 52px; }
-.vp-roll-result p { margin: 0; color: var(--muted); }
-.vp-roll-reveal { display: grid; gap: 5px; animation: vp-roll-reveal .24s ease-out both; }
-.vp-roll-reveal strong { font-size: clamp(17px, 2.6vw, 24px); line-height: 1.32; overflow-wrap: anywhere; }
+.vp-roll-copy { padding: 16px 20px; min-width: 0; }
+.vp-roll-copy h2 { font: 600 clamp(19px, 2.4vw, 30px)/1.2 var(--font-editorial); margin: 0 0 5px; }
+.vp-roll-result p { margin: 0; color: var(--muted); font-size: 13px; }
+.vp-roll-reveal { display: grid; gap: 4px; animation: vp-roll-reveal .24s ease-out both; }
+.vp-roll-reveal strong { font-size: clamp(15px, 2vw, 21px); line-height: 1.35; overflow-wrap: anywhere; }
 .vp-roll-reveal span { color: var(--muted); font-size: 13px; }
-.vp-roll-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-top: 16px; }
-.vp-roll-actions .vp-button { background: var(--green); color: var(--theme-inverse, #fffefa); }
+.vp-roll-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; }
+.vp-roll-actions .vp-button { min-height: 44px; padding: 8px 12px; }
 .vp-roll-open {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
   color: var(--green);
-  font-weight: 650;
+  font-weight: 600;
 }
-.vp-roll-open:hover { background: var(--mint); }
-.vp-roll-stage {
-  position: relative;
-  display: grid;
-  place-content: center;
-  min-height: 274px;
-  height: 100%;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--theme-tint), var(--green) 11%);
-}
-.vp-roll-stage::before, .vp-roll-stage::after {
-  position: absolute;
-  content: "";
-  inset: 50% auto auto 50%;
-  width: clamp(208px, 32vw, 440px);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  border: 1px dashed color-mix(in srgb, var(--green) 42%, transparent);
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
-.vp-roll-stage::after { width: clamp(242px, 38vw, 520px); border-style: solid; opacity: .32; }
+.vp-roll-open:hover { text-decoration: underline; }
+.vp-roll-stage { position: relative; display: grid; place-items: center; height: 100%; min-height: 110px; background: var(--mint); }
 .vp-roll-plate {
-  width: clamp(166px, 23vw, 280px);
-  aspect-ratio: 1;
   position: relative;
-  z-index: 1;
   display: grid;
   place-items: center;
+  width: clamp(64px, 12vw, 112px);
+  aspect-ratio: 1;
   overflow: hidden;
-  border: 9px solid var(--surface);
+  border: 4px solid var(--surface);
   border-radius: 50%;
   background: var(--paper);
   color: var(--green);
-  outline: 1px solid var(--line);
-  box-shadow: 0 9px 26px color-mix(in srgb, var(--ink) 17%, transparent), inset 0 0 0 1px var(--line);
 }
+.vp-roll-plate svg { width: 23px; }
 .vp-roll-plate img { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .vp-roll-plate[data-picked] { animation: vp-roll-reveal .3s ease-out both; }
 .vp-roll-lid {
@@ -1209,26 +1179,17 @@
   z-index: 2;
   left: 50%;
   top: 50%;
-  width: clamp(164px, 23vw, 280px);
+  width: clamp(64px, 12vw, 112px);
   aspect-ratio: 1;
   border-radius: 50%;
   background: var(--surface);
   border: 1px solid var(--line);
-  box-shadow: inset 0 0 0 12px var(--theme-tint);
   visibility: hidden;
   transform: translate(-50%, -50%);
 }
-.vp-roll-lid::after { content: ""; position: absolute; inset: 44%; border-radius: 50%; background: var(--green); opacity: .8; }
+.vp-roll-lid::after { content: ""; position: absolute; inset: 44%; border-radius: 50%; background: var(--green); }
 .vp-recipe-roll[data-rolling] .vp-roll-lid { visibility: visible; animation: vp-roll-lift .44s cubic-bezier(.25,.7,.2,1) both; }
-.vp-roll-mascot {
-  --veggie-size: clamp(84px, 14vw, 146px);
-  position: absolute;
-  z-index: 3;
-  right: 7%;
-  bottom: 7%;
-  display: grid;
-  place-items: center;
-}
+.vp-roll-mascot { --veggie-size: 56px; position: absolute; z-index: 3; right: 5%; bottom: 4%; }
 .vp-recipe-roll[data-rolling] .vp-roll-mascot { animation: vp-roll-nudge .44s ease-out both; }
 @keyframes vp-roll-lift {
   0%, 20% { opacity: 1; transform: translate(-50%, -50%) scale(.88); }
@@ -1238,15 +1199,8 @@
 @keyframes vp-roll-nudge { 42% { transform: translate(-6px, -17px) rotate(-8deg); } }
 @keyframes vp-roll-reveal { from { opacity: 0; transform: translateY(7px) scale(.97); } to { opacity: 1; transform: none; } }
 @media (max-width: 700px) {
-  .vp-recipe-roll { grid-template-columns: minmax(0, 1fr); min-height: 0; border-radius: 22px; }
-  .vp-roll-copy { padding: 20px; }
-  .vp-roll-copy h2 { margin-bottom: 10px; }
-  .vp-roll-result { min-height: 38px; }
-  .vp-roll-actions { gap: 8px; margin-top: 10px; }
-  .vp-roll-actions .vp-button { padding-inline: 14px; }
-  .vp-roll-stage { grid-row: 1; min-height: 164px; }
-  .vp-roll-plate, .vp-roll-lid { width: 132px; }
-  .vp-roll-mascot { right: 14%; bottom: 5%; --veggie-size: 84px; }
+  .vp-roll-copy { padding: 12px; }
+  .vp-roll-mascot { --veggie-size: 46px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .vp-recipe-roll *, .vp-roll-reveal { animation: none !important; }

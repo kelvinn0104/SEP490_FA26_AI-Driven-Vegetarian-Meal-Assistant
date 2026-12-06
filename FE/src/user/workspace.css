@@ -3053,3 +3053,65 @@
 .vp-plan-view .vp-plan-overview + .vp-day {
   margin-top: 20px;
 }
+
+.vp-chat .vp-veggie-welcome {
+  width: min(100%, 600px);
+  margin-inline: auto;
+  min-height: 0;
+  justify-content: flex-start;
+  padding: clamp(8px, 2.6vh, 24px) 2px 0;
+}
+.vp-chat-intro {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  width: 100%;
+  margin-bottom: 6px;
+}
+.vp-chat-intro .vp-veggie-portrait { --veggie-size: clamp(56px, 7vw, 80px); flex: none; }
+.vp-chat .vp-chat-intro h2 { font-size: clamp(19px, 3vw, 30px); line-height: 1.18; margin-bottom: 4px; }
+.vp-chat-starters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+.vp-chat .vp-chat-starters button {
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 10px;
+  gap: 5px;
+  border-radius: 10px;
+  line-height: 1.35;
+}
+.vp-chat-starters button svg { flex-shrink: 0; }
+.vp-chat-starters button:hover { border-color: var(--green); }
+.vp-chat .vp-chat-attach button { background: var(--surface); color: var(--ink); }
+.vp-scan-flow { gap: 8px; padding-bottom: 10px; }
+.vp-scan-flow li { gap: 6px; font-weight: 600; }
+.vp-scan-flow li > span { width: 26px; height: 26px; font-size: 11px; }
+.vp-scan-layout .vp-upload { min-height: 106px; gap: 6px; padding: 12px; margin: 12px 0; }
+.vp-scan-waiting { min-height: 144px; gap: 8px; padding: 16px; }
+.vp-scan-waiting img { width: 52px; height: 52px; }
+.vp-journal-date {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.vp-journal-current { min-width: 0; flex: 1; text-align: center; font-weight: 650; }
+.vp-journal-picker { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.vp .vp-journal-picker input { width: auto; min-width: 0; margin: 0; min-height: 44px; }
+.vp-journal-picker button { min-height: 44px; white-space: nowrap; }
+@media (max-width: 480px) {
+  .vp-chat-intro { gap: 8px; }
+  .vp-chat .vp-chat-intro p { font-size: 12px; }
+  .vp-journal-picker { justify-content: center; flex-basis: 100%; margin: 0; border-top: 1px solid var(--line); padding-top: 6px; }
+  .vp-scan-layout .vp-pantry-illustration img { height: 102px; }
+}

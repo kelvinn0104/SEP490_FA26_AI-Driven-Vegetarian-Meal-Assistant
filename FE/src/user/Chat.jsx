@@ -519,39 +519,45 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
           >
             {!messages.length && !busy && (
               <div className="vp-chat-welcome vp-veggie-welcome">
-                <div className="vp-veggie-portrait"><VeggieMascot /></div>
-                <h2>Bạn muốn nấu gì hôm nay?</h2>
-                <p>Hỏi Veggie về món chay, thực đơn hoặc hồ sơ sức khỏe của bạn. Bạn cũng có thể gửi video YouTube để xem tóm tắt cách nấu.</p>
-                {(planId ? [
-                  "Tóm tắt thực đơn đã gắn",
-                  "Thực đơn hôm nay có món gì?",
-                ] : [
-                  "Hồ sơ sức khỏe của tôi có gì?",
-                  "Hôm nay tôi đã ăn thế nào?",
-                  "Thực đơn hôm nay có món gì?",
-                  "Chọn một món ngẫu nhiên cho tôi",
-                ]).map((q) => (
+                <header className="vp-chat-intro">
+                  <div className="vp-veggie-portrait"><VeggieMascot /></div>
+                  <div>
+                    <h2>Bạn muốn nấu gì hôm nay?</h2>
+                    <p>Hỏi về món chay, bữa hôm nay hoặc hồ sơ của bạn.</p>
+                  </div>
+                </header>
+                <div className="vp-chat-starters" aria-label="Câu hỏi gợi ý" role="group">
+                  {(planId ? [
+                    "Tóm tắt thực đơn đã gắn",
+                    "Thực đơn hôm nay có món gì?",
+                  ] : [
+                    "Hồ sơ sức khỏe của tôi có gì?",
+                    "Hôm nay tôi đã ăn thế nào?",
+                    "Thực đơn hôm nay có món gì?",
+                    "Chọn một món ngẫu nhiên cho tôi",
+                  ]).map((q) => (
+                    <button
+                      key={q}
+                      onClick={() => {
+                        setText(q);
+                        composer.current?.focus();
+                      }}
+                    >
+                      {q}
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </button>
+                  ))}
                   <button
-                    key={q}
+                    type="button"
                     onClick={() => {
-                      setText(q);
+                      setText("Tóm tắt công thức từ video: ");
                       composer.current?.focus();
                     }}
                   >
-                    {q}
-                    <ArrowRight size={15} />
+                    Tóm tắt video YouTube
+                    <CirclePlay size={15} aria-hidden="true" />
                   </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setText("Tóm tắt công thức từ video: ");
-                    composer.current?.focus();
-                  }}
-                >
-                  Tóm tắt công thức từ link YouTube
-                  <CirclePlay size={15} />
-                </button>
+                </div>
                 <nav className="vp-veggie-shortcuts" aria-label="Tiện ích bếp chay">
                   <a href="/discover" onClick={(event) => {
                     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

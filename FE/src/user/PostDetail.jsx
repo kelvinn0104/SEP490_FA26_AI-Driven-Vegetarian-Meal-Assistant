@@ -64,7 +64,7 @@ function ReportForm({ target, submit, busy }) {
   );
 }
 
-export function PostDetail({ id, go, user, flash }) {
+export function PostDetail({ id, go, user, flash, video }) {
   const resource = useResource(
     async (signal) => {
       if (!/^[1-9]\d*$/.test(id || "")) throw new Error("Liên kết bài viết không hợp lệ.");
@@ -181,14 +181,19 @@ export function PostDetail({ id, go, user, flash }) {
 
   const link = `${window.location.origin}/post-detail?id=${id}`;
   const isLongPost = (post?.content || "").length > 600;
+  const parent = video ? "videos" : "community";
 
   return (
     <div className="vp-post-reader vp-thread-shell">
-      <button className="vp-back" onClick={() => go("community")}>
-        <ArrowLeft size={18} />
-        Cộng đồng
-      </button>
-      <State resource={resource}>
+      <a className="vp-back" href={`/${parent}`} onClick={(event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        go(parent);
+      }}>
+        <ArrowLeft size={18} aria-hidden="true" />
+        {video ? "Video cộng đồng" : "Cộng đồng"}
+      </a>
+      <State resource={resource} heading="h1">
         {post && (
           <>
             <article className="vp-post-article">

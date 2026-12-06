@@ -63,7 +63,7 @@ export function RecipeDetail({ id, go, user, flash }) {
         <ArrowLeft size={17} aria-hidden="true" />
         Công thức chay
       </a>
-      <State resource={resource}>
+      <State resource={resource} heading="h1">
         {recipe && (
           <>
             <div className="vp-detail-top">

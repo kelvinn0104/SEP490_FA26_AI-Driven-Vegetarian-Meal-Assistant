@@ -209,7 +209,7 @@ export function AuthForm({ register, go, onLogin }) {
 
   return (
     <div className="vp-auth">
-      <div className="vp-auth-photo" aria-hidden="true" />
+      {step !== "otp" && !resetting && <div className="vp-auth-photo" aria-hidden="true" />}
       <aside>
         <BrandArt />
         <div className="vp-auth-aside-card">
@@ -248,10 +248,10 @@ export function AuthForm({ register, go, onLogin }) {
         {(register || step === "otp") && (
           <div className="vp-auth-steps" aria-label="Tiến trình đăng ký">
             <span aria-current={step === "form" ? "step" : undefined}>
-              01 · Tài khoản
+              1. Tài khoản
             </span>
             <span aria-current={step === "otp" ? "step" : undefined}>
-              02 · Xác thực email
+              2. Xác thực email
             </span>
           </div>
         )}
@@ -464,7 +464,7 @@ export function AuthForm({ register, go, onLogin }) {
               Đăng nhập bằng mật khẩu
             </button>
             <p className="vp-otp-help">
-              Chưa nhận được? Kiểm tra thư rác, địa chỉ email và chờ hết thời gian gửi lại.
+              Chưa thấy mã? Kiểm tra cả thư rác.
             </p>
           </div>
         ) : (
