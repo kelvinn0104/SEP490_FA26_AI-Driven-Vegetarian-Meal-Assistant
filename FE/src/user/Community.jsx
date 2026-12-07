@@ -347,12 +347,13 @@ export function Community({ mine, go, user, flash, videos = false }) {
       </header>
 
       <section className="vp-thread-shell" aria-label="Bài viết cộng đồng">
-        <div className="vp-social-composer-card">
+        {user ? <div className="vp-social-composer-card">
           <button className="vp-thread-prompt" type="button" onClick={() => compose()}>
             <span className="vp-author-initial" aria-hidden="true">
-              {(user?.displayName || user?.name || "V").trim().slice(0, 1).toUpperCase()}
+              {(user.displayName || user.name || "V").trim().slice(0, 1).toLocaleUpperCase("vi-VN")}
             </span>
-            <span>{user ? "Hôm nay căn bếp chay của bạn có món gì?" : "Đăng nhập để chia sẻ bài viết hoặc công thức"}</span>
+            <span>Viết bài chia sẻ</span>
+            <PenLine size={16} aria-hidden="true" />
           </button>
           <div className="vp-thread-actions vp-social-actions">
             <button type="button" onClick={() => compose("write-recipe")}>
@@ -365,17 +366,22 @@ export function Community({ mine, go, user, flash, videos = false }) {
             </button>
             <button type="button" onClick={() => compose("recipe")}>
               <CookingPot size={18} aria-hidden="true" />
-              Gắn món kho
+              Gắn công thức
             </button>
           </div>
-        </div>
+        </div> : (
+          <div className="vp-community-guest">
+            <span>Đăng nhập để đăng bài và bình luận.</span>
+            <Button secondary onClick={() => go("login")}>Đăng nhập</Button>
+          </div>
+        )}
 
         {mine ? (
           <>
             <div className="vp-social-review-note">
               <Clock3 size={17} aria-hidden="true" /> Bài chờ duyệt chỉ hiện ở đây. Sau khi duyệt, bài sẽ tự động lên bảng tin.
             </div>
-            <div className="vp-feed-chips" role="tablist" aria-label="Lọc theo trạng thái bài">
+            <div className="vp-feed-chips" role="group" aria-label="Lọc theo trạng thái bài">
               {[
                 ["all", "Tất cả"],
                 ["published", "Đã đăng"],
@@ -385,8 +391,7 @@ export function Community({ mine, go, user, flash, videos = false }) {
                 <button
                   key={key}
                   type="button"
-                  role="tab"
-                  aria-selected={mineStatus === key}
+                  aria-pressed={mineStatus === key}
                   onClick={() => setMineStatus(key)}
                 >
                   {label}
@@ -405,11 +410,11 @@ export function Community({ mine, go, user, flash, videos = false }) {
                   setPage(1);
                 }}
               >
-                <Search size={17} />
+                <Search size={17} aria-hidden="true" />
                 <input
                   type="search"
                   aria-label="Tìm bài viết"
-                  placeholder="Tìm món, nguyên liệu hoặc kinh nghiệm…"
+                  placeholder="Tìm bài viết…"
                   maxLength={200}
                   value={search}
                   onChange={(event) => {
@@ -435,17 +440,16 @@ export function Community({ mine, go, user, flash, videos = false }) {
               </select>
             </div>
             {!videos && (
-              <div className="vp-feed-chips" role="tablist" aria-label="Lọc nhanh bảng tin">
+              <div className="vp-feed-chips" role="group" aria-label="Lọc nhanh bảng tin">
                 {[
                   ["all", "Tất cả"],
-                  ["recipe", "Có công thức"],
-                  ["media", "Có ảnh / video"],
+                  ["recipe", "Công thức"],
+                  ["media", "Ảnh / video"],
                 ].map(([key, label]) => (
                   <button
                     key={key}
                     type="button"
-                    role="tab"
-                    aria-selected={feedFilter === key}
+                    aria-pressed={feedFilter === key}
                     onClick={() => setFeedFilter(key)}
                   >
                     {label}

@@ -64,6 +64,7 @@ export function State({
   empty = "Chưa có dữ liệu.",
   emptyIcon,
   emptyAction,
+  heading: Heading = "h2",
 }) {
   if (resource.loading)
     return (
@@ -83,7 +84,7 @@ export function State({
         <span className="vp-state-icon">
           <CircleAlert size={25} aria-hidden="true" />
         </span>
-        <h2>Chưa thể tải nội dung</h2>
+        <Heading>Chưa thể tải nội dung</Heading>
         <p role="alert">{userError(resource.error)}</p>
         <Button type="button" secondary onClick={resource.reload}>
           <RefreshCw size={16} />
@@ -103,7 +104,7 @@ export function State({
             <Leaf size={25} aria-hidden="true" />
           </span>
         )}
-        <h2>{empty}</h2>
+        <Heading>{empty}</Heading>
         {emptyAction}
       </div>
     );
@@ -216,6 +217,8 @@ export function MealImage({ meal }) {
       {safeImage(imageUrl) ? (
         <RecipeImage
           key={imageUrl}
+          width="480"
+          height="270"
           recipe={{ imageUrl, title: meal.recipeTitle }}
         />
       ) : (
@@ -227,12 +230,13 @@ export function MealImage({ meal }) {
 
 export function NutrientMeter({ label, value, target, unit }) {
   const progress = nutrientProgress(value, target);
+  const formatted = amount(value);
   return (
     <div className="vp-nutrient-meter">
       <div>
         <span>{label}</span>
         <strong>
-          {amount(value)} <small>{unit}</small>
+          {formatted}{formatted !== "—" && <small> {unit}</small>}
         </strong>
       </div>
       {progress != null ? (
@@ -246,13 +250,7 @@ export function NutrientMeter({ label, value, target, unit }) {
             Mục tiêu {amount(target)} {unit}
           </small>
         </>
-      ) : (
-        <small>
-          {target == null || Number(target) <= 0
-            ? "Chưa có mục tiêu"
-            : "Chưa có số liệu ghi nhận"}
-        </small>
-      )}
+      ) : null}
     </div>
   );
 }

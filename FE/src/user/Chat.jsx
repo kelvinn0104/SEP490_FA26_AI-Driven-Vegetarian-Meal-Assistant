@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { ArrowDown, ArrowRight, Send, History, Plus, Copy, Check, Camera, X, BookOpen, CalendarDays, CookingPot, HeartPulse, CirclePlay, ExternalLink } from "lucide-react";
+import { ArrowDown, ArrowRight, Send, History, Plus, Copy, Check, Camera, X, BookOpen, Bookmark, CalendarDays, CookingPot, HeartPulse, CirclePlay, ExternalLink } from "lucide-react";
 import { VideoRecipeCard, videoAt } from "./VideoRecipeCard";
 import { ChatSteps, ChatStepsLog, usePacedSteps } from "./ChatSteps";
 import { sendChatMessage } from "./chatStream";
@@ -35,6 +35,9 @@ const markdownComponents = {
       {children}
     </a>
   ),
+  pre: ({ children }) => (
+    <pre tabIndex={0} aria-label="Đoạn văn bản định dạng sẵn">{children}</pre>
+  ),
   img: ({ src, alt }) => (
     <a href={src} target="_blank" rel="noopener noreferrer">
       {alt || "Xem ảnh đính kèm"}
@@ -54,12 +57,11 @@ function Answer({ content, steps, elapsedMs, citations, videoRecipe, open, go })
       {videoCard ? (
         <VideoRecipeCard recipe={videoRecipe} />
       ) : (
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
-          components={markdownComponents}
-        >
-          {body}
-        </ReactMarkdown>
+        <div className="vp-chat-answer-body">
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+            {body}
+          </ReactMarkdown>
+        </div>
       )}
       {sources.length > 0 && <div className="vp-veggie-sources">
         <span>Nguồn trong VeggieAI</span>
@@ -67,27 +69,34 @@ function Answer({ content, steps, elapsedMs, citations, videoRecipe, open, go })
           const recipe = source.type === "recipe" && Number.isSafeInteger(source.id) && source.id > 0;
           const journal = source.type === "nutrition" && /^\d{4}-\d{2}-\d{2}$/.test(source.date ?? "");
           const profile = source.type === "profile";
+          const saved = source.type === "saved";
+          const plan = source.type === "plan";
           const video = source.type === "video" && /^[A-Za-z0-9_-]{11}$/.test(videoRecipe?.videoId ?? "");
           if (video)
             return (
               <li key={source.index}>
                 <a href={videoAt(videoRecipe.videoId, 0)} target="_blank" rel="noopener noreferrer">
-                  <CirclePlay size={16} aria-hidden="true" />{source.title}<ExternalLink size={14} aria-hidden="true" />
+                  <CirclePlay size={16} aria-hidden="true" /><span>{source.title}</span><ExternalLink size={14} aria-hidden="true" />
                 </a>
               </li>
             );
-          const route = recipe ? "article-detail" : profile ? "user-profile" : "user-nutrition";
-          const id = recipe ? `r${source.id}` : profile ? undefined : source.date;
-          const Icon = recipe ? CookingPot : profile ? HeartPulse : CalendarDays;
+          const route = recipe ? "article-detail" : profile ? "user-profile" : saved ? "user-collection" : plan ? "planner" : "user-nutrition";
+          const id = recipe ? `r${source.id}` : journal ? source.date : plan && Number.isSafeInteger(source.id) && source.id > 0 ? source.id : undefined;
+          const date = plan && id && /^\d{4}-\d{2}-\d{2}$/.test(source.date ?? "") ? source.date : undefined;
+          const params = new URLSearchParams();
+          if (id) params.set("id", id);
+          if (date) params.set("date", date);
+          const href = `/${route}${params.size ? `?${params}` : ""}`;
+          const Icon = recipe ? CookingPot : profile ? HeartPulse : saved ? Bookmark : CalendarDays;
           return (
             <li key={source.index}>
-              {recipe || journal || profile
-                ? <a href={profile ? `/${route}` : `/${route}?id=${id}`} onClick={(event) => {
+              {recipe || journal || profile || saved || plan
+                ? <a href={href} onClick={(event) => {
                   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
                   if (recipe) open(id);
-                  else go(route, id);
-                }}><Icon size={16} aria-hidden="true" />{source.title}<ArrowRight size={15} aria-hidden="true" /></a>
+                  else go(route, id, date ? { date } : undefined);
+                }}><Icon size={16} aria-hidden="true" /><span>{source.title}</span><ArrowRight size={15} aria-hidden="true" /></a>
                 : <span>{source.title}</span>}
             </li>
           );
@@ -442,11 +451,16 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
       progress.reset();
     }
   };
-  const lastSources = messages.at(-1)?.citations;
-  const recipeSourceCount = Array.isArray(lastSources) ? lastSources.filter((source) => source?.type === "recipe").length : 0;
-  const followups = recipeSourceCount
-    ? Array.from({ length: Math.min(2, recipeSourceCount) }, (_, index) => `Cách nấu món thứ ${index + 1}`)
-    : ["Thực đơn hôm nay có món gì?"];
+  const lastSources = listOf(messages.at(-1)?.citations);
+  const recipeSourceCount = lastSources.filter((source) => source?.type === "recipe").length;
+  const hasProfileSource = lastSources.some((source) => source?.type === "profile" && source.id > 0);
+  let followups = ["Thực đơn hôm nay có món gì?"];
+  if (recipeSourceCount)
+    followups = recipeSourceCount === 1 ? ["Món này nấu thế nào?", "Chọn món ngẫu nhiên khác"] : ["Cách nấu món thứ 1", "Cách nấu món thứ 2"];
+  if (lastSources.some((source) => source?.type === "plan" && source.id > 0))
+    followups = recipeSourceCount ? ["Cách nấu món thứ 1", "Còn ngày mai?"] : ["Còn bữa trưa?", "Còn ngày mai?"];
+  if (hasProfileSource)
+    followups = ["Tôi đã khai dị ứng gì?", "Mục tiêu dinh dưỡng của tôi là gì?"];
   return (
     <>
       <PageHeading title="Trợ lý bếp chay">
@@ -505,38 +519,45 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
           >
             {!messages.length && !busy && (
               <div className="vp-chat-welcome vp-veggie-welcome">
-                <div className="vp-veggie-portrait"><VeggieMascot /></div>
-                <h2>Bạn muốn nấu gì hôm nay?</h2>
-                <p>Hỏi Veggie về món chay, thực đơn hoặc nguyên liệu đang có — hoặc dán link video YouTube nấu ăn để Veggie tóm tắt nguyên liệu và cách làm.</p>
-                {(planId ? [
-                  "Tóm tắt thực đơn đã gắn",
-                  "Thực đơn hôm nay có món gì?",
-                ] : [
-                  "Hôm nay tôi đã ăn thế nào?",
-                  "Thực đơn hôm nay có món gì?",
-                  "Gợi ý bữa tối chay với đậu hũ",
-                ]).map((q) => (
+                <header className="vp-chat-intro">
+                  <div className="vp-veggie-portrait"><VeggieMascot /></div>
+                  <div>
+                    <h2>Bạn muốn nấu gì hôm nay?</h2>
+                    <p>Hỏi về món chay, bữa hôm nay hoặc hồ sơ của bạn.</p>
+                  </div>
+                </header>
+                <div className="vp-chat-starters" aria-label="Câu hỏi gợi ý" role="group">
+                  {(planId ? [
+                    "Tóm tắt thực đơn đã gắn",
+                    "Thực đơn hôm nay có món gì?",
+                  ] : [
+                    "Hồ sơ sức khỏe của tôi có gì?",
+                    "Hôm nay tôi đã ăn thế nào?",
+                    "Thực đơn hôm nay có món gì?",
+                    "Chọn một món ngẫu nhiên cho tôi",
+                  ]).map((q) => (
+                    <button
+                      key={q}
+                      onClick={() => {
+                        setText(q);
+                        composer.current?.focus();
+                      }}
+                    >
+                      {q}
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </button>
+                  ))}
                   <button
-                    key={q}
+                    type="button"
                     onClick={() => {
-                      setText(q);
+                      setText("Tóm tắt công thức từ video: ");
                       composer.current?.focus();
                     }}
                   >
-                    {q}
-                    <ArrowRight size={15} />
+                    Tóm tắt video YouTube
+                    <CirclePlay size={15} aria-hidden="true" />
                   </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setText("Tóm tắt công thức từ video: ");
-                    composer.current?.focus();
-                  }}
-                >
-                  Tóm tắt công thức từ link YouTube
-                  <CirclePlay size={15} />
-                </button>
+                </div>
                 <nav className="vp-veggie-shortcuts" aria-label="Tiện ích bếp chay">
                   <a href="/discover" onClick={(event) => {
                     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -637,16 +658,6 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
                     <Plus size={13} />
                   </button>
                 ))}
-                <nav className="vp-veggie-shortcuts" aria-label="Tiện ích bếp chay">
-                  <a href="/discover" onClick={(event) => {
-                    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-                    event.preventDefault(); go("discover");
-                  }}><BookOpen size={15} aria-hidden="true" /> Kho món</a>
-                  <a href="/planner" onClick={(event) => {
-                    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-                    event.preventDefault(); go("planner");
-                  }}><CalendarDays size={15} aria-hidden="true" /> Thực đơn</a>
-                </nav>
               </div>
             )}
           {photoUrl && (

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   BookOpen,
   CalendarDays,
@@ -8,12 +8,24 @@ import {
   PenLine,
   RotateCcw,
   Users,
+  X,
   Zap,
 } from "lucide-react";
 import { VeggieMascot } from "./VeggieMascot";
-import { Button, Dialog } from "./ui";
 
 const storageKey = "veggie-assistant-position";
+const greetings = [
+  "Bạn cần Veggie giúp gì?",
+  "Chưa biết hôm nay nấu gì?",
+  "Cùng lên lịch bữa chay nhé?",
+  "Bạn muốn tìm món dễ nấu?",
+  "Hỏi mình về bữa ăn nhé!",
+];
+
+function nextGreeting(previous) {
+  const choices = greetings.filter((text) => text !== previous);
+  return choices[Math.floor(Math.random() * choices.length)];
+}
 
 function storedPosition() {
   try {
@@ -38,6 +50,30 @@ function clamp(position, button) {
   };
 }
 
+function placeConversation(anchor) {
+  const rect = anchor.getBoundingClientRect();
+  const dock = document.querySelector(".vp-bottom-nav")?.getBoundingClientRect();
+  const floor = dock?.height ? dock.top : window.innerHeight;
+  const edge = 12;
+  const width = Math.min(344, window.innerWidth - edge * 2);
+  const center = rect.left + rect.width / 2;
+  const left = Math.max(edge, Math.min(center - width / 2, window.innerWidth - width - edge));
+  const above = rect.top - edge * 2;
+  const below = floor - rect.bottom - edge * 2;
+  const openBelow = below > above && above < 252;
+  const available = openBelow ? below : above;
+  const style = { left, width, maxHeight: Math.min(340, available) };
+  if (available < 140) {
+    style.top = edge;
+    style.maxHeight = Math.min(340, floor - edge * 2);
+  } else if (openBelow) {
+    style.top = rect.bottom + edge;
+  } else {
+    style.bottom = window.innerHeight - rect.top + edge;
+  }
+  return style;
+}
+
 export function VeggieLauncher({ go, screen, user }) {
   const [position, setPosition] = useState(storedPosition);
   const [roamX, setRoamX] = useState(0);
@@ -45,11 +81,16 @@ export function VeggieLauncher({ go, screen, user }) {
   const [walking, setWalking] = useState(false);
   const [hovered, setHovered] = useState(false);
   const button = useRef(null);
+  const balloon = useRef(null);
+  const titleId = useId();
+  const panelId = useId();
   const gesture = useRef(null);
   const skipClick = useRef(false);
   const [dragging, setDragging] = useState(null);
   const [pose, setPose] = useState(null);
-  const [menu, setMenu] = useState(false);
+  const [conversation, setConversation] = useState(false);
+  const [placement, setPlacement] = useState(null);
+  const [greeting, setGreeting] = useState(nextGreeting);
   const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth <= 768);
   const [typing, setTyping] = useState(false);
 
@@ -70,8 +111,13 @@ export function VeggieLauncher({ go, screen, user }) {
   }, []);
 
   const hideOnMobileForm = narrow && (typing || ["create-post", "create-video", "post-detail", "user-profile", "user-settings"].includes(screen));
+  const conversationOpen = conversation && !hideOnMobileForm;
+  const conversationPlaced = placement != null;
 
   const inPlanner = ["planner", "create-plan", "create-mealplan", "meal-history"].includes(screen);
+  const showGreeting = !inPlanner
+    && !["user-nutrition", "article-detail", "notifications", "scan"].includes(screen)
+    && !(narrow && ["community", "videos", "video-detail", "user-posts"].includes(screen));
   const inCommunity = ["community", "post-detail", "video-detail"].includes(screen);
   const inLibrary = ["discover", "article-detail", "user-collection"].includes(screen);
 
@@ -87,9 +133,48 @@ export function VeggieLauncher({ go, screen, user }) {
   const [ShortcutIcon, shortcutLabel, shortcutTarget] = shortcut;
 
   const open = (target, id, query) => {
-    setMenu(false);
+    setConversation(false);
     go(target, id, query);
   };
+
+  const close = () => {
+    setConversation(false);
+    button.current?.focus({ preventScroll: true });
+  };
+
+  useEffect(() => {
+    setConversation(false);
+  }, [screen, hideOnMobileForm]);
+
+  useEffect(() => {
+    if (conversationOpen || dragging || hovered || hideOnMobileForm) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) setGreeting(nextGreeting);
+    }, 14000);
+    return () => clearInterval(timer);
+  }, [conversationOpen, dragging, hovered, hideOnMobileForm]);
+
+  useLayoutEffect(() => {
+    if (!conversationOpen) return;
+    const place = () => {
+      if (button.current) setPlacement(placeConversation(button.current));
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [conversationOpen, position]);
+
+  useLayoutEffect(() => {
+    if (!conversationOpen || !conversationPlaced) return;
+    balloon.current?.focus({ preventScroll: true });
+    const outside = (event) => {
+      if (!balloon.current?.contains(event.target) && !button.current?.contains(event.target)) {
+        setConversation(false);
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [conversationOpen, conversationPlaced]);
 
   useEffect(() => {
     if (pose !== "land") return;
@@ -106,7 +191,7 @@ export function VeggieLauncher({ go, screen, user }) {
 
   // Gentle back-and-forth horizontal roaming when not manually parked, hovered, dragged, or open
   useEffect(() => {
-    if (position || dragging || hovered || menu || prefersReducedMotion()) {
+    if (position || dragging || hovered || conversationOpen || prefersReducedMotion()) {
       setWalking(false);
       return;
     }
@@ -168,7 +253,7 @@ export function VeggieLauncher({ go, screen, user }) {
       cancelAnimationFrame(rafId);
       setWalking(false);
     };
-  }, [position, dragging, hovered, menu]);
+  }, [position, dragging, hovered, conversationOpen]);
 
   function store(next) {
     setPosition(next);
@@ -193,19 +278,20 @@ export function VeggieLauncher({ go, screen, user }) {
     setDragging(null);
   }
 
-  const activePose = pose || (hovered && !dragging ? "happy" : null);
+  const activePose = pose || ((hovered || conversationOpen) && !dragging ? "happy" : null);
+  const sayRight = position && position.x < window.innerWidth / 2;
   const inlineStyle = position
     ? { left: position.x, top: position.y, right: "auto", bottom: "auto" }
     : roamX !== 0
       ? { transform: `translate3d(${roamX.toFixed(1)}px, 0, 0)` }
       : undefined;
 
-  if (hideOnMobileForm && !menu) return null;
+  if (hideOnMobileForm) return null;
 
   return (
     <>
       <span id="vp-veggie-move-hint" className="vp-visually-hidden">
-        Bấm để mở các thao tác với Veggie hoặc kéo thả để di chuyển qua lại trên màn hình. Dùng phím mũi tên để di chuyển hoặc Escape để đặt lại.
+        Bấm để trò chuyện với Veggie. Kéo hoặc dùng phím mũi tên để di chuyển.
       </span>
       <button
         ref={button}
@@ -215,6 +301,9 @@ export function VeggieLauncher({ go, screen, user }) {
         aria-describedby="vp-veggie-move-hint"
         title="Bấm để trò chuyện hoặc kéo Veggie đi dạo"
         aria-haspopup="dialog"
+        aria-expanded={conversationOpen}
+        aria-controls={conversationOpen ? panelId : undefined}
+        data-say-right={sayRight || undefined}
         data-dragging={dragging || undefined}
         data-roaming={!position && walking ? "true" : undefined}
         style={inlineStyle}
@@ -236,6 +325,7 @@ export function VeggieLauncher({ go, screen, user }) {
           const dx = event.clientX - current.x;
           const dy = event.clientY - current.y;
           if (!current.next && Math.hypot(dx, dy) < 6) return;
+          if (conversationOpen) setConversation(false);
           current.next = clamp({ x: current.left + dx, y: current.top + dy }, event.currentTarget);
           setPosition(current.next);
           const dir = dx < 0 ? "left" : "right";
@@ -248,11 +338,12 @@ export function VeggieLauncher({ go, screen, user }) {
         onLostPointerCapture={finish}
         onClick={(event) => {
           if (event.detail > 0 && skipClick.current) return;
-          setMenu(true);
+          setConversation((current) => !current);
         }}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
-            store(null);
+            if (conversationOpen) close();
+            else store(null);
             return;
           }
           const movement = { ArrowLeft: [-28, 0], ArrowRight: [28, 0], ArrowUp: [0, -28], ArrowDown: [0, 28] }[event.key];
@@ -265,13 +356,33 @@ export function VeggieLauncher({ go, screen, user }) {
         }}
       >
         <VeggieMascot pose={activePose} facing={dragging ? undefined : facing} walking={!position && walking && !hovered} />
+        {!conversationOpen && !dragging && showGreeting && <span className="vp-veggie-greeting" aria-hidden="true" key={greeting}>{greeting}</span>}
       </button>
-      {menu && (
-        <Dialog className="vp-veggie-menu" title="Trợ lý Veggie" close={() => setMenu(false)}>
-          <div className="vp-veggie-menu-body">
+      {conversationOpen && (
+        <div ref={balloon} role="dialog" id={panelId} aria-labelledby={titleId} tabIndex={-1}
+          className="vp-veggie-conversation" style={placement ?? { visibility: "hidden" }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              close();
+            }
+          }}>
+          <div className="vp-veggie-conversation-head">
+            <h2 id={titleId}>Veggie</h2>
+            {position && <button type="button" className="vp-icon" aria-label="Cho Veggie đi dạo lại"
+              title="Cho Veggie đi dạo lại" onClick={() => { store(null); close(); }}>
+              <RotateCcw size={16} aria-hidden="true" />
+            </button>}
+            <button type="button" className="vp-icon" aria-label="Đóng hội thoại Veggie" onClick={close}>
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="vp-veggie-line">
             <VeggieMascot pose="happy" />
-            <div className="vp-veggie-menu-actions">
-              <Button
+            <p>{greeting}</p>
+          </div>
+          <div role="group" aria-label="Trả lời Veggie" className="vp-veggie-replies">
+              <button type="button"
                 onClick={() =>
                   open(
                     "chatbot",
@@ -289,43 +400,30 @@ export function VeggieLauncher({ go, screen, user }) {
                   ? "Hỏi thực đơn hôm nay"
                   : user && screen === "user-nutrition"
                     ? "Hỏi về bữa đã ghi"
-                    : "Hỏi Veggie"}
-              </Button>
+                    : "Mở Chat"}
+              </button>
               {user && !["create-plan", "create-mealplan"].includes(screen) && (
-                <Button secondary onClick={() => open("create-plan", "quick")}>
+                <button type="button" onClick={() => open("create-plan", "quick")}>
                   <Zap size={18} aria-hidden="true" /> Tạo nhanh thực đơn
-                </Button>
-              )}
-              {!user && screen !== "planner" && (
-                <Button secondary onClick={() => open("planner")}>
-                  <CalendarDays size={18} aria-hidden="true" /> Lên thực đơn chay
-                </Button>
-              )}
-              {screen !== shortcutTarget && (
-                <Button secondary onClick={() => open(shortcutTarget)}>
-                  <ShortcutIcon size={18} aria-hidden="true" /> {shortcutLabel}
-                </Button>
-              )}
-              {!user && (
-                <Button secondary onClick={() => open("login")}>
-                  <LogIn size={18} aria-hidden="true" /> Đăng nhập
-                </Button>
-              )}
-              {position && (
-                <button
-                  type="button"
-                  className="vp-text-button"
-                  onClick={() => {
-                    store(null);
-                    setMenu(false);
-                  }}
-                >
-                  <RotateCcw size={15} aria-hidden="true" /> Cho Veggie đi dạo lại
                 </button>
               )}
-            </div>
+              {!user && screen !== "planner" && (
+                <button type="button" onClick={() => open("planner")}>
+                  <CalendarDays size={18} aria-hidden="true" /> Lên thực đơn chay
+                </button>
+              )}
+              {screen !== shortcutTarget && (
+                <button type="button" onClick={() => open(shortcutTarget)}>
+                  <ShortcutIcon size={18} aria-hidden="true" /> {shortcutLabel}
+                </button>
+              )}
+              {!user && (
+                <button type="button" onClick={() => open("login")}>
+                  <LogIn size={18} aria-hidden="true" /> Đăng nhập
+                </button>
+              )}
           </div>
-        </Dialog>
+        </div>
       )}
     </>
   );

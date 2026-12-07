@@ -171,41 +171,29 @@
 }
 .vp-gate {
   position: relative;
-  max-width: 820px;
-  margin: 30px auto 70px;
-  padding: 56px;
+  max-width: 620px;
+  margin: clamp(20px, 7vh, 76px) auto;
+  padding: clamp(24px, 4vw, 44px);
   text-align: center;
-  background: var(--theme-tint, #e9efdf);
-  border-radius: 30px;
+  background: var(--theme-tint);
+  border: 1px solid var(--line);
+  border-radius: 24px;
 }
 .vp-gate > svg {
-  width: 54px;
-  height: 54px;
-  margin-bottom: 26px;
+  margin-bottom: 14px;
   color: var(--green);
 }
-.vp-gate > .vp-eyebrow {
-  display: flex;
-  justify-content: center;
-  margin-bottom: 18px;
-}
-.vp-gate h1 {
-  font-size: clamp(32px, 4vw, 46px);
-  max-width: 600px;
-  margin: auto;
-}
+.vp-gate h1 { font-size: clamp(27px, 4vw, 40px); }
 .vp-gate p {
-  max-width: 520px;
+  max-width: 42ch;
   font-size: 14px;
-  margin: 24px auto 30px;
+  margin: 12px auto 20px;
 }
-.vp-gate .vp-actions {
-  justify-content: center;
-}
+.vp-gate .vp-actions { justify-content: center; }
 .vp-gate > .vp-text-button {
   display: inline-flex;
-  margin-top: 26px;
-  font-size: 12px;
+  margin-top: 10px;
+  min-height: 44px;
 }
 .vp-personal {
   max-width: 1000px;
@@ -505,9 +493,9 @@
     padding-top: 12px;
   }
   .vp-gate {
-    padding: 36px 25px;
-    margin: 10px auto 40px;
-    border-radius: 24px;
+    padding: 20px 16px;
+    margin: 8px auto 24px;
+    border-radius: 20px;
   }
   .vp-gate p {
     font-size: 13px;
@@ -647,13 +635,10 @@
   font-weight: 650;
   border: 0;
 }
-.vp-profile-progress {
-  margin: 0 0 20px;
-}
 @media (max-width: 800px) {
   .vp-auth-photo {
     display: block;
-    height: clamp(80px, 20vw, 136px);
+    height: clamp(48px, 12vw, 92px);
     border-radius: 16px;
     background: var(--theme-tint, #e7eddb)
       url("/images/brand/veggie-kitchen.webp") center 42% / cover no-repeat;
@@ -831,7 +816,7 @@
 }
 .vp-auth form > .vp-button {
   background: var(--green);
-  color: #ffffff;
+  color: var(--theme-inverse, #fffefa);
   margin-top: 8px;
   justify-content: center;
   min-height: 48px;
@@ -888,8 +873,8 @@
     display: none;
   }
 }
-.vp-profile-shell .vp-page-head,
-.vp-settings-shell .vp-page-head {
+.vp-profile-shell .vp-page-heading,
+.vp-settings-shell .vp-page-heading {
   margin-bottom: 16px;
 }
 .vp-profile-lead {
@@ -917,8 +902,8 @@
 }
 .vp-profile-stepper button {
   flex: 1;
-  min-height: 38px;
-  padding: 6px 12px;
+  min-height: 44px;
+  padding: 6px 10px;
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--paper);
@@ -929,7 +914,7 @@
   cursor: pointer;
   transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
 }
-.vp-profile-stepper button[aria-selected="true"] {
+.vp-profile-stepper button[aria-current="step"] {
   background: var(--mint);
   border-color: var(--green);
   color: var(--green);
@@ -1099,3 +1084,26 @@
   }
   .vp-notification-dialog .vp-bell-mark { width: 44px; height: 44px; }
 }
+
+.vp-inbox-filter {
+  display: flex;
+  gap: 18px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.vp-inbox-filter button {
+  min-height: 44px;
+  padding-inline: 4px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 650;
+}
+.vp-inbox-filter button[aria-pressed="true"] {
+  color: var(--green);
+  border-bottom-color: currentColor;
+}
+.vp-inbox-list .vp-notification h3 { margin-top: 0; font-size: 1rem; }
+.vp-inbox-list .vp-notification p { margin: 6px 0; }
+.vp-inbox-list .vp-notification-foot button { min-height: 44px; }

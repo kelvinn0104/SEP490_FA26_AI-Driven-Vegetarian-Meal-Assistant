@@ -2,7 +2,7 @@
   "expo": {
     "name": "VeggieAI",
     "slug": "veggieai-mobile",
-    "version": "1.0.0",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -24,7 +24,8 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#D9ED94"
       },
-      "package": "com.veggieai.mobile"
+      "package": "com.veggieai.mobile",
+      "versionCode": 3
     },
     "plugins": [
       [

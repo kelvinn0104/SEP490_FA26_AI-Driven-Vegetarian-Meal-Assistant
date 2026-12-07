@@ -136,8 +136,8 @@ export function Discover({ open, go, library = false }) {
             </p>
           </div>
         <div className="vp-toolbar">
-          <label className="vp-search">
-            <Search size={20} />
+          <div className="vp-search">
+            <Search size={18} aria-hidden="true" />
             <input
               aria-label="Tìm công thức"
               placeholder="Tìm tên món…"
@@ -155,15 +155,15 @@ export function Discover({ open, go, library = false }) {
                 <X size={17} />
               </button>
             )}
-          </label>
+          </div>
           <select
             aria-label="Sắp xếp công thức"
             value={sort}
             onChange={change(setSort)}
           >
-            <option value="default">Thứ tự thư viện</option>
-            <option value="protein">Nhiều đạm trước</option>
-            <option value="calories">Ít kcal trước</option>
+            <option value="default">Mặc định</option>
+            <option value="protein">Nhiều đạm</option>
+            <option value="calories">Ít kcal</option>
           </select>
         </div>
         <div className="vp-chips" aria-label="Danh mục">

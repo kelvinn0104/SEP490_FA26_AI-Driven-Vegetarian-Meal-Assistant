@@ -142,94 +142,38 @@ function DayOverview({ day }) {
 }
 
 function DayTracking({ meals, resource, date, go }) {
+  const ready = !resource.loading && !resource.error && resource.data?.date === date;
   const completed = meals.filter((meal) => meal.recorded).length;
-  const ready =
-    !resource.loading && !resource.error && resource.data?.date === date;
   return (
     <section className="vp-plan-tracking" aria-label="Theo dõi bữa ăn">
-      <div className="vp-plan-track-ring">
-        <svg viewBox="0 0 64 64" aria-hidden="true">
-          <circle
-            cx="32"
-            cy="32"
-            r="27"
-            fill="none"
-            stroke="var(--line)"
-            strokeWidth="5"
-          />
-          {ready && meals.length > 0 && (
-            <circle
-              cx="32"
-              cy="32"
-              r="27"
-              fill="none"
-              stroke="var(--green)"
-              strokeWidth="5"
-              pathLength="100"
-              strokeDasharray={`${(completed / meals.length) * 100} 100`}
-              strokeLinecap="round"
-              transform="rotate(-90 32 32)"
-            />
-          )}
-        </svg>
-        <strong>{ready ? `${completed}/${meals.length}` : "—"}</strong>
+      <div className="vp-plan-track-copy" aria-live="polite">
+        <strong>{ready
+          ? meals.length ? <><span>{completed}/{meals.length}</span> bữa đã ghi</> : "Ngày này chưa có món"
+          : resource.loading ? "Đang tải nhật ký…" : "Chưa tải được nhật ký"}</strong>
+        {resource.error && <button type="button" className="vp-text-button" onClick={resource.reload}>Thử lại</button>}
       </div>
-      <div className="vp-plan-track-copy">
-        <strong>
-          {resource.loading
-            ? "Đang tải nhật ký…"
-            : !ready
-              ? "Chưa tải được nhật ký"
-              : completed === meals.length && meals.length
-                ? "Đã ghi nhận đủ các bữa"
-                : "Bữa ăn trong ngày"}
-        </strong>
-        {ready ? (
-          <div className="vp-plan-track-stops">
-            {meals.map((meal) => {
-              const Icon = mealIcons[meal.mealType] || CalendarDays;
-              return (
-                <a
-                  key={meal.id}
-                  href={`#plan-meal-${meal.id}`}
-                  data-recorded={meal.recorded}
-                  aria-label={`${mealLabels[meal.mealType] || meal.mealType}: ${meal.recorded ? "đã ghi nhận" : "chưa ghi nhận"}`}
-                >
-                  {meal.recorded ? <Check size={14} /> : <Icon size={14} />}
-                  <span>{mealLabels[meal.mealType] || meal.mealType}</span>
-                </a>
-              );
-            })}
-          </div>
-        ) : resource.error ? (
-          <button className="vp-text-button" onClick={resource.reload}>
-            Thử tải lại
-          </button>
-        ) : null}
-      </div>
-      <button
-        className="vp-icon"
-        aria-label="Mở nhật ký dinh dưỡng"
-        onClick={() => go("user-nutrition", date)}
-      >
-        <ArrowRight size={18} />
+      <button type="button" className="vp-text-button vp-day-journal" onClick={() => go("user-nutrition", date)}>
+        Nhật ký <ArrowRight size={16} aria-hidden="true" />
       </button>
+      {ready && meals.length > 0 && (
+        <nav className="vp-plan-track-stops" aria-label="Bữa ăn trong ngày">
+          {meals.map((meal) => (
+            <a key={meal.id} href={`#plan-meal-${meal.id}`} data-recorded={meal.recorded}
+              aria-label={`${mealLabels[meal.mealType] || meal.mealType}: ${meal.recorded ? "đã ghi nhận" : "chưa ghi nhận"}`}>
+              {mealLabels[meal.mealType] || meal.mealType}
+            </a>
+          ))}
+        </nav>
+      )}
     </section>
   );
 }
 
 function PlanMealVisual({ meal }) {
-  const Icon = mealIcons[meal.mealType] || CalendarDays;
   if (safeImage(meal.recipeImageUrl || meal.imageUrl)) return <MealImage meal={meal} />;
   return (
-    <div
-      className="vp-plan-meal-art"
-      data-meal={meal.mealType}
-      aria-hidden="true"
-    >
-      <span />
-      <Icon size={38} strokeWidth={1.2} />
-      <span />
+    <div className="vp-plan-meal-art" aria-hidden="true">
+      {Array.from(meal.recipeTitle?.trim() || "")[0]?.toLocaleUpperCase("vi-VN")}
     </div>
   );
 }
@@ -357,38 +301,29 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
   };
   const loadPlan = async (signal) => {
     if (initialPlanId) return request(`/meal-plans/${initialPlanId}`, undefined, undefined, signal);
+    const current = await request("/meal-plans/current", undefined, undefined, signal);
+    if (current) return current;
     let id;
     try {
       id = selectionKey ? localStorage.getItem(selectionKey) : null;
     } catch {
-      /* Optional selection. */
+      /* The selected draft can also be opened from history. */
     }
     if (id && /^[1-9][0-9]*$/.test(id)) {
       try {
-        return await request(`/meal-plans/${id}`, undefined, undefined, signal);
+        const selected = await request(`/meal-plans/${id}`, undefined, undefined, signal);
+        if (selected?.status === "draft" && selected.endDate >= vietnamDate()) return selected;
       } catch (error) {
         if (error.status !== 404) throw error;
-        try {
-          localStorage.removeItem(selectionKey);
-        } catch {
-          /* Optional selection. */
-        }
       }
     }
-    const current = await request(
-      "/meal-plans/current",
-      undefined,
-      undefined,
-      signal,
-    );
-    if (current) return current;
     const drafts = await request(
       "/meal-plans?status=draft&page=1&pageSize=1",
       undefined,
       undefined,
       signal,
     );
-    const draft = listOf(drafts)[0];
+    const draft = listOf(drafts).find((item) => item.endDate >= vietnamDate());
     return draft
       ? request(`/meal-plans/${draft.id}`, undefined, undefined, signal)
       : null;
@@ -416,6 +351,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
   const [busy, setBusy] = useState(null);
   const lock = useRef(false);
   const [error, setError] = useState("");
+  const [generationUncertain, setGenerationUncertain] = useState(false);
   const [quickDays, setQuickDays] = useState(3);
   const [days, setDays] = useState(7);
   const [note, setNote] = useState("");
@@ -439,6 +375,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
   const selectedDay =
     plan?.days?.find((day) => day.date === selectedDate) || plan?.days?.[0];
   const dayIndex = plan?.days?.indexOf(selectedDay) ?? -1;
+  const weekStart = Math.max(0, dayIndex - dayIndex % 7);
   useEffect(() => {
     if (!editing && generated && showNewPlan.current) {
       showNewPlan.current = false;
@@ -501,6 +438,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
     go("chatbot", plan.id, { date, ask: mealType || "day" });
   const generate = (e) => {
     e.preventDefault();
+    setGenerationUncertain(false);
     action(
       async () => {
         setProfileRequired(false);
@@ -514,14 +452,20 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
           throw error;
         }
         setBusy({ kind: "generate" });
-        const result = await request("/meal-plans/ai/generate", {
-          startDate: quick ? today : date,
-          days: quick ? quickDays : Number(days),
-          mealTypes: quick ? mainMeals : mealTypes,
-          selectionStyle: quick ? "balanced" : selectionStyle,
-          ...(quick ? { quick: true } : { note, ...(goal && { healthGoal: goal }) }),
-          ...(scanId && { scanId }),
-        });
+        let result;
+        try {
+          result = await request("/meal-plans/ai/generate", {
+            startDate: quick ? today : date,
+            days: quick ? quickDays : Number(days),
+            mealTypes: quick ? mainMeals : mealTypes,
+            selectionStyle: quick ? "balanced" : selectionStyle,
+            ...(quick ? { quick: true } : { note, ...(goal && { healthGoal: goal }) }),
+            ...(scanId && { scanId }),
+          });
+        } catch (error) {
+          if (!error.status || error.status === 408 || error.status >= 500) setGenerationUncertain(true);
+          throw error;
+        }
         const next = result?.plan;
         if (!next?.days?.length)
           throw new Error("Chưa nhận được thực đơn hợp lệ. Vui lòng thử lại.");
@@ -635,10 +579,20 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
   return (
     <>
       <PageHeading
-        eyebrow={editing ? undefined : "Bữa ăn của bạn"}
         title={editing ? "Tạo thực đơn" : "Thực đơn"}
       >
         <div className="vp-plan-heading-actions">
+          {!editing && !history && !resource.loading && (initialPlanId || generated?.status === "draft") && (
+            <button type="button" className="vp-text-button" onClick={() => {
+              if (initialPlanId) go("planner");
+              else {
+                setGenerated(null);
+                setWarnings([]);
+                setSelectedDate(vietnamDate());
+                resource.reload();
+              }
+            }}>Về thực đơn hiện hành</button>
+          )}
           {!editing && <button
             className="vp-text-button"
             onClick={() => (history ? setGenerated(null) : go("meal-history"))}
@@ -652,11 +606,6 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
               onClick={() => setEditing(false)}
             >
               Quay lại
-            </button>
-          )}
-          {!editing && plan?.id && (
-            <button type="button" className="vp-text-button" onClick={() => go("chatbot", plan.id)}>
-              Hỏi Veggie <ArrowRight size={16} aria-hidden="true" />
             </button>
           )}
           {!editing && plan?.days && (
@@ -771,6 +720,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
               </div>
             </fieldset>
             {error && <Notice error>{error}</Notice>}
+            {generationUncertain && <Notice>Chưa xác nhận được kết quả. Kiểm tra <a href="/meal-history" onClick={(event) => { event.preventDefault(); go("meal-history"); }}>lịch sử thực đơn</a> trước khi tạo lại.</Notice>}
             {profileRequired && (
               <Button secondary onClick={() => go("user-profile")}>
                 Thiết lập hồ sơ
@@ -798,16 +748,14 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
               <div className="vp-plan-overview">
                 <div className="vp-section-heading">
                   <div>
-                    <span className="vp-eyebrow">
-                      Lịch bữa ăn · {plan.days.length} ngày{distinctRecipes > 0 ? ` · ${distinctRecipes} món khác nhau` : ""}
-                    </span>
                     <h2>
-                      {formatPlanDate(plan.startDate)} –{" "}
-                      {formatPlanDate(plan.endDate)}
+                      {formatPlanDate(plan.startDate)}
+                      {plan.startDate !== plan.endDate && ` – ${formatPlanDate(plan.endDate)}`}
                     </h2>
                   </div>
                   <span className="vp-plan-status">
                     {pastPlan && plan.status === "active" ? "Đã kết thúc" : statusLabel(plan.status)}
+                    {plan.days.length > 1 && ` · ${plan.days.length} ngày`}
                   </span>
                 </div>
                 <div className="vp-actions">
@@ -820,7 +768,8 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                     </Button>
                   )}
                   <Button
-                    secondary={plan.status !== "active"}
+                    secondary
+                    aria-label="Danh sách đi chợ"
                     disabled={!!busy || distinctRecipes === 0}
                     onClick={() =>
                       action(async () => {
@@ -844,7 +793,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                     }
                   >
                     <ShoppingBasket size={18} />
-                    Danh sách đi chợ
+                    Đi chợ
                   </Button>
                   {plan.status === "active" && !pastPlan && <button type="button" className="vp-text-button" disabled={!!busy}
                     onClick={() => { setError(""); setStatusAction("cancelled"); }}>Dừng áp dụng</button>}
@@ -866,35 +815,31 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                   </div>
                 </Dialog>}
               </div>
-              <div className="vp-plan-calendar-label">
-                <span>Ngày {dayIndex + 1} / {plan.days.length}</span>
-                <div>
-                  <button className="vp-icon" aria-label="Ngày trước" disabled={dayIndex <= 0} onClick={() => setSelectedDate(plan.days[dayIndex - 1].date)}><ChevronLeft size={18} /></button>
-                  <button className="vp-icon" aria-label="Ngày tiếp" disabled={dayIndex >= plan.days.length - 1} onClick={() => setSelectedDate(plan.days[dayIndex + 1].date)}><ChevronRight size={18} /></button>
+              {plan.days.length > 7 && (
+                <div className="vp-plan-calendar-label">
+                  <span>Tuần {Math.floor(weekStart / 7) + 1} / {Math.ceil(plan.days.length / 7)}</span>
+                  <div>
+                    <button className="vp-icon" aria-label="Tuần trước" disabled={weekStart === 0}
+                      onClick={() => setSelectedDate(plan.days[weekStart - 7].date)}><ChevronLeft size={18} /></button>
+                    <button className="vp-icon" aria-label="Tuần sau" disabled={weekStart + 7 >= plan.days.length}
+                      onClick={() => setSelectedDate(plan.days[weekStart + 7].date)}><ChevronRight size={18} /></button>
+                  </div>
                 </div>
-              </div>
-              <nav ref={dayPicker} className="vp-day-picker" aria-label="Ngày trong thực đơn">
-                {plan.days.map((day) => (
-                  <button
-                    key={day.date}
-                    aria-pressed={day.date === selectedDay?.date}
-                    onClick={() => setSelectedDate(day.date)}
-                  >
-                    <span>
-                      {new Date(day.date + "T12:00:00").toLocaleDateString(
-                        "vi-VN",
-                        { weekday: "short" },
-                      )}
-                    </span>
-                    <strong>
-                      {new Date(day.date + "T12:00:00").getDate()}
-                    </strong>
-                    <small>
-                      Tháng {new Date(day.date + "T12:00:00").getMonth() + 1}
-                    </small>
-                  </button>
-                ))}
-              </nav>
+              )}
+              {plan.days.length > 1 && (
+                <nav ref={dayPicker} className="vp-day-picker vp-week-picker" aria-label="Ngày trong thực đơn">
+                  {plan.days.slice(weekStart, weekStart + 7).map((day) => {
+                    const date = new Date(day.date + "T12:00:00");
+                    return <button key={day.date} aria-label={`Ngày ${formatPlanDate(day.date)}`}
+                      aria-current={day.date === today ? "date" : undefined}
+                      aria-pressed={day.date === selectedDay?.date} onClick={() => setSelectedDate(day.date)}>
+                      <span>{date.toLocaleDateString("vi-VN", { weekday: "short" })}</span>
+                      <strong>{date.getDate()}</strong>
+                      <small>Tháng {date.getMonth() + 1}</small>
+                    </button>;
+                  })}
+                </nav>
+              )}
               {[selectedDay].filter(Boolean).map((day) => (
                 <article className="vp-day" key={day.date}>
                   <div className="vp-plan-day-heading"><h3>
@@ -904,8 +849,8 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                     )}
                   </h3>
                     <div className="vp-actions">
-                      <button type="button" className="vp-text-button" onClick={() => askAbout(day.date)}>
-                        <MessageCircle size={17} aria-hidden="true" /> Hỏi về ngày này
+                      <button type="button" className="vp-text-button" aria-label="Hỏi Veggie về ngày này" onClick={() => askAbout(day.date)}>
+                        <MessageCircle size={17} aria-hidden="true" /> Hỏi Veggie
                       </button>
                       {canEdit && <button type="button" className="vp-text-button" disabled={!!busy} onClick={() => {
                         setError("");
@@ -913,12 +858,12 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                       }}><Plus size={17} aria-hidden="true" /> Thêm món</button>}
                     </div>
                   </div>
-                  <DayTracking
+                  {day.date <= today && <DayTracking
                     meals={trackedMeals}
                     resource={daily}
                     date={day.date}
                     go={go}
-                  />
+                  />}
                   <details className="vp-plan-nutrition-details">
                     <summary>
                       Dinh dưỡng dự kiến{" "}
@@ -933,76 +878,51 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                     <p className="vp-day-empty">Ngày này chưa có món.</p>
                   )}
                   <div className="vp-meal-cards">
-                    {trackedMeals.map((meal) => (
-                      <div
-                        className="vp-meal"
-                        key={meal.id}
-                        id={`plan-meal-${meal.id}`}
-                        data-recorded={
-                          !daily.loading && !daily.error && meal.recorded
-                        }
-                      >
-                        <PlanMealVisual meal={meal} />
-                        <div>
-                          <span className="vp-eyebrow">
-                            {mealLabels[meal.mealType] || meal.mealType}
-                          </span>
-                          <button onClick={() => open(meal.recipeId)}>
-                            {meal.recipeTitle}
-                          </button>
-                          <small>
-                            {amount(meal.servings)} khẩu phần ·{" "}
-                            {amount(meal.nutrition?.kcal)} kcal
-                          </small>
-                          {recipeFacts.has(meal.recipeId) && <div className="vp-plan-recipe-facts">
-                            {recipeFacts.get(meal.recipeId).saved && <span><Heart size={13} aria-hidden="true" /> Món đã lưu</span>}
-                            {recipeFacts.get(meal.recipeId).preferredIngredientCount > 0 && <span><Check size={13} aria-hidden="true" />
-                              {recipeFacts.get(meal.recipeId).preferredIngredientCount} nguyên liệu có sẵn
-                            </span>}
-                          </div>}
-                        </div>
-                        <div className="vp-actions">
-                          {canEdit && <button
-                            className="vp-icon"
-                            disabled={!!busy}
-                            aria-label={`Tùy chọn ${meal.recipeTitle}`}
-                            onClick={() => { setError(""); setItemEditor({ date: day.date, meal }); }}
-                          >
-                            <MoreHorizontal size={18} aria-hidden="true" />
-                            <span>Tùy chọn</span>
-                          </button>}
-                          <button
-                            className="vp-icon"
-                            disabled={
-                              !!busy ||
-                              daily.loading ||
-                              !!daily.error ||
-                              daily.data?.date !== day.date ||
-                              day.date > today ||
-                              !["active", "completed"].includes(plan.status) ||
-                              meal.recorded
-                            }
-                            aria-label={`${meal.recorded && !daily.loading && !daily.error ? "Đã ghi nhận" : "Ghi nhận đã ăn"} ${meal.recipeTitle}`}
-                            onClick={() =>
-                              action(async () => {
-                                await request("/nutrition/logs", {
-                                  planItemId: meal.id,
-                                  logDate: day.date,
-                                });
+                    {trackedMeals.map((meal) => {
+                      const ready = !daily.loading && !daily.error && daily.data?.date === day.date;
+                      const recorded = ready && meal.recorded;
+                      const canLog = ready && !recorded && day.date <= today && ["active", "completed"].includes(plan.status);
+                      const facts = recipeFacts.get(meal.recipeId);
+                      return (
+                        <article className="vp-meal" key={meal.id} id={`plan-meal-${meal.id}`} data-recorded={recorded}>
+                          <PlanMealVisual meal={meal} />
+                          <div className="vp-plan-meal-copy">
+                            <span className="vp-plan-meal-time">{mealLabels[meal.mealType] || meal.mealType}</span>
+                            <h4><a href={`/article-detail?id=${encodeURIComponent(meal.recipeId)}`} onClick={(event) => {
+                              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                              event.preventDefault();
+                              open(meal.recipeId);
+                            }}>{meal.recipeTitle}</a></h4>
+                            <div className="vp-plan-meal-values">
+                              {meal.servings != null && <span>{amount(meal.servings)} khẩu phần</span>}
+                              {meal.nutrition?.kcal != null && <span>{amount(meal.nutrition.kcal)} kcal</span>}
+                            </div>
+                            {facts && <div className="vp-plan-recipe-facts">
+                              {facts.saved && <span><Heart size={13} aria-hidden="true" /> Món đã lưu</span>}
+                              {facts.preferredIngredientCount > 0 && <span><Check size={13} aria-hidden="true" />
+                                {facts.preferredIngredientCount} nguyên liệu có sẵn
+                              </span>}
+                            </div>}
+                          </div>
+                          {(canEdit || recorded || canLog) && <div className="vp-plan-meal-actions">
+                            {recorded && <span className="vp-plan-meal-recorded"><Check size={16} aria-hidden="true" /> Đã ghi nhận</span>}
+                            {canLog && <button type="button" className="vp-text-button vp-plan-log-button" disabled={!!busy}
+                              aria-label={`Ghi nhận đã ăn ${meal.recipeTitle}`}
+                              onClick={() => action(async () => {
+                                await request("/nutrition/logs", { planItemId: meal.id, logDate: day.date });
                                 daily.reload();
-                              }, "Đã ghi nhận bữa ăn.")
-                            }
-                          >
-                            <Check size={19} />
-                            <span>
-                              {meal.recorded && !daily.loading && !daily.error
-                                ? "Đã ghi nhận"
-                                : day.date > today ? "Bữa sắp tới" : "Ghi nhận bữa"}
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                              }, "Đã ghi nhận bữa ăn.")}>
+                              <Plus size={16} aria-hidden="true" /> Ghi đã ăn
+                            </button>}
+                            {canEdit && <button type="button" className="vp-icon"
+                              disabled={!!busy} aria-label={`Tùy chọn ${meal.recipeTitle}`} title="Tùy chọn bữa ăn"
+                              onClick={() => { setError(""); setItemEditor({ date: day.date, meal }); }}>
+                              <MoreHorizontal size={20} aria-hidden="true" />
+                            </button>}
+                          </div>}
+                        </article>
+                      );
+                    })}
                   </div>
                 </article>
               ))}

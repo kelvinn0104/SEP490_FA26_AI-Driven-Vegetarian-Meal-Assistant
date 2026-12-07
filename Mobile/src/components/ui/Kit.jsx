@@ -273,7 +273,7 @@ export function SkeletonList({ count = 3 }) {
 export function Empty({ title, detail, icon: Icon = Leaf, children }) {
   return (
     <View style={ui.empty}>
-      <Icon color={c.muted} size={24} strokeWidth={1.6} />
+      <View style={ui.emptyIcon}><Icon color={c.primary} size={23} strokeWidth={1.7} /></View>
       <Text accessibilityRole="header" style={[ui.h2, { textAlign: 'center' }]}>
         {title}
       </Text>
@@ -316,7 +316,7 @@ export function QueryState({ query, skeletonCount = 0, children }) {
   );
 }
 
-export function Field({ label, hint, rightAction, style, onFocus, onBlur, ...props }) {
+export function Field({ label, hint, error, rightAction, style, onFocus, onBlur, ...props }) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={ui.group}>
@@ -324,7 +324,7 @@ export function Field({ label, hint, rightAction, style, onFocus, onBlur, ...pro
         <Text style={ui.label}>{label}</Text>
         {hint ? <Text style={ui.small}>{hint}</Text> : null}
       </View>
-      <View style={[ui.fieldBox, props.multiline && ui.multilineBox, focused && ui.focused]}>
+      <View style={[ui.fieldBox, props.multiline && ui.multilineBox, focused && ui.focused, error && { borderColor: c.error }]}>
         <TextInput
           accessibilityLabel={label}
           placeholderTextColor={c.subtle}
@@ -342,6 +342,7 @@ export function Field({ label, hint, rightAction, style, onFocus, onBlur, ...pro
         />
         {rightAction}
       </View>
+      {error ? <Text accessibilityLiveRegion="polite" style={[ui.small, { color: c.error }]}>{error}</Text> : null}
     </View>
   );
 }
@@ -604,8 +605,8 @@ export const ui = StyleSheet.create({
     includeFontPadding: false,
   },
   h2: {
-    fontFamily: font.serifBold,
-    fontSize: 19,
+    fontFamily: font.semi,
+    fontSize: 18,
     lineHeight: 25,
     color: c.ink,
     letterSpacing: -0.2,
@@ -717,10 +718,12 @@ export const ui = StyleSheet.create({
     paddingVertical: 28,
     paddingHorizontal: 18,
     gap: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    backgroundColor: c.surface,
+    borderRadius: r.xl,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: c.line,
   },
+  emptyIcon: { width: 48, height: 48, borderRadius: r.md, backgroundColor: c.primaryLight, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
   fieldBox: {
     minHeight: 48,
     minWidth: 0,

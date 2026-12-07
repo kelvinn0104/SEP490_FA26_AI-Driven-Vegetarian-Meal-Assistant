@@ -21,6 +21,7 @@ export function categoryName(value) {
     Dessert: 'Tráng miệng',
     Soup: 'Canh & Súp',
     'Main dish': 'Món chính',
+    Main: 'Món chính',
     Breakfast: 'Bữa sáng',
     Salad: 'Gỏi & Salad',
     Appetizer: 'Khai vị',

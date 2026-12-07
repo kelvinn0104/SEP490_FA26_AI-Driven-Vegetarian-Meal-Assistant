@@ -15,7 +15,9 @@ import {
   ArrowDown,
   ArrowUpRight,
   BookOpen,
+  Bookmark,
   CalendarDays,
+  HeartPulse,
   History,
   MessageCircle,
   Plus,
@@ -70,9 +72,9 @@ export function ChatbotScreen(props) {
 }
 
 const starterPrompts = [
+  ['Chọn một món ngẫu nhiên', 'Chọn một món ngẫu nhiên cho tôi'],
   ['Thực đơn hôm nay', 'Thực đơn hôm nay có món gì?'],
-  ['Nhật ký hôm nay', 'Hôm nay tôi đã ăn thế nào?'],
-  ['Bữa tối với đậu hũ', 'Gợi ý bữa tối chay với đậu hũ'],
+  ['Xem hồ sơ sức khỏe', 'Hồ sơ sức khỏe của tôi có gì?'],
 ];
 
 function Chat({ navigation, route }) {
@@ -286,6 +288,14 @@ function Chat({ navigation, route }) {
   };
 
   const last = messages.at(-1);
+  const lastSources = listOf(last?.citations).filter(source => source?.title);
+  const recipeCount = lastSources.filter(source => source.type === 'recipe').length;
+  const followups = lastSources.some(source => source.type === 'profile' && source.id > 0)
+    ? ['Tôi đã khai dị ứng gì?']
+    : lastSources.some(source => source.type === 'plan' && source.id > 0)
+      ? ['Còn ngày mai?', 'Còn bữa trưa?']
+      : recipeCount === 1 ? ['Món này nấu thế nào?', 'Chọn món ngẫu nhiên khác']
+      : recipeCount > 1 ? ['Cách nấu món thứ 1'] : [];
   const alreadyVisible = last?.sender === 'user' && last.content === send.variables?.text;
   const cannotSend =
     send.isPending || !draft.trim() || !canFit || (!!session && transcript.data === undefined);
@@ -352,15 +362,11 @@ function Chat({ navigation, route }) {
             <QueryState query={transcript} skeletonCount={2} />
           ) : !send.isPending ? (
             <View style={s.editorialIntro}>
-              <View style={s.motifBadge}>
-                <Veggie size={82} greeting />
+              <View style={s.introBanner}>
+                <Text accessibilityRole="header" style={[ui.hero, ui.fill]}>Hỏi Veggie</Text>
+                <View style={s.motifBadge}><Veggie size={82} greeting /></View>
               </View>
 
-              <Text accessibilityRole="header" style={ui.hero}>
-                Hỏi Veggie
-              </Text>
-
-              {/* Single Focal Surface: Personalized Contextual Prompts */}
               <View style={[ui.card, { paddingVertical: 6, gap: 0 }]}>
                 {(planId ? [['Xem thực đơn đã gắn', planQuestion(linkedDate)], ...starterPrompts.slice(1)] : starterPrompts).map(([label, prompt], idx) => (
                   <Pressable
@@ -432,6 +438,14 @@ function Chat({ navigation, route }) {
 
       <View style={s.tray}>
         <View style={s.composer}>
+          {!draft && !send.isPending && last?.sender === 'ai' && followups.length > 0 ? (
+            <View style={s.followups}>
+              {followups.map(prompt => (
+                <Button key={prompt} title={prompt} size="sm" variant="secondary"
+                  onPress={() => { change(prompt); input.current?.focus(); }} />
+              ))}
+            </View>
+          ) : null}
           <Notice error>
             {send.error?.status === 429 ? (send.error.retryAfterSeconds > 0
               ? 'Thử lại sau ' + Math.ceil(send.error.retryAfterSeconds) + ' giây.'
@@ -502,7 +516,7 @@ function Chat({ navigation, route }) {
               onPress={submit}
               style={({ pressed }) => [s.send, (pressed || cannotSend) && s.sendMuted]}
             >
-              <Send size={18} color="#FFFEFA" strokeWidth={2} />
+              <Send size={18} color={c.surfaceElevated} strokeWidth={2} />
             </Pressable>
           </View>
         </View>
@@ -534,7 +548,7 @@ function Message({ item, navigation }) {
         <Text style={s.ownText}>{text}</Text>
         {ingredients ? (
           <View style={s.ownScanTag}>
-            <ScanLine size={13} color={c.peach} />
+            <ScanLine size={13} color={c.primary} />
             <Text style={s.ownAttachment}>{ingredients}</Text>
           </View>
         ) : null}
@@ -554,29 +568,32 @@ function Message({ item, navigation }) {
       {cites.length > 0 ? (
         <View style={s.sources}>
           <Text style={ui.eyebrow}>Nguồn trong VeggieAI</Text>
-          {cites.map(source =>
-            source.type === 'recipe' ? (
+          {cites.map(source => {
+            const route = source.type === 'recipe' && Number.isSafeInteger(source.id) && source.id > 0
+              ? ['RecipeDetail', { recipeId: source.id }, BookOpen]
+              : source.type === 'nutrition' && validDate(source.date)
+                ? ['Nutrition', { date: source.date }, CalendarDays]
+                : source.type === 'profile' ? ['HealthProfile', undefined, HeartPulse]
+                : source.type === 'saved' ? ['SavedRecipes', undefined, Bookmark]
+                : source.type === 'plan' ? ['PlannerTab', source.id > 0 ? { planId: source.id, planDate: source.date } : undefined, CalendarDays]
+                : null;
+            if (!route) return <Text key={source.index} style={ui.small}>{source.title}</Text>;
+            const [screen, params, Icon] = route;
+            return (
               <Pressable
                 key={source.index}
                 accessibilityRole="button"
-                onPress={() => navigation.navigate('RecipeDetail', { recipeId: source.id })}
+                onPress={() => navigation.navigate(screen, params)}
                 style={({ pressed }) => [s.citeRow, pressed && { opacity: 0.72 }]}
               >
-                <BookOpen size={15} color={c.terracotta} strokeWidth={1.9} />
-                <Text style={[ui.label, ui.fill]} numberOfLines={1}>
+                <Icon size={17} color={c.primary} strokeWidth={1.8} />
+                <Text style={[ui.label, ui.fill]}>
                   {source.title}
                 </Text>
-                <ArrowUpRight size={16} color={c.terracotta} />
+                <ArrowUpRight size={16} color={c.primary} />
               </Pressable>
-            ) : source.type === 'nutrition' && validDate(source.date) ? (
-              <RowLink key={source.index} label={source.title} detail={shortDate(source.date)}
-                onPress={() => navigation.navigate('Nutrition', { date: source.date })} />
-            ) : (
-              <Text key={source.index} style={ui.small}>
-                • {source.title}
-              </Text>
-            )
-          )}
+            );
+          })}
         </View>
       ) : null}
     </View>
@@ -590,12 +607,13 @@ const s = StyleSheet.create({
     gap: 12,
     paddingTop: 4,
   },
+  introBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 18, backgroundColor: c.primaryLight, borderRadius: r.xl },
   motifBadge: {
     width: 82,
     height: 82,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: c.primaryLight,
+    backgroundColor: c.lime,
     borderRadius: r.pill,
   },
   contextLink: { minHeight: 44, justifyContent: 'center' },
@@ -650,16 +668,16 @@ const s = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: c.line,
   },
-  bubble: { padding: 15, gap: 9, borderRadius: r.lg },
+  bubble: { minWidth: 0, padding: 15, gap: 10, borderRadius: r.lg },
   own: {
     maxWidth: '86%',
     alignSelf: 'flex-end',
-    backgroundColor: c.ink,
+    backgroundColor: c.primaryLight,
     borderBottomRightRadius: 4,
   },
   ownText: {
     fontFamily: font.regular,
-    color: '#FFFEFA',
+    color: c.ink,
     fontSize: 15,
     lineHeight: 22,
     includeFontPadding: false,
@@ -669,13 +687,13 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,254,250,0.22)',
+    borderColor: c.lineStrong,
     paddingTop: 7,
   },
   ownAttachment: {
     flex: 1,
     fontFamily: font.medium,
-    color: c.peach,
+    color: c.inkSoft,
     fontSize: 12.5,
     lineHeight: 18,
     includeFontPadding: false,
@@ -696,12 +714,12 @@ const s = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: c.terracottaSoft,
+    backgroundColor: c.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
   botName: {
-    fontFamily: font.serifBold,
+    fontFamily: font.semi,
     fontSize: 14,
     color: c.ink,
     includeFontPadding: false,
@@ -716,10 +734,13 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    minHeight: 44,
     paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: c.line,
+    paddingHorizontal: 10,
+    borderRadius: r.sm,
+    backgroundColor: c.primarySoft,
   },
+  followups: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
   thinkingBubble: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -791,7 +812,7 @@ const s = StyleSheet.create({
     borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: c.terracotta,
+    backgroundColor: c.primary,
   },
   sendMuted: { opacity: 0.38 },
 });

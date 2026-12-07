@@ -59,11 +59,15 @@ if (!useInMemory && !string.IsNullOrWhiteSpace(connStr))
     }
     catch (Exception ex)
     {
+        if (!builder.Environment.IsDevelopment())
+        {
+            throw new InvalidOperationException($"Không thể kết nối đến PostgreSQL trong môi trường {builder.Environment.EnvironmentName}: {ex.Message}", ex);
+        }
+
         canConnectToPostgres = false;
         Console.ForegroundColor = ConsoleColor.Yellow;
         Console.WriteLine($"[PostgreSQL CẢNH BÁO] Không thể kết nối đến PostgreSQL: {ex.Message}");
-        Console.WriteLine($"[PostgreSQL CẢNH BÁO] Hệ thống đang tự động kích hoạt InMemory Database dự phòng để API vẫn chạy được.");
-        Console.WriteLine($"[PostgreSQL CẢNH BÁO] Dữ liệu InMemory chỉ là seed tạm và SẼ MẤT sau mỗi lần restart — kiểm tra ConnectionStrings__DefaultConnection trên Render.");
+        Console.WriteLine($"[PostgreSQL CẢNH BÁO] Hệ thống đang tự động kích hoạt InMemory Database dự phòng (Development only).");
         Console.ResetColor();
     }
 }
@@ -276,8 +280,7 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(RoleConstants.ModOnlyPolicy, policy =>
         policy.RequireAuthenticatedUser()
               .RequireAssertion(ctx =>
-                  RoleConstants.Normalize(ctx.User.FindFirstValue(ClaimTypes.Role)) == RoleConstants.Mod
-                  || RoleConstants.Normalize(ctx.User.FindFirstValue(ClaimTypes.Role)) == RoleConstants.SuperAdmin));
+                  RoleConstants.Normalize(ctx.User.FindFirstValue(ClaimTypes.Role)) == RoleConstants.Mod));
 
     options.AddPolicy(RoleConstants.StaffPolicy, policy =>
         policy.RequireAuthenticatedUser()
@@ -412,7 +415,7 @@ END $$;");
 // 8. Middleware Pipeline
 app.UseMiddleware<ExceptionMiddleware>();
 
-app.UseCors("AllowAll");
+app.UseCors(app.Environment.IsDevelopment() ? "AllowAll" : "ConfiguredCors");
 
 // Phục vụ ảnh upload (/uploads/...) — cùng thư mục gốc với LocalFileStorage (Storage:LocalRoot).
 // Trước đây không có middleware này nên mọi ảnh upload đều trả 404.

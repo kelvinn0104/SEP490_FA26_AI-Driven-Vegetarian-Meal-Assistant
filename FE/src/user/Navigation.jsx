@@ -61,17 +61,18 @@ export function activeTab(screen) {
   return "me";
 }
 export function BottomNav({ screen, go, user }) {
-  const current = !user && screen === "home" ? "discover" : activeTab(screen);
+  const current = activeTab(screen);
   return (
     <nav className="vp-bottom-nav" aria-label="Điều hướng nhanh">
       {tabs.filter(([id]) => user || id !== "home").map(([id, label, Icon]) => (
         <a
           key={id}
-          href={id === "home" || (!user && id === "discover") ? "/" : "/" + id}
+          href={id === "home" ? "/" : "/" + id}
           aria-current={current === id ? "page" : undefined}
           onClick={(e) => {
+            if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
             e.preventDefault();
-            go(!user && id === "discover" ? "home" : id);
+            go(id);
           }}
         >
           {current === id && (
@@ -120,6 +121,12 @@ const groups = [
   ],
 ];
 export function PersonalSpace({ user, go, signOut }) {
+  const visibleGroups = user ? groups : [
+    ["Khám phá thêm", [
+      ["discover", "Kho công thức", Compass],
+      ["community", "Cộng đồng", Users],
+    ]],
+  ];
   const name = user?.displayName || user?.name;
   const initials = name
     ?.trim()
@@ -162,7 +169,7 @@ export function PersonalSpace({ user, go, signOut }) {
         </button>
       )}
       <div className="vp-personal-groups">
-        {groups.map(([title, items]) => (
+        {visibleGroups.map(([title, items]) => (
           <section key={title}>
             <h2>{title}</h2>
             <div className="vp-link-list">
@@ -171,6 +178,7 @@ export function PersonalSpace({ user, go, signOut }) {
                   key={id}
                   href={"/" + id}
                   onClick={(e) => {
+                    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
                     e.preventDefault();
                     go(id);
                   }}
