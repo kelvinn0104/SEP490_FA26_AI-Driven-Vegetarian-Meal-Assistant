@@ -15,6 +15,7 @@ const VARIANTS = {
 
 export function Button({
   title,
+  accessibilityLabel = title,
   onPress,
   variant = 'primary',
   size = 'md',
@@ -29,7 +30,7 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ busy: loading, disabled: disabled || loading }}
       disabled={disabled || loading}
       onPress={onPress}

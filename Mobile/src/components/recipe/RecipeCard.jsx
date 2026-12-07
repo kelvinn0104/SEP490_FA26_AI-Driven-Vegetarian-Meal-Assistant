@@ -105,7 +105,7 @@ const s = StyleSheet.create({
   editorialRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     minHeight: 76,
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -128,8 +128,8 @@ const s = StyleSheet.create({
     marginTop: 1,
   },
   thumb: {
-    width: 64,
-    height: 64,
+    width: 60,
+    height: 60,
     borderRadius: r.md,
   },
 });

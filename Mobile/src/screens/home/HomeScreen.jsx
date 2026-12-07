@@ -87,7 +87,6 @@ function MamComHomNay({ user, navigation }) {
   const meals = (dayEntry?.meals || []).filter(m => !isDemo({ title: m.recipeTitle }));
   const logged = loggedMealIds(daily.data, currentDay);
   const diaryReady = !daily.isError && daily.data?.date === currentDay;
-  const nextUnlogged = meals.find(m => !logged.has(String(m.id)));
   const consumed = daily.data?.consumed;
   const target = daily.data?.target;
 
@@ -98,7 +97,7 @@ function MamComHomNay({ user, navigation }) {
           <Text style={s.dateLine} numberOfLines={1}>
             {fullViDate(currentDay)}
           </Text>
-          <Text accessibilityRole="header" style={s.trayHeading}>Mâm cơm hôm nay</Text>
+          <Text accessibilityRole="header" style={s.trayHeading}>Mâm cơm</Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -120,7 +119,6 @@ function MamComHomNay({ user, navigation }) {
         proteinTarget={target?.proteinG}
         carbG={consumed?.carbG}
         fatG={consumed?.fatG}
-        nextMealTitle={nextUnlogged?.recipeTitle}
         onPress={() => navigation.navigate('Nutrition', { date: currentDay })}
       /> : null}
 
@@ -383,8 +381,8 @@ const s = StyleSheet.create({
     borderRadius: r.xl,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: c.line,
-    padding: 16,
-    gap: 14,
+    padding: 14,
+    gap: 10,
     ...sh.card,
   },
   dateLine: {

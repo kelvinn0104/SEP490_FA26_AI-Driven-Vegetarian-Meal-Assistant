@@ -72,6 +72,7 @@ import {
 } from '../../styles/content.mjs';
 
 const defaultMeals = ['breakfast', 'lunch', 'dinner'];
+const shortMealNames = { breakfast: 'Sáng', lunch: 'Trưa', dinner: 'Tối' };
 const styles = [['balanced', 'Cân bằng'], ['variety', 'Đổi vị'], ['saved', 'Món đã lưu']];
 const dayFormat = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', timeZone: 'Asia/Ho_Chi_Minh' });
 const shortDayLabels = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -125,6 +126,8 @@ export function PlannerScreen(props) {
 }
 
 function Planner({ user, route, navigation }) {
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / Math.max(1, fontScale) < 315;
   const scanId = route.params?.scanId;
   const client = useQueryClient();
 
@@ -382,7 +385,8 @@ function Planner({ user, route, navigation }) {
               disabled={busy}
               onPress={() => changeScreen('history')}
             />
-            <Button title="Tạo nhanh" icon={Plus} size="sm" variant="ink" disabled={busy} onPress={startNew} />
+            <Button title={compact ? 'Tạo' : 'Tạo nhanh'} accessibilityLabel="Tạo nhanh"
+              icon={Plus} size="sm" variant="ink" disabled={busy} onPress={startNew} />
           </View>
         ) : null
       }
@@ -414,7 +418,7 @@ function Planner({ user, route, navigation }) {
       {generationPending && screen !== 'create' ? <Pending label="Veggie đang xếp bữa…" /> : null}
 
       {screen === 'add' && day && (
-        <AddMealForm date={day.date} busy={busy} submit={item => run('add', { item })} />
+        <AddMealForm date={day.date} busy={busy} compact={compact} submit={item => run('add', { item })} />
       )}
 
       {screen === 'create' && (
@@ -459,7 +463,9 @@ function Planner({ user, route, navigation }) {
                 {!daysOk ? <Notice error>Nhập số ngày từ 1 đến 60.</Notice> : null}
                 <Text style={ui.label}>Bữa ăn</Text>
                 <View style={ui.row}>
-                  {defaultMeals.map(value => <Chip key={value} label={mealNames[value]} selected={mealTypes.includes(value)}
+                  {defaultMeals.map(value => <Chip key={value}
+                    label={compact ? shortMealNames[value] : mealNames[value]} accessibilityLabel={mealNames[value]}
+                    selected={mealTypes.includes(value)}
                     disabled={busy || (mealTypes.length === 1 && mealTypes.includes(value))}
                     onPress={() => setMealTypes(previous => previous.includes(value)
                       ? previous.filter(meal => meal !== value) : [...previous, value])} />)}
@@ -502,7 +508,7 @@ function Planner({ user, route, navigation }) {
                   <RowLink
                     key={entry.id}
                     border={idx < arr.length - 1}
-                    label={`${shortDate(entry.startDate)} – ${shortDate(entry.endDate)}`}
+                    label={planPeriod(entry.startDate, entry.endDate)}
                     detail={entry.itemCount > 0 ? `${entry.itemCount} bữa ăn` : undefined}
                     rightText={st.label}
                     onPress={() => {
@@ -686,24 +692,30 @@ function Planner({ user, route, navigation }) {
 
               <View style={s.dayOverview}>
                 <View style={ui.between}>
-                  <Text accessibilityRole="header" style={[s.selectedDayTitle, ui.fill]}>
-                    {dayFormat.format(new Date(day.date + 'T12:00:00Z'))}, {shortDate(day.date)}
+                  <Text accessibilityRole="header"
+                    accessibilityLabel={`${dayFormat.format(new Date(day.date + 'T12:00:00Z'))}, ${shortDate(day.date)}`}
+                    style={[s.selectedDayTitle, ui.fill]}>
+                    {compact ? weekdayCode(day.date) : dayFormat.format(new Date(day.date + 'T12:00:00Z'))}
+                    {compact ? ' · ' : ', '}{shortDate(day.date)}
                   </Text>
-                  {canEditPlan && <Button title="Thêm món" icon={Plus} size="sm" variant="outline"
+                  {canEditPlan && <Button title={compact ? 'Thêm' : 'Thêm món'} accessibilityLabel="Thêm món"
+                    icon={Plus} size="sm" variant="outline"
                     disabled={busy} onPress={() => changeScreen('add')} />}
                 </View>
 
                 <View style={s.dayMetrics}>
-                  <View style={[s.dayMetric, s.energyMetric]}>
-                    <Text style={ui.small}>Dự kiến</Text>
-                    <Text style={s.metricValue}>{number(day.total?.kcal, 'kcal')}</Text>
-                    {day.kcalTarget > 0 && <Text style={ui.small}>Mục tiêu {number(day.kcalTarget, 'kcal').replace(/ (?=kcal$)/, '\u00a0')}</Text>}
+                  <View style={s.metricRow}>
+                    <View style={[s.dayMetric, s.energyMetric]}>
+                      <Text style={ui.small}>Dự kiến</Text>
+                      <Text style={s.metricValue}>{number(day.total?.kcal, 'kcal')}</Text>
+                    </View>
+                    <View style={s.dayMetric}>
+                      <Text style={ui.small}>Chất đạm</Text>
+                      <Text style={s.metricValue}>{number(day.total?.proteinG, 'g')}</Text>
+                      {day.total?.carbG != null && <Text style={ui.small}>Tinh bột {number(day.total.carbG, 'g')}</Text>}
+                    </View>
                   </View>
-                  <View style={s.dayMetric}>
-                    <Text style={ui.small}>Chất đạm</Text>
-                    <Text style={s.metricValue}>{number(day.total?.proteinG, 'g')}</Text>
-                    {day.total?.carbG != null && <Text style={ui.small}>Tinh bột {number(day.total.carbG, 'g')}</Text>}
-                  </View>
+                  {day.kcalTarget > 0 && <Text style={[ui.small, s.energyTarget]}>Mục tiêu {number(day.kcalTarget, 'kcal').replace(/ (?=kcal$)/, '\u00a0')}</Text>}
                 </View>
 
                 {canLogDay && <View style={ui.between}>
@@ -825,7 +837,7 @@ function Planner({ user, route, navigation }) {
   );
 }
 
-function AddMealForm({ date, busy, submit }) {
+function AddMealForm({ date, busy, compact, submit }) {
   const [mealType, setMealType] = useState('lunch');
   const [recipe, setRecipe] = useState(null);
   const [search, setSearch] = useState('');
@@ -848,7 +860,8 @@ function AddMealForm({ date, busy, submit }) {
         <Text accessibilityRole="header" style={ui.h2}>Ngày {shortDate(date)}</Text>
         <View accessibilityLabel="Chọn bữa" style={ui.row}>
           {defaultMeals.map(type => (
-            <Chip key={type} label={mealNames[type]} selected={type === mealType}
+            <Chip key={type} label={compact ? shortMealNames[type] : mealNames[type]}
+              accessibilityLabel={mealNames[type]} selected={type === mealType}
               onPress={() => { if (!busy) setMealType(type); }} />
           ))}
         </View>
@@ -977,7 +990,9 @@ const s = StyleSheet.create({
   journalLink: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 4 },
   dayOverview: { gap: 8, padding: 12, backgroundColor: c.surfaceElevated, borderRadius: r.lg, borderWidth: 1, borderColor: c.line },
   selectedDayTitle: { ...type.section, color: c.ink },
-  dayMetrics: { flexDirection: 'row', paddingVertical: 10, backgroundColor: c.primarySoft, borderRadius: r.md },
+  dayMetrics: { paddingVertical: 10, gap: 8, backgroundColor: c.primarySoft, borderRadius: r.md },
+  metricRow: { flexDirection: 'row' },
+  energyTarget: { paddingHorizontal: 12 },
   dayMetric: { flex: 1, minWidth: 0, gap: 3, paddingHorizontal: 12 },
   energyMetric: { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: c.lineStrong },
   metricValue: {

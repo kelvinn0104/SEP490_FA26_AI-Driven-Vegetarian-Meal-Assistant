@@ -158,7 +158,9 @@ export async function apiRequest(endpoint, options = {}) {
     return unwrap(data);
   } catch (error) {
     if (controller.signal.aborted && !signal?.aborted) throw new Error('Máy chủ phản hồi chậm. Bạn có thể thử lại.');
-    if (error instanceof TypeError) throw new Error('Không thể kết nối. Kiểm tra mạng rồi thử lại.');
+    if (error instanceof TypeError || (!error?.status && /^(fetch failed|network request failed|failed to fetch)\b/i.test(error?.message))) {
+      throw new Error('Không thể kết nối. Kiểm tra mạng rồi thử lại.');
+    }
     throw error;
   } finally {
     clearTimeout(timer);

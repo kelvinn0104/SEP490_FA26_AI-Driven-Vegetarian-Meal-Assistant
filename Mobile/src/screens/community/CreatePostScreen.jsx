@@ -248,9 +248,12 @@ function Composer({ post, tool, navigation, setSubmitting }) {
           </View>
         ) : null}
         <View style={s.tools}>
-          <Button title="Ảnh/video" icon={ImagePlus} variant="ghost" size="sm" style={s.toolButton} disabled={busy} onPress={pickAttachment} />
-          <Button title="Liên kết" icon={Link2} variant="ghost" size="sm" style={s.toolButton} disabled={busy || !!attachment} onPress={() => setShowLink(!showLink)} />
-          <Button title="Công thức" icon={BookOpen} variant="ghost" size="sm" style={s.toolButton} disabled={busy} onPress={() => setPicking(!picking)} />
+          <Button title="Ảnh/clip" accessibilityLabel="Thêm ảnh hoặc video" icon={ImagePlus}
+            variant="ghost" size="sm" style={s.toolButton} disabled={busy} onPress={pickAttachment} />
+          <Button title="Liên kết" accessibilityLabel="Thêm liên kết" icon={Link2}
+            variant="ghost" size="sm" style={s.toolButton} disabled={busy || !!attachment} onPress={() => setShowLink(!showLink)} />
+          <Button title="Gắn món" accessibilityLabel="Gắn công thức" icon={BookOpen}
+            variant="ghost" size="sm" style={s.toolButton} disabled={busy} onPress={() => setPicking(!picking)} />
         </View>
         {picking ? (
           <View style={s.pickerBox}>
@@ -292,7 +295,7 @@ const s = StyleSheet.create({
   attachedChip: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12, borderRadius: r.md, backgroundColor: c.primarySoft },
   pickerBox: { gap: 8, padding: 12, borderRadius: r.md, backgroundColor: c.background },
   tools: { flexDirection: 'row', alignItems: 'stretch', gap: 4, paddingTop: 6, borderTopWidth: 1, borderTopColor: c.line },
-  toolButton: { minHeight: 48, paddingHorizontal: 4, flex: 1, minWidth: 0, gap: 4 },
+  toolButton: { flex: 1, minWidth: 0, minHeight: 56, flexDirection: 'column', paddingHorizontal: 0, gap: 4 },
   success: { alignItems: 'stretch', padding: 20 },
   statusIcon: { backgroundColor: c.primaryLight, alignSelf: 'flex-start', padding: 12, borderRadius: r.pill },
   center: { marginBottom: 4 },

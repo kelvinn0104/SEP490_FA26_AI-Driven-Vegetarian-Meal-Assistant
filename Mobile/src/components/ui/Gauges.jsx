@@ -48,7 +48,7 @@ export function BrandArt({ size = 120, color = c.primary, opacity = 1, style }) 
 /**
  * Signature Motif: "Bát Năng Lượng" (Vietnamese Ceramic Bowl Gauge)
  * Used consistently across HomeScreen & NutritionScreen.
- * When value === 0, displays a warm waiting ceramic bowl + target / next meal invitation instead of an empty 0% chart.
+ * When value === 0, displays the waiting bowl and energy target.
  */
 export function CeramicBowlGauge({
   value = 0,
@@ -57,7 +57,6 @@ export function CeramicBowlGauge({
   proteinTarget,
   carbG,
   fatG,
-  nextMealTitle,
   compact = false,
   onPress,
 }) {
@@ -75,8 +74,8 @@ export function CeramicBowlGauge({
   // Bowl interior height spans y=36 (rim) down to y=82 (bowl floor) -> 46 units
   const fillHeight = empty ? 0 : Math.max(8, Math.round((pct / 100) * 46));
   const fillY = 82 - fillHeight;
-  const bowlW = compact ? 88 : 108;
-  const bowlH = compact ? 74 : 90;
+  const bowlW = compact ? 68 : 108;
+  const bowlH = compact ? 57 : 90;
 
   const Wrapper = onPress ? Pressable : View;
 
@@ -178,9 +177,7 @@ export function CeramicBowlGauge({
       <View style={s.bowlCopy}>
         {empty ? (
           <>
-            <Text style={s.waitingTitle}>
-              {nextMealTitle ? `Sắp tới: ${nextMealTitle}` : 'Chưa ghi bữa'}
-            </Text>
+            <Text style={s.waitingTitle}>Chưa ghi bữa</Text>
             <Text style={s.waitingSub}>
               {hasTarget
                 ? `Mục tiêu ${number(target, 'kcal')}${!compact && proteinTarget > 0 ? ` · ${number(proteinTarget, 'g')} đạm` : ''}`

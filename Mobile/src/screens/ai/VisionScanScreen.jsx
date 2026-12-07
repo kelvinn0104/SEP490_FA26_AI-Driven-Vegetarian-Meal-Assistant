@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Image, Linking, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -55,6 +55,8 @@ function photoError(photo) {
 }
 
 export function VisionScanScreen({ navigation }) {
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / Math.max(1, fontScale) < 315;
   const client = useQueryClient();
   const [photo, setPhoto] = useState(null);
   const [result, setResult] = useState(null);
@@ -214,7 +216,7 @@ export function VisionScanScreen({ navigation }) {
 
   return (
     <Page
-      title={historyOpen ? 'Lịch sử quét ảnh' : 'Quét nguyên liệu'}
+      title={historyOpen ? 'Lịch sử quét ảnh' : compact ? 'Quét ảnh' : 'Quét nguyên liệu'}
       back={historyOpen ? closeHistory : navigation.goBack}
       action={!historyOpen && <IconButton label="Xem lịch sử quét" icon={History} disabled={busy}
         onPress={() => {

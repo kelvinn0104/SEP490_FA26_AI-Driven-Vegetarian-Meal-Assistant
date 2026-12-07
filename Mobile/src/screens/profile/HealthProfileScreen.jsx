@@ -153,12 +153,14 @@ function ProfileForm({ profile, allergies, navigation }) {
         <View style={s.metricsStrip}>
           {[
             ['BMI', metrics.bmi, ''],
-            ['Năng lượng/ngày', metrics.tdee, 'kcal'],
-            ['Đạm mục tiêu', metrics.targets?.proteinG, 'g'],
+            ['Calo', metrics.tdee, 'kcal/ngày'],
+            ['Đạm', metrics.targets?.proteinG, 'g/ngày'],
           ].map(([label, value, unit], idx, arr) => (
-            <View style={[s.metricCell, idx < arr.length - 1 && s.metricDivider]} key={label}>
+            <View accessible accessibilityLabel={`${label}, ${number(value, unit)}`}
+              style={[s.metricCell, idx < arr.length - 1 && s.metricDivider]} key={label}>
               <Text style={ui.small}>{label}</Text>
-              <Text style={s.metricVal}>{number(value, unit)}</Text>
+              <Text style={s.metricVal}>{number(value)}</Text>
+              {unit && value != null ? <Text style={ui.small}>{unit}</Text> : null}
             </View>
           ))}
         </View>

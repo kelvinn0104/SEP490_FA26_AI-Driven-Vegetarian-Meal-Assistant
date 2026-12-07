@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { ArrowUpDown, ArrowUpRight, BookOpen, Check, Clock3, Heart, MessageCircle, PenLine, Users } from 'lucide-react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -108,12 +108,14 @@ function FeedCard({ post, mine, navigation, signedIn }) {
 }
 
 function FeedAction({ icon: Icon, label, count, onPress, selected, disabled }) {
+  const { width, fontScale } = useWindowDimensions();
+  const showLabel = count == null || width / Math.max(1, fontScale) >= 315;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={count == null ? label : `${label}, ${count}`}
       accessibilityState={{ selected, disabled }} disabled={disabled} onPress={onPress}
       style={({ pressed }) => [s.action, selected && s.actionSelected, pressed && s.pressed]}>
       <Icon size={18} color={selected ? c.terracotta : c.primary} fill={selected ? c.terracotta : 'none'} />
-      <Text style={ui.label}>{label}</Text>
+      {showLabel ? <Text style={[ui.label, s.actionLabel]}>{label}</Text> : null}
       {count != null ? <Text style={s.actionCount}>{count}</Text> : null}
     </Pressable>
   );
@@ -302,7 +304,8 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.turmericBg, padding: 12, borderRadius: r.md,
   },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, borderTopWidth: 1, borderTopColor: c.line, paddingTop: 3 },
-  action: { flex: 1, minWidth: 0, minHeight: 48, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 7, paddingHorizontal: 8, borderRadius: r.sm },
+  action: { flex: 1, minWidth: 0, minHeight: 48, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, paddingHorizontal: 3, borderRadius: r.sm },
+  actionLabel: { flexShrink: 1 },
   actionSelected: { backgroundColor: c.terracottaSoft },
   actionCount: { fontFamily: font.medium, color: c.muted, fontSize: 12, fontVariant: ['tabular-nums'], includeFontPadding: false },
   pressed: { opacity: 0.72 },

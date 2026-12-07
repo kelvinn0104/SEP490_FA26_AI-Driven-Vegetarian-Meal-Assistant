@@ -14,10 +14,10 @@ export const font = {
 
 export const type = {
   display: { fontFamily: font.serifBold, fontSize: 28, lineHeight: 36 },
-  screen: { fontFamily: font.semi, fontSize: 20, lineHeight: 28 },
+  screen: { fontFamily: font.semi, fontSize: 20, lineHeight: 26 },
   section: { fontFamily: font.semi, fontSize: 18, lineHeight: 26 },
   item: { fontFamily: font.semi, fontSize: 16, lineHeight: 23 },
-  body: { fontFamily: font.regular, fontSize: 15, lineHeight: 23 },
+  body: { fontFamily: font.regular, fontSize: 15, lineHeight: 22 },
   control: { fontFamily: font.medium, fontSize: 14, lineHeight: 21 },
   caption: { fontFamily: font.regular, fontSize: 13, lineHeight: 19 },
   tab: { fontFamily: font.medium, fontSize: 11, lineHeight: 16 },

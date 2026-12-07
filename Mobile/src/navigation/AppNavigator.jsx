@@ -43,17 +43,18 @@ const navTheme = {
 };
 
 const tabs = [
-  ['HomeTab', 'Khám phá', Compass, HomeScreen],
-  ['PlannerTab', 'Thực đơn', CalendarDays, PlannerScreen],
-  ['ChatTab', 'Veggie', null, ChatbotScreen],
-  ['CommunityTab', 'Cộng đồng', Users, CommunityScreen],
-  ['ProfileTab', 'Cá nhân', UserRound, ProfileScreen],
+  ['HomeTab', 'Khám phá', 'Món', Compass, HomeScreen],
+  ['PlannerTab', 'Thực đơn', 'Lịch', CalendarDays, PlannerScreen],
+  ['ChatTab', 'Veggie', 'Veggie', null, ChatbotScreen],
+  ['CommunityTab', 'Cộng đồng', 'Bài', Users, CommunityScreen],
+  ['ProfileTab', 'Cá nhân', 'Tôi', UserRound, ProfileScreen],
 ];
 
 function MainTabs() {
   const { width, fontScale } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
-  const tabLines = fontScale >= 1.25 ? 2 : 1;
+  const labelScale = Math.min(fontScale, 1.3);
+  const shortLabels = width / labelScale < 330;
 
   return (
     <Tab.Navigator
@@ -64,16 +65,16 @@ function MainTabs() {
         tabBarLabelPosition: 'below-icon',
         tabBarActiveTintColor: c.primaryDark,
         tabBarInactiveTintColor: c.muted,
-        tabBarStyle: [s.bar, { height: Math.max(64, 50 + Math.ceil(type.tab.lineHeight * Math.min(fontScale, 1.4) * tabLines)) + bottom }],
+        tabBarStyle: [s.bar, { height: Math.max(64, 48 + Math.ceil(type.tab.lineHeight * labelScale)) + bottom }],
         tabBarItemStyle: s.tabItem,
       }}
     >
-      {tabs.map(([name, label, Icon, Screen]) => (
+      {tabs.map(([name, label, shortLabel, Icon, Screen]) => (
         <Tab.Screen key={name} name={name} component={Screen} options={{
           tabBarAccessibilityLabel: label,
           tabBarLabel: ({ focused, color }) => (
-            <Text style={[s.tabLabel, { color, ...(width < 350 && { fontSize: 10.5 }) }, focused && s.tabLabelActive]}
-              maxFontSizeMultiplier={1.4} numberOfLines={tabLines}>{label}</Text>
+            <Text style={[s.tabLabel, { color }, focused && s.tabLabelActive]}
+              maxFontSizeMultiplier={1.3} numberOfLines={1}>{shortLabels ? shortLabel : label}</Text>
           ),
           tabBarIcon: ({ focused, color }) => (
             <View style={[s.iconWrap, !Icon && s.assistantPill, focused && s.activePill]}>

@@ -60,7 +60,7 @@ export function RecipeRoll({ recipes, query, open }) {
         style={({ pressed }) => [s.invitation, pressed && { opacity: 0.8 }]}>
         <Veggie size={50} working={rolling} />
         <View style={ui.fill}>
-          <Text style={s.title}>Hôm nay ăn gì?</Text>
+          <Text style={s.title}>Ăn gì đây?</Text>
           <Text style={ui.small} accessibilityLiveRegion="polite">{hint}</Text>
         </View>
         <Animated.View style={[s.shuffle, rolling && { transform: [{ rotate: spin }] }]}>

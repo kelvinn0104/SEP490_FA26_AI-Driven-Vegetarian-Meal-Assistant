@@ -15,7 +15,7 @@ import {
 import { KeyboardAvoidingView, KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CalendarDays, ChevronRight, CircleAlert, CircleCheck, Info, Leaf, Search, X } from 'lucide-react-native';
-import { c, font, r, sh, type } from '../../styles/theme';
+import { c, font, r, type } from '../../styles/theme';
 import { initialsOf, today, validDate } from '../../styles/content.mjs';
 import { imgUrl } from '../../api/client';
 import { Header } from './Header';
@@ -494,10 +494,11 @@ export function DateField({
   );
 }
 
-export function Chip({ label, selected = false, onPress, disabled, icon: Icon }) {
+export function Chip({ label, accessibilityLabel = label, selected = false, onPress, disabled, icon: Icon }) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected, disabled: !!disabled }}
       disabled={disabled}
       hitSlop={5}
@@ -607,15 +608,13 @@ export const ui = StyleSheet.create({
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   group: { gap: 6 },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: c.line },
-  // Single elevated focal block per screen
   card: {
     backgroundColor: c.surfaceElevated,
     borderRadius: r.lg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: c.line,
-    padding: 16,
-    gap: 12,
-    ...sh.card,
+    padding: 14,
+    gap: 10,
   },
   // Flat paper section (zero card box)
   flatSection: {

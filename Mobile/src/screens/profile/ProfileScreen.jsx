@@ -97,26 +97,29 @@ export function ProfileScreen({ navigation }) {
           <View style={s.ledgerCard}>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={`Món đã lưu, ${savedTotal}`}
               onPress={() => navigation.navigate('SavedRecipes')}
               style={({ pressed }) => [s.statCol, s.statDivider, pressed && { opacity: 0.7 }]}
             >
               <Bookmark size={17} color={c.primary} />
               <Text style={s.statValue}>{savedTotal}</Text>
-              <Text style={s.statLabel}>Món đã lưu</Text>
+              <Text style={s.statLabel}>Đã lưu</Text>
             </Pressable>
 
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={`Bài của tôi, ${postTotal}`}
               onPress={() => navigation.navigate('CommunityTab', { showMyPostsAt: Date.now() })}
               style={({ pressed }) => [s.statCol, s.statDivider, pressed && { opacity: 0.7 }]}
             >
               <MessageCircle size={17} color={c.primary} />
               <Text style={s.statValue}>{postTotal}</Text>
-              <Text style={s.statLabel}>Bài chia sẻ</Text>
+              <Text style={s.statLabel}>Bài viết</Text>
             </Pressable>
 
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={`Thực đơn, ${planTotal}`}
               onPress={() => navigation.navigate('PlannerTab')}
               style={({ pressed }) => [s.statCol, pressed && { opacity: 0.7 }]}
             >
