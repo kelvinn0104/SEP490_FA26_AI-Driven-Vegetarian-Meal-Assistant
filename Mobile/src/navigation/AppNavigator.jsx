@@ -5,7 +5,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Compass, CalendarDays, Leaf, Users, UserRound } from 'lucide-react-native';
-import { c, font, r } from '../styles/theme';
+import { c, font, r, type } from '../styles/theme';
 import { useAuthStore } from '../store/useAuthStore';
 import { Frame, Pending } from '../components/ui/Kit';
 import { Veggie } from '../components/ui/Veggie';
@@ -53,6 +53,7 @@ const tabs = [
 function MainTabs() {
   const { width, fontScale } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
+  const tabLines = fontScale >= 1.25 ? 2 : 1;
 
   return (
     <Tab.Navigator
@@ -63,7 +64,7 @@ function MainTabs() {
         tabBarLabelPosition: 'below-icon',
         tabBarActiveTintColor: c.primaryDark,
         tabBarInactiveTintColor: c.muted,
-        tabBarStyle: [s.bar, { height: Math.max(64, 51 + Math.ceil(14 * Math.min(fontScale, 1.5))) + bottom }],
+        tabBarStyle: [s.bar, { height: Math.max(64, 50 + Math.ceil(type.tab.lineHeight * Math.min(fontScale, 1.4) * tabLines)) + bottom }],
         tabBarItemStyle: s.tabItem,
       }}
     >
@@ -71,8 +72,8 @@ function MainTabs() {
         <Tab.Screen key={name} name={name} component={Screen} options={{
           tabBarAccessibilityLabel: label,
           tabBarLabel: ({ focused, color }) => (
-            <Text style={[s.tabLabel, { color, fontSize: width < 390 ? 10 : 11 }, focused && s.tabLabelActive]}
-              maxFontSizeMultiplier={1.5} numberOfLines={1}>{label}</Text>
+            <Text style={[s.tabLabel, { color, ...(width < 350 && { fontSize: 10.5 }) }, focused && s.tabLabelActive]}
+              maxFontSizeMultiplier={1.4} numberOfLines={tabLines}>{label}</Text>
           ),
           tabBarIcon: ({ focused, color }) => (
             <View style={[s.iconWrap, !Icon && s.assistantPill, focused && s.activePill]}>
@@ -143,6 +144,7 @@ const s = StyleSheet.create({
     borderTopColor: c.line,
   },
   tabItem: {
+    paddingHorizontal: 0,
     paddingTop: 4,
     paddingBottom: 3,
   },
@@ -158,9 +160,8 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   tabLabel: {
-    fontFamily: font.regular,
-    fontSize: 10.5,
-    lineHeight: 15,
+    ...type.tab,
+    alignSelf: 'stretch',
     color: c.muted,
     includeFontPadding: false,
     textAlign: 'center',
@@ -176,8 +177,7 @@ const s = StyleSheet.create({
     gap: 8,
   },
   splashBrand: {
-    fontSize: 22,
-    fontWeight: '600',
+    ...type.screen,
     color: c.ink,
     letterSpacing: -0.4,
   },

@@ -39,7 +39,7 @@ import { RecipeRoll } from './RecipeRoll';
 import { recipeService } from '../../api/services/recipeService';
 import { mealPlanService } from '../../api/services/mealPlanService';
 import { notificationService } from '../../api/services/notificationService';
-import { c, font, r, sh } from '../../styles/theme';
+import { c, r, sh, type } from '../../styles/theme';
 import {
   categoryName,
   duplicateImageUrls,
@@ -166,7 +166,7 @@ function MamComHomNay({ user, navigation }) {
 export function HomeScreen({ navigation }) {
   const client = useQueryClient();
   const { width, fontScale } = useWindowDimensions();
-  const compactHero = width < 350 || fontScale > 1.35;
+  const compactHero = width < 350 || fontScale > 1.25;
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState(null);
   const [sortIndex, setSortIndex] = useState(0);
@@ -271,14 +271,16 @@ export function HomeScreen({ navigation }) {
               {signedIn ? (
                 user ? <MamComHomNay user={user} navigation={navigation} /> : null
               ) : (
-                <View style={[s.guestHero, compactHero && s.guestHeroStacked]}>
-                  <View style={[s.guestCopy, compactHero && s.guestCopyStacked]}>
-                    <Text accessibilityRole="header" style={s.guestHeroTitle}>{'Bếp chay\nmỗi ngày'}</Text>
-                    <Button title="Lên thực đơn" size="sm" variant="lime" trailingIcon={ChevronRight} onPress={() => navigation.navigate('PlannerTab')} />
-                  </View>
-                  <View style={[s.editorialImage, compactHero && s.editorialImageStacked]}>
+                <View style={s.guestHero}>
+                  <View style={s.editorialImage}>
                     <Image source={require('../../../assets/editorial-kitchen.webp')}
                       style={s.editorialPhoto} resizeMode="cover" accessible={false} />
+                  </View>
+                  <View style={s.guestCopy}>
+                    <Text accessibilityRole="header" style={[s.guestHeroTitle, compactHero && s.guestHeroTitleCompact]}>
+                      Bếp chay mỗi ngày
+                    </Text>
+                    <Button title="Lên thực đơn" size="sm" variant="lime" onPress={() => navigation.navigate('PlannerTab')} />
                   </View>
                 </View>
               )}
@@ -288,7 +290,7 @@ export function HomeScreen({ navigation }) {
             <View style={s.catalogueHeader}>
               <SectionHeader
                 title="Công thức chay"
-                count={!query.isPending && !query.isError ? `${results.length} món` : undefined}
+                count={!query.isPending && !query.isError ? `${results.length} món${sortIndex ? ' · ' + sortLabel : ''}` : undefined}
               />
 
               {/* Distinct Filter Strip vs Distinct Sort Button */}
@@ -317,8 +319,7 @@ export function HomeScreen({ navigation }) {
                     onPress={() => setSortOpen(true)}
                     style={s.sortToggle}
                   >
-                    <ArrowUpDown size={13} color={c.inkSoft} strokeWidth={1.9} />
-                    <Text style={s.sortToggleText}>{sortLabel}</Text>
+                    <ArrowUpDown size={18} color={c.inkSoft} strokeWidth={1.9} />
                   </Pressable>
                 ) : null}
               </View>
@@ -365,38 +366,18 @@ export function HomeScreen({ navigation }) {
 const s = StyleSheet.create({
   headerBlock: { gap: 16, paddingBottom: 4 },
   guestHero: {
-    minHeight: 188,
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    borderRadius: r.xl,
+    minHeight: 152,
+    borderRadius: r.lg,
     overflow: 'hidden',
     backgroundColor: c.primaryDark,
-    ...sh.card,
   },
-  guestHeroStacked: { flexDirection: 'column' },
   guestCopy: {
-    flexGrow: 1, flexShrink: 1, flexBasis: 0,
-    minWidth: 0,
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-    padding: 18,
-    gap: 16,
+    width: '60%', alignItems: 'flex-start', justifyContent: 'center', padding: 16, gap: 8,
   },
-  guestCopyStacked: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' },
-  guestHeroTitle: {
-    fontFamily: font.serifBold,
-    fontSize: 29,
-    lineHeight: 36,
-    color: c.surfaceElevated,
-    includeFontPadding: false,
-  },
-  editorialImage: {
-    width: '46%',
-    minHeight: 188,
-  },
-  editorialPhoto: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
-  editorialImageStacked: { width: '100%', height: 144, minHeight: 144 },
-  // Single elevated surface on HomeScreen
+  guestHeroTitle: { ...type.display, color: c.surfaceElevated },
+  guestHeroTitleCompact: { ...type.section, fontFamily: type.display.fontFamily },
+  editorialImage: { position: 'absolute', right: 0, top: 0, bottom: 0, width: '40%' },
+  editorialPhoto: { width: '100%', height: '100%' },
   traySurface: {
     backgroundColor: c.surfaceElevated,
     borderRadius: r.xl,
@@ -407,18 +388,12 @@ const s = StyleSheet.create({
     ...sh.card,
   },
   dateLine: {
-    fontFamily: font.regular,
-    fontSize: 12,
+    ...type.caption,
     color: c.muted,
-    textTransform: 'capitalize',
-    includeFontPadding: false,
   },
   trayHeading: {
-    fontFamily: font.serifBold,
-    fontSize: 21,
-    lineHeight: 28,
+    ...type.screen,
     color: c.ink,
-    includeFontPadding: false,
   },
   profileHint: {
     flexDirection: 'row',
@@ -431,10 +406,8 @@ const s = StyleSheet.create({
   },
   profileHintText: {
     flex: 1,
-    fontFamily: font.regular,
-    fontSize: 12.5,
+    ...type.caption,
     color: c.terracotta,
-    includeFontPadding: false,
   },
   catalogueHeader: {
     gap: 10,
@@ -447,18 +420,7 @@ const s = StyleSheet.create({
   },
   filterStrip: { gap: 7, paddingVertical: 2 },
   sortToggle: {
-    minHeight: 42,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    borderRadius: r.sm,
-    backgroundColor: c.surfaceMuted,
-  },
-  sortToggleText: {
-    fontFamily: font.medium,
-    fontSize: 12,
-    color: c.inkSoft,
-    includeFontPadding: false,
+    width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center',
+    borderRadius: r.sm, backgroundColor: c.surfaceMuted,
   },
 });

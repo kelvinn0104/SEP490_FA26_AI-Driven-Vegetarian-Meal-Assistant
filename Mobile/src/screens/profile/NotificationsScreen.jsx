@@ -4,8 +4,9 @@ import { Bell, CheckCheck, Leaf, MessageCircle, ShieldCheck } from 'lucide-react
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { notificationService } from '../../api/services/notificationService';
 import { Button } from '../../components/ui/Button';
+import { IconButton } from '../../components/ui/Header';
 import { Empty, Notice, Page, QueryState, SegmentedControl, ui } from '../../components/ui/Kit';
-import { c, font, r } from '../../styles/theme';
+import { c, font, r, type } from '../../styles/theme';
 import { formatPostDate, listOf } from '../../styles/content.mjs';
 
 function notificationKind(type, content) {
@@ -57,6 +58,8 @@ export function NotificationsScreen({ navigation }) {
     <Page
       title="Thông báo"
       back={navigation.goBack}
+      action={hasUnread && <IconButton label="Đánh dấu tất cả đã đọc" icon={CheckCheck} tone="surface"
+        disabled={action.isPending} onPress={() => mark(null)} />}
       refreshControl={
         <RefreshControl refreshing={query.isRefetching} onRefresh={() => { query.refetch(); unread.refetch(); }} colors={[c.terracotta]} />
       }
@@ -73,23 +76,13 @@ export function NotificationsScreen({ navigation }) {
         }}
       />
 
-      {hasUnread ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="Đánh dấu tất cả đã đọc"
-          accessibilityState={{ disabled: action.isPending, busy: action.isPending && action.variables == null }}
-          disabled={action.isPending} onPress={() => mark(null)} style={s.markAll}>
-          <CheckCheck size={17} color={c.primary} />
-          <Text style={s.markLabel}>{action.isPending && action.variables == null ? 'Đang cập nhật…' : 'Đọc tất cả'}</Text>
-        </Pressable>
-      ) : null}
-
       <Notice error>{action.error?.message}</Notice>
 
       <QueryState query={query} skeletonCount={4}>
         {!items.length ? (
           <Empty
             icon={Bell}
-            title={unreadOnly ? 'Bạn đã đọc hết thông báo' : 'Chưa có thông báo mới'}
-            detail="Nhắc nhở vi chất, bài viết cộng đồng và hoạt động tài khoản sẽ hiển thị tại đây."
+            title={unreadOnly ? 'Đã đọc hết thông báo' : 'Chưa có thông báo'}
           />
         ) : (
           <View style={s.stream}>
@@ -162,8 +155,6 @@ const s = StyleSheet.create({
     borderColor: c.line,
     overflow: 'hidden',
   },
-  markAll: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', minHeight: 44, gap: 6 },
-  markLabel: { flexShrink: 1, fontFamily: font.semi, fontSize: 13, color: c.primary },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, padding: 12 },
   rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line },
   icon: {
@@ -173,7 +164,7 @@ const s = StyleSheet.create({
   iconUnread: { backgroundColor: c.limeSoft },
   dot: { position: 'absolute', top: 0, right: 0, width: 8, height: 8, borderRadius: 4, backgroundColor: c.terracotta },
   copy: { gap: 4 },
-  kind: { fontFamily: font.semi, fontSize: 12, color: c.primary },
-  content: { fontFamily: font.medium, fontSize: 14.5, lineHeight: 22, color: c.ink, includeFontPadding: false },
+  kind: { ...type.caption, fontFamily: font.semi, color: c.primary },
+  content: { ...type.body, color: c.ink },
   contentRead: { fontFamily: font.regular, color: c.inkSoft },
 });

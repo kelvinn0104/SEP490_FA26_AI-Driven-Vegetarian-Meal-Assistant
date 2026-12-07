@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Bookmark, CalendarDays, LogOut, MessageCircle, UserRound } from 'lucide-react-native';
+import { Bookmark, CalendarDays, ChevronDown, ChevronUp, LogOut, MessageCircle, UserRound } from 'lucide-react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../../store/useAuthStore';
 import { notificationService } from '../../api/services/notificationService';
@@ -17,7 +17,7 @@ import {
   SectionHeader,
   ui,
 } from '../../components/ui/Kit';
-import { c, font, r, sh } from '../../styles/theme';
+import { c, font, r, sh, type } from '../../styles/theme';
 import { categoryName, dietLabel, isDemo, listOf, number } from '../../styles/content.mjs';
 
 function totalCountOf(data, filteredList) {
@@ -29,6 +29,7 @@ function totalCountOf(data, filteredList) {
 export function ProfileScreen({ navigation }) {
   const user = useAuthStore(state => state.user);
   const logout = useAuthStore(state => state.logout);
+  const [recentOpen, setRecentOpen] = useState(false);
   const label = user?.displayName || user?.name || 'Thành viên VeggieAI';
 
   const unread = useQuery({
@@ -125,73 +126,20 @@ export function ProfileScreen({ navigation }) {
             </Pressable>
           </View>
 
-          {/* Living Chef Ledger Preview: Saved Dishes */}
-          {savedList.length > 0 ? (
-            <View style={ui.flatSection}>
-              <SectionHeader
-                title="Món lưu gần đây"
-                actionLabel="Mở bộ sưu tập"
-                onAction={() => navigation.navigate('SavedRecipes')}
-              />
-              <View>
-                {savedList.slice(0, 3).map((recipe, idx, arr) => {
-                  const meta = [
-                    categoryName(recipe.category),
-                    recipe.kcalPerServing > 0 ? number(recipe.kcalPerServing, 'kcal') : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ');
-                  return (
-                    <RowLink
-                      key={recipe.id}
-                      border={idx < arr.length - 1}
-                      label={recipe.title}
-                      detail={meta || undefined}
-                      onPress={() => navigation.navigate('RecipeDetail', { recipeId: recipe.id })}
-                    />
-                  );
-                })}
-              </View>
-            </View>
-          ) : null}
-
-          {/* Living Chef Ledger Preview: Community Stories */}
-          {postList.length > 0 ? (
-            <View style={ui.flatSection}>
-              <SectionHeader
-                title="Bài của tôi"
-                actionLabel="Xem tất cả"
-                onAction={() => navigation.navigate('CommunityTab', { showMyPostsAt: Date.now() })}
-              />
-              <View>
-                {postList.slice(0, 2).map((post, idx, arr) => (
-                  <RowLink
-                    key={post.id}
-                    border={idx < arr.length - 1}
-                    label={post.title}
-                    rightText={post.likeCount == null ? undefined : `${post.likeCount} thích`}
-                    onPress={() => navigation.navigate('PostDetail', { postId: post.id })}
-                  />
-                ))}
-              </View>
-            </View>
-          ) : null}
-
-          {/* Clean Frameless Kitchen Ledger Links (zero pastel icon boxes, zero robotic descriptions) */}
           <View style={ui.flatSection}>
-            <SectionHeader title="Thiết lập" />
+            <SectionHeader title="Tiện ích" />
             <View>
               <RowLink
-                label="Hồ sơ sức khỏe & dị ứng"
+                label="Hồ sơ sức khỏe"
                 rightText={user.hasHealthProfile ? 'Đã lưu' : 'Chưa thiết lập'}
                 onPress={() => navigation.navigate('HealthProfile')}
               />
               <RowLink
-                label="Nhật ký dinh dưỡng & vận động"
+                label="Nhật ký dinh dưỡng"
                 onPress={() => navigation.navigate('Nutrition')}
               />
               <RowLink
-                label="Quét nguyên liệu từ ảnh"
+                label="Quét nguyên liệu"
                 onPress={() => navigation.navigate('VisionScan')}
               />
               <RowLink
@@ -202,6 +150,68 @@ export function ProfileScreen({ navigation }) {
               />
             </View>
           </View>
+
+          {(savedList.length > 0 || postList.length > 0) && (
+            <View>
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: recentOpen }}
+                style={ui.rowLink} onPress={() => setRecentOpen(!recentOpen)}>
+                <Text style={[ui.label, ui.fill]}>Hoạt động gần đây</Text>
+                {recentOpen ? <ChevronUp size={17} color={c.primary} /> : <ChevronDown size={17} color={c.primary} />}
+              </Pressable>
+              {recentOpen && <>
+                {savedList.length > 0 ? (
+                  <View style={ui.flatSection}>
+                    <SectionHeader
+                      title="Món lưu gần đây"
+                      actionLabel="Mở bộ sưu tập"
+                      onAction={() => navigation.navigate('SavedRecipes')}
+                    />
+                    <View>
+                      {savedList.slice(0, 3).map((recipe, idx, arr) => {
+                        const meta = [
+                          categoryName(recipe.category),
+                          recipe.kcalPerServing > 0 ? number(recipe.kcalPerServing, 'kcal') : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ');
+                        return (
+                          <RowLink
+                            key={recipe.id}
+                            border={idx < arr.length - 1}
+                            label={recipe.title}
+                            detail={meta || undefined}
+                            onPress={() => navigation.navigate('RecipeDetail', { recipeId: recipe.id })}
+                          />
+                        );
+                      })}
+                    </View>
+                  </View>
+                ) : null}
+
+                {postList.length > 0 ? (
+                  <View style={ui.flatSection}>
+                    <SectionHeader
+                      title="Bài của tôi"
+                      actionLabel="Xem tất cả"
+                      onAction={() => navigation.navigate('CommunityTab', { showMyPostsAt: Date.now() })}
+                    />
+                    <View>
+                      {postList.slice(0, 2).map((post, idx, arr) => (
+                        <RowLink
+                          key={post.id}
+                          border={idx < arr.length - 1}
+                          label={post.title}
+                          rightText={post.likeCount == null ? undefined : `${post.likeCount} thích`}
+                          onPress={() => navigation.navigate('PostDetail', { postId: post.id })}
+                        />
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+
+              </>}
+            </View>
+          )}
 
           <Button
             title="Đăng xuất"
@@ -238,9 +248,7 @@ const s = StyleSheet.create({
     backgroundColor: c.primaryLight,
   },
   chefName: {
-    fontFamily: font.serifBold,
-    fontSize: 24,
-    lineHeight: 31,
+    ...type.screen,
     color: c.ink,
     letterSpacing: -0.3,
     includeFontPadding: false,

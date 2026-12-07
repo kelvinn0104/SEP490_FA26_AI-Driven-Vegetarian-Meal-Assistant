@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, Text, StyleSheet, ActivityIndicator } from 'react-native';
-import { c, font, r } from '../../styles/theme';
+import { c, font, r, type } from '../../styles/theme';
 
 const VARIANTS = {
   primary: { bg: c.primary, ink: c.surfaceElevated, border: 'transparent', ripple: 'rgba(255,255,255,0.16)' },
@@ -54,7 +54,7 @@ export function Button({
       ) : (
         <>
           {Icon ? <Icon size={compact ? 15 : 17} color={tone.ink} strokeWidth={1.9} /> : null}
-          <Text style={[s.label, compact && s.labelSm, { color: tone.ink }]}>
+          <Text textBreakStrategy="simple" style={[s.label, compact && s.labelSm, { color: tone.ink }]}>
             {title}
           </Text>
           {TrailingIcon ? <TrailingIcon size={compact ? 14 : 16} color={tone.ink} strokeWidth={1.9} /> : null}
@@ -87,16 +87,15 @@ const s = StyleSheet.create({
     borderRadius: r.pill,
   },
   label: {
+    ...type.control,
     fontFamily: font.semi,
-    fontSize: 14,
-    lineHeight: 20,
     includeFontPadding: false,
     textAlign: 'center',
     flexShrink: 1,
   },
   labelSm: {
-    fontSize: 12.5,
-    lineHeight: 17,
+    ...type.caption,
+    fontFamily: font.semi,
   },
   pressed: {
     opacity: 0.86,

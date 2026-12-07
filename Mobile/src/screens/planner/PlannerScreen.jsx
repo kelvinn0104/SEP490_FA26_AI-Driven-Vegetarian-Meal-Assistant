@@ -53,7 +53,7 @@ import {
   Sheet,
   ui,
 } from '../../components/ui/Kit';
-import { aisleTones, c, font, mealTones, r } from '../../styles/theme';
+import { aisleTones, c, font, mealTones, r, type } from '../../styles/theme';
 import { Veggie } from '../../components/ui/Veggie';
 import {
   addDays,
@@ -684,53 +684,45 @@ function Planner({ user, route, navigation }) {
                 </View>
               ) : null}
 
-              <View style={ui.card}>
+              <View style={s.dayOverview}>
                 <View style={ui.between}>
-                  <View style={ui.fill}>
-                    <Text style={s.selectedDayTitle}>
-                      {dayFormat.format(new Date(day.date + 'T12:00:00Z'))}, {shortDate(day.date)}
-                    </Text>
-                  </View>
-                  {canLogDay ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => navigation.navigate('Nutrition', { date: day.date })}
-                      style={ui.linkBtn}
-                    >
-                      <Text style={ui.linkText}>Nhật ký</Text>
-                      <ChevronRight size={14} color={c.terracotta} strokeWidth={2} />
-                    </Pressable>
-                  ) : null}
+                  <Text accessibilityRole="header" style={[s.selectedDayTitle, ui.fill]}>
+                    {dayFormat.format(new Date(day.date + 'T12:00:00Z'))}, {shortDate(day.date)}
+                  </Text>
+                  {canEditPlan && <Button title="Thêm món" icon={Plus} size="sm" variant="outline"
+                    disabled={busy} onPress={() => changeScreen('add')} />}
                 </View>
-
-                {canEditPlan && (
-                  <Button title="Thêm món" icon={Plus} size="sm" variant="outline"
-                    disabled={busy} onPress={() => changeScreen('add')} />
-                )}
 
                 <View style={s.dayMetrics}>
                   <View style={[s.dayMetric, s.energyMetric]}>
-                    <Text style={ui.small}>Năng lượng</Text>
+                    <Text style={ui.small}>Dự kiến</Text>
                     <Text style={s.metricValue}>{number(day.total?.kcal, 'kcal')}</Text>
                     {day.kcalTarget > 0 && <Text style={ui.small}>Mục tiêu {number(day.kcalTarget, 'kcal').replace(/ (?=kcal$)/, '\u00a0')}</Text>}
                   </View>
                   <View style={s.dayMetric}>
                     <Text style={ui.small}>Chất đạm</Text>
                     <Text style={s.metricValue}>{number(day.total?.proteinG, 'g')}</Text>
-                    <Text style={ui.small}>Carb {number(day.total?.carbG, 'g')}</Text>
+                    {day.total?.carbG != null && <Text style={ui.small}>Tinh bột {number(day.total.carbG, 'g')}</Text>}
                   </View>
                 </View>
 
-                {canLogDay && diary.data?.date === day.date && meals.length > 0 ? (
-                  <View style={s.progressRow}>
-                    <View style={s.progressStrip} importantForAccessibility="no-hide-descendants">
-                      {meals.map(m => (
-                        <View key={m.id} style={[s.progressSeg, logged.has(String(m.id)) && s.progressSegDone]} />
-                      ))}
-                    </View>
-                    <Text style={ui.small}>{meals.filter(m => logged.has(String(m.id))).length}/{meals.length} bữa đã ghi</Text>
+                {canLogDay && <View style={ui.between}>
+                  <View style={[ui.fill, ui.group]}>
+                    {diaryReady && meals.length > 0 && <>
+                      <Text style={ui.small}>{meals.filter(m => logged.has(String(m.id))).length}/{meals.length} bữa đã ghi</Text>
+                      <View style={s.progressStrip} importantForAccessibility="no-hide-descendants">
+                        {meals.map(m => (
+                          <View key={m.id} style={[s.progressSeg, logged.has(String(m.id)) && s.progressSegDone]} />
+                        ))}
+                      </View>
+                    </>}
                   </View>
-                ) : null}
+                  <Pressable accessibilityRole="button" accessibilityLabel="Nhật ký"
+                    style={s.journalLink} onPress={() => navigation.navigate('Nutrition', { date: day.date })}>
+                    <Text style={ui.linkText}>Nhật ký</Text>
+                    <ChevronRight size={15} color={c.terracotta} />
+                  </Pressable>
+                </View>}
 
               </View>
 
@@ -747,12 +739,6 @@ function Planner({ user, route, navigation }) {
 
                     return (
                       <View key={meal.id} style={s.mealRow}>
-                        <View style={[s.mealHeader, { backgroundColor: tone.bg }]}>
-                          <View style={[s.mealDot, { backgroundColor: tone.fill }]} />
-                          <Text accessibilityRole="header" style={[s.mealSession, { color: tone.text }]}>
-                            {mealLabel}
-                          </Text>
-                        </View>
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={'Xem công thức ' + meal.recipeTitle}
@@ -761,7 +747,10 @@ function Planner({ user, route, navigation }) {
                         >
                           <FoodImage uri={meal.recipeImageUrl || meal.imageUrl} title={meal.recipeTitle}
                             style={[s.mealThumbnail, { backgroundColor: tone.bg }]} />
-                          <View style={[ui.fill, { gap: 5 }]}>
+                          <View style={[ui.fill, { gap: 2 }]}>
+                            <Text accessibilityRole="header" style={[s.mealSession, { color: tone.text }]}>
+                              {mealLabel}
+                            </Text>
                             <Text style={s.mealDishTitle}>{meal.recipeTitle}</Text>
                             <View style={s.mealStats}>
                               {meal.servings != null && <Text style={s.mealMeta}>{number(meal.servings, 'phần')}</Text>}
@@ -779,7 +768,7 @@ function Planner({ user, route, navigation }) {
                                 <Text style={s.mealLogText}>Đã ghi nhận</Text>
                               </View>
                             ) : canLogMeal ? (
-                              <Button title="Ghi đã ăn" size="sm" icon={Plus} variant="secondary"
+                              <Button title="Ghi bữa" size="sm" icon={Plus} variant="secondary"
                                 style={s.mealLogButton} loading={recording} disabled={busy}
                                 onPress={() => run('log', { item: meal })} />
                             ) : null}
@@ -985,13 +974,9 @@ const s = StyleSheet.create({
   dayNumber: { fontFamily: font.semi, fontSize: 16, color: c.ink, fontVariant: ['tabular-nums'], includeFontPadding: false },
   dayTextSelected: { color: c.surfaceElevated },
   todayDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: c.primary, marginTop: 1 },
-  selectedDayTitle: {
-    fontFamily: font.serifBold,
-    fontSize: 17.5,
-    color: c.ink,
-    textTransform: 'capitalize',
-    includeFontPadding: false,
-  },
+  journalLink: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 4 },
+  dayOverview: { gap: 8, padding: 12, backgroundColor: c.surfaceElevated, borderRadius: r.lg, borderWidth: 1, borderColor: c.line },
+  selectedDayTitle: { ...type.section, color: c.ink },
   dayMetrics: { flexDirection: 'row', paddingVertical: 10, backgroundColor: c.primarySoft, borderRadius: r.md },
   dayMetric: { flex: 1, minWidth: 0, gap: 3, paddingHorizontal: 12 },
   energyMetric: { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: c.lineStrong },
@@ -1004,12 +989,10 @@ const s = StyleSheet.create({
     includeFontPadding: false,
   },
   progressStrip: {
-    flex: 1,
     flexDirection: 'row',
-    gap: 5,
-    height: 5,
+    gap: 4,
+    height: 4,
   },
-  progressRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   progressSeg: {
     flex: 1,
     borderRadius: r.pill,
@@ -1021,34 +1004,11 @@ const s = StyleSheet.create({
   mealStack: { gap: 10 },
   mealRow: { borderRadius: r.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: c.line,
     backgroundColor: c.surfaceElevated, overflow: 'hidden' },
-  mealHeader: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 6 },
   mealStats: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, rowGap: 3 },
   mealFooter: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 12, paddingRight: 6, paddingBottom: 4 },
-  mealDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  mealSession: {
-    flexShrink: 1,
-    fontFamily: font.semi,
-    fontSize: 12,
-    includeFontPadding: false,
-  },
-  mealDishTitle: {
-    fontFamily: font.serifBold,
-    fontSize: 16.5,
-    lineHeight: 22,
-    color: c.ink,
-    includeFontPadding: false,
-  },
-  mealMeta: {
-    fontFamily: font.regular,
-    fontSize: 12.5,
-    color: c.muted,
-    fontVariant: ['tabular-nums'],
-    includeFontPadding: false,
-  },
+  mealSession: { ...type.caption, fontFamily: font.medium },
+  mealDishTitle: { ...type.item, color: c.ink },
+  mealMeta: { ...type.caption, color: c.muted, fontVariant: ['tabular-nums'] },
   mealLogButton: { alignSelf: 'flex-start', maxWidth: '100%', minHeight: 44, backgroundColor: c.limeSoft },
   mealLogStatus: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
   mealLogText: { flexShrink: 1, fontFamily: font.semi, fontSize: 13, color: c.primary },

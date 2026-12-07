@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { CalendarDays, ChevronLeft, ChevronRight, Flame, Footprints, Pencil } from 'lucide-react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Flame, Footprints, Pencil } from 'lucide-react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { mealPlanService } from '../../api/services/mealPlanService';
 import { apiRequest, writeJson } from '../../api/client';
@@ -18,8 +18,8 @@ import {
   Sheet,
   ui,
 } from '../../components/ui/Kit';
-import { c, font, mealTones, r, sh } from '../../styles/theme';
-import { addDays, fullViDate, mealNames, number, today, validDate } from '../../styles/content.mjs';
+import { c, font, mealTones, r, type } from '../../styles/theme';
+import { addDays, fullViDate, mealNames, number, shortDate, today, validDate } from '../../styles/content.mjs';
 
 export function NutritionScreen({ route, navigation }) {
   const currentToday = today();
@@ -75,14 +75,12 @@ export function NutritionScreen({ route, navigation }) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Chọn ngày nhật ký"
+          accessibilityValue={{ text: fullViDate(date) }}
           onPress={openPicker}
           style={s.dateCenter}
         >
           <CalendarDays size={15} color={c.terracotta} strokeWidth={1.9} />
-          <Text style={s.dateTitle} numberOfLines={1}>
-            {date === currentToday ? 'Hôm nay · ' : ''}
-            {fullViDate(date)}
-          </Text>
+          <Text style={s.dateTitle}>{date === currentToday ? 'Hôm nay, ' + shortDate(date) : fullViDate(date)}</Text>
         </Pressable>
         <IconButton
           label="Ngày tiếp theo"
@@ -202,6 +200,9 @@ export function NutritionScreen({ route, navigation }) {
 }
 
 function Diary({ date, data }) {
+  const { width, fontScale } = useWindowDimensions();
+  const roomyText = width < 350 || fontScale >= 1.25;
+  const [showMicros, setShowMicros] = useState(false);
   const [steps, setSteps] = useState(data.steps == null ? '' : String(data.steps));
   const [burned, setBurned] = useState(data.kcalBurned == null ? '' : String(data.kcalBurned));
   const [saved, setSaved] = useState('');
@@ -273,26 +274,32 @@ function Diary({ date, data }) {
           <MacroBar label="Chất béo" value={consumed.fatG} target={target.fatG} tone="#8B7332" />
         </View>
 
-        <View style={s.microStrip}>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: showMicros }}
+          style={[ui.rowLink, s.microToggle]} onPress={() => setShowMicros(!showMicros)}>
+          <Text style={[ui.label, ui.fill]}>Vi chất</Text>
+          {showMicros ? <ChevronUp size={17} color={c.primary} /> : <ChevronDown size={17} color={c.primary} />}
+        </Pressable>
+        {showMicros && <View style={s.microStrip}>
           {[
             ['Sắt', 'ironMg', 'mg'],
             ['B12', 'b12Mcg', 'µg'],
             ['Canxi', 'calciumMg', 'mg'],
             ['Kẽm', 'zincMg', 'mg'],
           ].map(([label, key, unit], idx, arr) => (
-            <View key={key} style={[s.microCell, idx < arr.length - 1 && s.microCellBorder]}>
+            <View key={key} style={[s.microCell, roomyText && s.microCellHalf, (roomyText ? idx % 2 === 0 : idx < arr.length - 1) && s.microCellBorder]}>
               <Text style={ui.small}>{label}</Text>
-              <Text style={s.microVal} numberOfLines={1}>
+              <Text style={s.microVal}>
                 {number(consumed[key], unit)}
               </Text>
               {target[key] > 0 ? (
-                <Text style={s.microTarget} numberOfLines={1}>
+                <Text style={s.microTarget}>
                   /{number(target[key], unit)}
                 </Text>
               ) : null}
             </View>
           ))}
-        </View>
+        </View>}
+
       </View>
 
       {data.alerts?.map((alert, index) => (
@@ -304,11 +311,11 @@ function Diary({ date, data }) {
       {/* Flat Logged Meals Section on Paper */}
       <View style={ui.flatSection}>
         <SectionHeader
-          title="Các bữa đã ghi nhận"
+          title="Bữa đã ghi"
           count={data.logs?.length ? `${data.logs.length} bữa` : undefined}
         />
         {!data.logs?.length ? (
-          <Text style={ui.body}>Chưa có bữa ăn nào được ghi nhận trong ngày này.</Text>
+          <Text style={ui.body}>Chưa ghi bữa nào ngày này.</Text>
         ) : (
           <View>
             {data.logs.map((log, idx, arr) => {
@@ -443,12 +450,7 @@ const s = StyleSheet.create({
     gap: 6,
     paddingVertical: 6,
   },
-  dateTitle: {
-    fontFamily: font.semi,
-    fontSize: 13.5,
-    color: c.ink,
-    includeFontPadding: false,
-  },
+  dateTitle: { ...type.control, color: c.ink, flexShrink: 1 },
   pickerCols: {
     flexDirection: 'row',
     gap: 8,
@@ -500,35 +502,13 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
   },
-  microStrip: {
-    flexDirection: 'row',
-    paddingTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: c.line,
-  },
-  microCell: {
-    flex: 1,
-    paddingHorizontal: 6,
-    gap: 1,
-  },
-  microCellBorder: {
-    borderRightWidth: StyleSheet.hairlineWidth,
-    borderRightColor: c.line,
-  },
-  microVal: {
-    fontFamily: font.semi,
-    fontSize: 13.5,
-    color: c.ink,
-    fontVariant: ['tabular-nums'],
-    includeFontPadding: false,
-  },
-  microTarget: {
-    fontFamily: font.regular,
-    fontSize: 11,
-    color: c.muted,
-    fontVariant: ['tabular-nums'],
-    includeFontPadding: false,
-  },
+  microToggle: { borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: 0 },
+  microStrip: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 },
+  microCell: { width: '25%', paddingHorizontal: 6, gap: 2 },
+  microCellHalf: { width: '50%' },
+  microCellBorder: { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: c.line },
+  microVal: { ...type.item, color: c.ink, fontVariant: ['tabular-nums'] },
+  microTarget: { ...type.caption, color: c.muted, fontVariant: ['tabular-nums'] },
   logRow: {
     flexDirection: 'row',
     alignItems: 'center',

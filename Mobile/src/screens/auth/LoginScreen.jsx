@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Eye, EyeOff, MailCheck } from 'lucide-react-native';
 import { useMutation } from '@tanstack/react-query';
 import { AuthLayout } from './AuthLayout';
@@ -7,7 +7,7 @@ import { Field, Notice } from '../../components/ui/Kit';
 import { Button } from '../../components/ui/Button';
 import { authService } from '../../api/services/authService';
 import { useAuthStore } from '../../store/useAuthStore';
-import { c } from '../../styles/theme';
+import { c, font, type } from '../../styles/theme';
 
 export function LoginScreen({ navigation, route }) {
   const [email, setEmail] = useState(route.params?.email || '');
@@ -94,14 +94,18 @@ export function LoginScreen({ navigation, route }) {
         disabled={!canSubmit}
         onPress={() => mutation.mutate()}
       />
-      <Button title="Quên mật khẩu?" size="sm" variant="ghost" disabled={mutation.isPending}
-        onPress={() => navigation.navigate('PasswordReset', { email: address })} />
-      <Button
-        title="Chưa có tài khoản? Đăng ký"
-        variant="ghost"
-        disabled={mutation.isPending}
-        onPress={() => navigation.navigate('Register')}
-      />
+      <View style={s.links}>
+        {[
+          ['Quên mật khẩu?', () => navigation.navigate('PasswordReset', { email: address })],
+          ['Tạo tài khoản', () => navigation.navigate('Register')],
+        ].map(([label, onPress]) => (
+          <Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
+            accessibilityState={{ disabled: mutation.isPending }} disabled={mutation.isPending}
+            onPress={onPress} style={({ pressed }) => [s.link, (pressed || mutation.isPending) && s.muted]}>
+            <Text style={s.linkText}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
       {pending?.email ? (
         <Button
           title="Tiếp tục xác thực email"
@@ -114,3 +118,10 @@ export function LoginScreen({ navigation, route }) {
     </AuthLayout>
   );
 }
+
+const s = StyleSheet.create({
+  links: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
+  link: { flex: 1, minHeight: 48, justifyContent: 'center', paddingVertical: 6 },
+  linkText: { ...type.caption, textAlign: 'center', fontFamily: font.semi, color: c.terracotta },
+  muted: { opacity: 0.45 },
+});

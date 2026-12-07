@@ -15,7 +15,6 @@ import {
   QueryState,
   SearchBar,
   SectionHeader,
-  Title,
   ui,
 } from '../../components/ui/Kit';
 import { c, font, r } from '../../styles/theme';
@@ -59,11 +58,7 @@ export function HealthProfileScreen({ navigation }) {
 
   return (
     <Page title="Hồ sơ sức khỏe" back={navigation.goBack} keyboard>
-      <Title
-        eyebrow="Cân đối theo thể trạng"
-        title="Chỉ số & dị ứng"
-        detail="Dữ liệu được dùng để tính nhu cầu năng lượng (TDEE) và loại trừ nguyên liệu dị ứng khi lập thực đơn."
-      />
+      <Text style={ui.small}>Dùng để tính khẩu phần và lọc nguyên liệu gây dị ứng.</Text>
       <QueryState query={profile} skeletonCount={2}>
         <ProfileForm profile={profile.data} allergies={allergies} navigation={navigation} />
       </QueryState>
@@ -157,8 +152,8 @@ function ProfileForm({ profile, allergies, navigation }) {
       {metrics ? (
         <View style={s.metricsStrip}>
           {[
-            ['Chỉ số BMI', metrics.bmi, ''],
-            ['Nhu cầu TDEE', metrics.tdee, 'kcal'],
+            ['BMI', metrics.bmi, ''],
+            ['Năng lượng/ngày', metrics.tdee, 'kcal'],
             ['Đạm mục tiêu', metrics.targets?.proteinG, 'g'],
           ].map(([label, value, unit], idx, arr) => (
             <View style={[s.metricCell, idx < arr.length - 1 && s.metricDivider]} key={label}>
@@ -236,7 +231,7 @@ function ProfileForm({ profile, allergies, navigation }) {
                   </View>
                 </View>
 
-                <Button title="Tiếp tục bước 2" onPress={next} />
+                <Button title="Tiếp tục" onPress={next} />
               </>
             ) : (
               <>
@@ -327,7 +322,7 @@ function ProfileForm({ profile, allergies, navigation }) {
                   onPress={() => mutation.mutate()}
                 />
                 <Button
-                  title="Quay lại chỉ số cơ thể"
+                  title="Quay lại chỉ số"
                   variant="outline"
                   disabled={mutation.isPending}
                   onPress={() => {

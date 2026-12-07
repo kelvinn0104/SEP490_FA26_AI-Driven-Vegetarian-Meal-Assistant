@@ -15,7 +15,7 @@ import {
 import { KeyboardAvoidingView, KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CalendarDays, ChevronRight, CircleAlert, CircleCheck, Info, Leaf, Search, X } from 'lucide-react-native';
-import { c, font, r, sh } from '../../styles/theme';
+import { c, font, r, sh, type } from '../../styles/theme';
 import { initialsOf, today, validDate } from '../../styles/content.mjs';
 import { imgUrl } from '../../api/client';
 import { Header } from './Header';
@@ -595,65 +595,14 @@ export const ui = StyleSheet.create({
     paddingBottom: 34,
     gap: 16,
   },
-  // Lora Serif Display Heading
-  hero: {
-    fontFamily: font.serifBold,
-    fontSize: 27,
-    lineHeight: 35,
-    color: c.ink,
-    letterSpacing: -0.3,
-    includeFontPadding: false,
-  },
-  h2: {
-    fontFamily: font.semi,
-    fontSize: 18,
-    lineHeight: 25,
-    color: c.ink,
-    letterSpacing: -0.2,
-    includeFontPadding: false,
-  },
-  h3: {
-    fontFamily: font.serif,
-    fontSize: 16.5,
-    lineHeight: 23,
-    color: c.ink,
-    includeFontPadding: false,
-  },
-  label: {
-    fontFamily: font.medium,
-    fontSize: 14,
-    lineHeight: 20,
-    color: c.ink,
-    includeFontPadding: false,
-  },
-  // Calm italic kicker instead of SaaS uppercase tracked eyebrow
-  kicker: {
-    fontFamily: font.serifItalic,
-    fontSize: 13.5,
-    lineHeight: 19,
-    color: c.terracotta,
-    includeFontPadding: false,
-  },
-  eyebrow: {
-    fontFamily: font.medium,
-    fontSize: 12,
-    color: c.muted,
-    includeFontPadding: false,
-  },
-  body: {
-    fontFamily: font.regular,
-    fontSize: 14.5,
-    color: c.muted,
-    lineHeight: 22,
-    includeFontPadding: false,
-  },
-  small: {
-    fontFamily: font.regular,
-    fontSize: 12.5,
-    color: c.muted,
-    lineHeight: 18,
-    includeFontPadding: false,
-  },
+  hero: { ...type.display, color: c.ink },
+  h2: { ...type.section, color: c.ink },
+  h3: { ...type.item, color: c.ink },
+  label: { ...type.control, color: c.ink },
+  kicker: { ...type.caption, color: c.terracotta },
+  eyebrow: { ...type.caption, color: c.muted },
+  body: { ...type.body, color: c.inkSoft },
+  small: { ...type.caption, color: c.muted },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   group: { gap: 6 },
@@ -708,10 +657,8 @@ export const ui = StyleSheet.create({
   },
   noticeText: {
     flex: 1,
+    ...type.control,
     fontFamily: font.regular,
-    fontSize: 13.5,
-    lineHeight: 20,
-    includeFontPadding: false,
   },
   empty: {
     alignItems: 'center',
@@ -745,9 +692,8 @@ export const ui = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     minHeight: 44,
-    fontFamily: font.regular,
+    ...type.body,
     color: c.ink,
-    fontSize: 15,
     paddingVertical: 7,
     includeFontPadding: false,
     outlineStyle: 'none',
@@ -788,8 +734,7 @@ export const ui = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     minHeight: 42,
-    fontFamily: font.regular,
-    fontSize: 14.5,
+    ...type.body,
     color: c.ink,
     paddingVertical: 7,
     includeFontPadding: false,
@@ -810,7 +755,7 @@ export const ui = StyleSheet.create({
     gap: 16,
   },
   segmentItem: {
-    minHeight: 40,
+    minHeight: 48,
     paddingBottom: 9,
     paddingHorizontal: 2,
     borderBottomWidth: 2,
@@ -821,9 +766,7 @@ export const ui = StyleSheet.create({
     borderBottomColor: c.ink,
   },
   segmentLabel: {
-    fontFamily: font.regular,
-    fontSize: 14,
-    lineHeight: 19,
+    ...type.control,
     color: c.muted,
     includeFontPadding: false,
   },
@@ -873,8 +816,7 @@ export const ui = StyleSheet.create({
     includeFontPadding: false,
   },
   countText: {
-    fontFamily: font.regular,
-    fontSize: 12.5,
+    ...type.caption,
     color: c.muted,
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
@@ -901,15 +843,13 @@ export const ui = StyleSheet.create({
     borderColor: c.line,
   },
   rowLabel: {
-    fontFamily: font.regular,
-    fontSize: 15,
-    lineHeight: 21,
+    ...type.body,
     color: c.ink,
     includeFontPadding: false,
   },
   rowRightText: {
+    ...type.caption,
     fontFamily: font.medium,
-    fontSize: 12.5,
     color: c.terracotta,
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,

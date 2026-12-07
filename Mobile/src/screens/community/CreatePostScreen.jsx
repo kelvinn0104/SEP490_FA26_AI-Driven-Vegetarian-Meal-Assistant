@@ -12,7 +12,7 @@ import {
 } from '../../components/ui/Kit';
 import { Button } from '../../components/ui/Button';
 import { PostMedia } from './PostMedia';
-import { c, font, r } from '../../styles/theme';
+import { c, r, type } from '../../styles/theme';
 import { fold, isDemo, listOf } from '../../styles/content.mjs';
 
 export function CreatePostScreen({ navigation, route }) {
@@ -248,7 +248,7 @@ function Composer({ post, tool, navigation, setSubmitting }) {
           </View>
         ) : null}
         <View style={s.tools}>
-          <Button title="Ảnh / video" icon={ImagePlus} variant="ghost" size="sm" style={s.toolButton} disabled={busy} onPress={pickAttachment} />
+          <Button title="Ảnh/video" icon={ImagePlus} variant="ghost" size="sm" style={s.toolButton} disabled={busy} onPress={pickAttachment} />
           <Button title="Liên kết" icon={Link2} variant="ghost" size="sm" style={s.toolButton} disabled={busy || !!attachment} onPress={() => setShowLink(!showLink)} />
           <Button title="Công thức" icon={BookOpen} variant="ghost" size="sm" style={s.toolButton} disabled={busy} onPress={() => setPicking(!picking)} />
         </View>
@@ -284,15 +284,15 @@ function Composer({ post, tool, navigation, setSubmitting }) {
 }
 
 const s = StyleSheet.create({
-  input: { minHeight: 112, fontFamily: font.regular, fontSize: 16, lineHeight: 24, textAlignVertical: 'top', color: c.ink, paddingVertical: 8 },
+  input: { minHeight: 112, ...type.body, textAlignVertical: 'top', color: c.ink, paddingVertical: 8 },
   attachment: { padding: 8, paddingRight: 48, backgroundColor: c.surfaceMuted, borderRadius: r.md },
   preview: { width: '100%', height: 156, borderRadius: r.sm, resizeMode: 'contain' },
   iconButton: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
   close: { position: 'absolute', right: 4, top: 4, width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
   attachedChip: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12, borderRadius: r.md, backgroundColor: c.primarySoft },
   pickerBox: { gap: 8, padding: 12, borderRadius: r.md, backgroundColor: c.background },
-  tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, paddingTop: 6, borderTopWidth: 1, borderTopColor: c.line },
-  toolButton: { minHeight: 44, paddingHorizontal: 5, flexGrow: 1 },
+  tools: { flexDirection: 'row', alignItems: 'stretch', gap: 4, paddingTop: 6, borderTopWidth: 1, borderTopColor: c.line },
+  toolButton: { minHeight: 48, paddingHorizontal: 4, flex: 1, minWidth: 0, gap: 4 },
   success: { alignItems: 'stretch', padding: 20 },
   statusIcon: { backgroundColor: c.primaryLight, alignSelf: 'flex-start', padding: 12, borderRadius: r.pill },
   center: { marginBottom: 4 },

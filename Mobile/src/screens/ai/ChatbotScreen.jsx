@@ -47,7 +47,7 @@ import { IconButton } from '../../components/ui/Header';
 import { BowlChopsticksIcon } from '../../components/ui/Gauges';
 import { Readable } from '../../components/ui/Readable';
 import { Veggie } from '../../components/ui/Veggie';
-import { c, font, r, sh } from '../../styles/theme';
+import { c, font, r, sh, type } from '../../styles/theme';
 import { chatContent, chatUnavailable, formatPostDate, listOf, planDisplayStatus, planQuestion, shortDate, validDate } from '../../styles/content.mjs';
 
 const LIMIT = 2000;
@@ -372,7 +372,7 @@ function Chat({ navigation, route }) {
                 <View style={s.motifBadge}><Veggie size={64} greeting /></View>
               </View>
 
-              <View style={[ui.card, { paddingVertical: 6, gap: 0 }]}>
+              <View style={s.promptList}>
                 {(planId ? [['Xem thực đơn đã gắn', planQuestion(linkedDate)], ...starterPrompts.slice(1)] : starterPrompts).map(([label, prompt], idx) => (
                   <Pressable
                     key={label}
@@ -395,26 +395,6 @@ function Chat({ navigation, route }) {
                 ))}
               </View>
 
-              {/* Quiet Inline Kitchen Shortcuts (no 2x2 ChatGPT icon boxes) */}
-              <View style={s.utilityRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={choosePlan}
-                  style={({ pressed }) => [s.utilityLink, pressed && { opacity: 0.7 }]}
-                >
-                  <CalendarDays size={16} color={c.inkSoft} strokeWidth={1.8} />
-                  <Text style={s.utilityText}>Gắn thực đơn</Text>
-                </Pressable>
-                <View style={s.utilityDot} />
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={openPlanner}
-                  style={({ pressed }) => [s.utilityLink, pressed && { opacity: 0.7 }]}
-                >
-                  <CalendarDays size={16} color={c.inkSoft} strokeWidth={1.8} />
-                  <Text style={s.utilityText}>Lên thực đơn</Text>
-                </Pressable>
-              </View>
             </View>
           ) : null
         }
@@ -624,6 +604,7 @@ const s = StyleSheet.create({
   contextLink: { minHeight: 44, justifyContent: 'center' },
   planChoices: { maxHeight: 440 },
   latest: { alignSelf: 'center', marginBottom: 6 },
+  promptList: { paddingHorizontal: 12, borderWidth: 1, borderRadius: r.md, borderColor: c.line, backgroundColor: c.surfaceElevated },
   promptRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -635,39 +616,7 @@ const s = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: c.line,
   },
-  promptLabel: {
-    fontFamily: font.medium,
-    fontSize: 14,
-    lineHeight: 22,
-    color: c.ink,
-    includeFontPadding: false,
-  },
-  utilityRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexWrap: 'wrap',
-    gap: 12,
-    paddingTop: 4,
-  },
-  utilityLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 44,
-  },
-  utilityText: {
-    fontFamily: font.medium,
-    fontSize: 13,
-    color: c.inkSoft,
-    includeFontPadding: false,
-  },
-  utilityDot: {
-    width: 3,
-    height: 3,
-    borderRadius: 1.5,
-    backgroundColor: c.lineStrong,
-  },
+  promptLabel: { ...type.control, color: c.ink },
   historyList: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
 import { imgUrl } from '../../api/client';
-import { c, categoryTones, font, r } from '../../styles/theme';
+import { c, categoryTones, font, r, type } from '../../styles/theme';
 import { categoryName, number } from '../../styles/content.mjs';
 import { ui } from '../ui/Kit';
 
@@ -111,29 +111,17 @@ const s = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: c.line,
   },
-  kicker: {
-    fontFamily: font.medium,
-    fontSize: 11.5,
-    includeFontPadding: false,
-  },
+  kicker: { ...type.caption, fontFamily: font.medium },
   serifTitle: {
-    fontFamily: font.semi,
-    fontSize: 16,
-    lineHeight: 22,
+    ...type.item,
     color: c.ink,
-    letterSpacing: -0.2,
-    includeFontPadding: false,
   },
   reasonText: {
-    fontFamily: font.regular,
-    fontSize: 12.5,
-    lineHeight: 18,
+    ...type.caption,
     color: c.muted,
-    includeFontPadding: false,
   },
   metaText: {
-    fontFamily: font.regular,
-    fontSize: 12.5,
+    ...type.caption,
     color: c.muted,
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
