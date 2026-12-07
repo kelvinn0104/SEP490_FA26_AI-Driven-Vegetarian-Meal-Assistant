@@ -37,7 +37,6 @@ export default function AdminView({
   isMobileSidebarOpen,
   setIsMobileSidebarOpen,
   setIsDocModalOpen,
-  handleToggleRole,
   currentUser,
   handleLogout,
   setIsSearchOpen,
@@ -57,7 +56,6 @@ export default function AdminView({
         isOpenMobile={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         onOpenDocModal={() => setIsDocModalOpen(true)}
-        onToggleRole={handleToggleRole}
       />
 
       <div className="pl-0 lg:pl-[260px] flex-1 flex flex-col transition-all">
@@ -69,7 +67,6 @@ export default function AdminView({
           }
           onNavigate={handleNavigate}
           onLogout={handleLogout}
-          onToggleRole={handleToggleRole}
           onOpenSearch={() => setIsSearchOpen(true)}
           onOpenAgentModal={() => setIsAgentModalOpen(true)}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}

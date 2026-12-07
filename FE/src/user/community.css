@@ -1947,3 +1947,78 @@
   .vp-crecipe-quick-save { min-height: 38px; }
   .vp-post-reader .vp-comment-heading { flex-direction: row; align-items: center; justify-content: space-between; }
 }
+
+/* User Hub modules: Challenges, Product Scanner, Rewards, Vegan Shops */
+.vp-hub { display: grid; gap: 20px; }
+.vp-hub-toolbar { display: flex; gap: 12px; align-items: center; }
+.vp-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 18px;
+}
+.vp-hub-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+.vp-hub-card h2 { font-size: 18px; margin: 0; color: var(--ink); line-height: 1.35; }
+.vp-hub-card-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.vp-hub-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--lime);
+  color: var(--green);
+}
+.vp-hub-pill.ok { background: var(--mint); color: var(--green); }
+.vp-hub-pill.warn { background: #fdf3dc; color: #8b5a00; }
+.vp-hub-pill.danger { background: #fbeae7; color: #a13122; }
+.vp-hub-pill.neutral { background: var(--paper-2, rgba(20, 38, 28, 0.06)); color: var(--muted); }
+.vp-hub-sub { margin: 0; font-size: 13px; color: var(--muted); }
+.vp-hub-desc { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink); }
+.vp-hub-flag {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #a13122;
+}
+.vp-hub-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--mint);
+  font-size: 13px;
+  color: var(--ink);
+}
+.vp-hub-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--paper);
+}
+.vp-hub-meta dt { font-size: 11px; color: var(--muted); }
+.vp-hub-meta dd { margin: 2px 0 0; font-size: 14px; font-weight: 600; color: var(--ink); }
+.vp-hub-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.vp-hub-list li { display: flex; align-items: flex-start; gap: 6px; }
+.vp-hub-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.vp-hub-tag { padding: 3px 9px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); }
+.vp-hub-card-actions { margin-top: auto; padding-top: 4px; display: flex; gap: 8px; }
+.vp-hub-form { display: grid; gap: 14px; }
+.vp-hub-form label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.vp-hub-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 560px) { .vp-hub-form-row { grid-template-columns: 1fr; } }

@@ -5,6 +5,7 @@ import {
   getAuthToken,
   setAuthToken,
   authService,
+  rolesApi,
   normalizeRole,
 } from "../api";
 
@@ -38,11 +39,28 @@ export function AuthProvider({ children }) {
               email: u.email,
               hasHealthProfile: u.hasHealthProfile !== false,
               ...u,
-              role: isAdmin ? "Admin" : isMod ? "Moderator" : (u.role || "AuthorizedUser"),
-              roleLabel: isAdmin ? "Admin" : isMod ? "Moderator" : "Thành viên chính thức",
+              role: isAdmin ? "SuperAdmin" : isMod ? "Mod" : (u.role || "AuthorizedUser"),
+              roleLabel: isAdmin ? "Super Admin" : isMod ? "Điều phối viên (Mod)" : "Thành viên chính thức",
             };
             setUser(normalized);
             setStoredUser(normalized);
+
+            if ((isAdmin || isMod) && !Array.isArray(normalized.permissions)) {
+              rolesApi
+                .getMyPermissions()
+                .then((res) => {
+                  const perms = Array.isArray(res?.permissions) ? res.permissions : [];
+                  if (perms.length > 0) {
+                    setUser((prev) => {
+                      if (!prev) return prev;
+                      const updated = { ...prev, permissions: perms };
+                      setStoredUser(updated);
+                      return updated;
+                    });
+                  }
+                })
+                .catch(() => {});
+            }
           }
         })
         .catch((err) => {
@@ -77,6 +95,24 @@ export function AuthProvider({ children }) {
     try {
       localStorage.setItem("veggieai_user", JSON.stringify(finalUser));
     } catch (e) {}
+
+    const norm = normalizeRole(finalUser?.role);
+    if ((norm === "SuperAdmin" || norm === "Mod") && !Array.isArray(finalUser?.permissions)) {
+      rolesApi
+        .getMyPermissions()
+        .then((res) => {
+          const perms = Array.isArray(res?.permissions) ? res.permissions : [];
+          if (perms.length > 0) {
+            setUser((prev) => {
+              if (!prev) return prev;
+              const updated = { ...prev, permissions: perms };
+              setStoredUser(updated);
+              return updated;
+            });
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const logout = async () => {

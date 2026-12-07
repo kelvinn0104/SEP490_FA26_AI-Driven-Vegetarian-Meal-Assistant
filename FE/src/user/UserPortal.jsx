@@ -72,6 +72,18 @@ const Notifications = lazy(() =>
 const Vision = lazy(() =>
   import("./Vision").then((module) => ({ default: module.Vision })),
 );
+const ChallengesHub = lazy(() =>
+  import("./CommunityHub").then((module) => ({ default: module.ChallengesHub })),
+);
+const ProductScansHub = lazy(() =>
+  import("./CommunityHub").then((module) => ({ default: module.ProductScansHub })),
+);
+const RewardsHub = lazy(() =>
+  import("./CommunityHub").then((module) => ({ default: module.RewardsHub })),
+);
+const VeganShopsHub = lazy(() =>
+  import("./CommunityHub").then((module) => ({ default: module.VeganShopsHub })),
+);
 const titles = {
   home: "Khám phá món chay",
   discover: "Khám phá món chay",
@@ -95,6 +107,10 @@ const titles = {
   "user-nutrition": "Nhật ký dinh dưỡng",
   notifications: "Thông báo",
   "create-post": "Chia sẻ bài viết",
+  challenges: "Thử thách Lối sống Chay",
+  "user-product-scans": "Kiểm định sản phẩm chay",
+  rewards: "Đổi quà Mầm Xanh",
+  "vegan-shops": "Quán chay gần bạn",
 };
 const protectedScreens = [
   "welcome",
@@ -104,6 +120,9 @@ const protectedScreens = [
   "meal-history",
   "chatbot",
   "scan",
+  "challenges",
+  "user-product-scans",
+  "rewards",
   "user-collection",
   "user-profile",
   "user-settings",
@@ -126,6 +145,18 @@ const guestCopy = {
     "Có gì trong bếp, nấu món đó.",
     "Đăng nhập để quét ảnh nguyên liệu và nhận gợi ý món phù hợp với dị ứng của bạn.",
   ],
+  challenges: [
+    "Cùng nhau nuôi dưỡng thói quen ăn chay.",
+    "Đăng nhập để tham gia thử thách và điểm danh bữa ăn mỗi ngày.",
+  ],
+  "user-product-scans": [
+    "Kiểm tra nhãn sản phẩm đóng gói minh bạch.",
+    "Đăng nhập để tra cứu kết quả kiểm định và gửi nhãn thực phẩm cho chuyên gia.",
+  ],
+  rewards: [
+    "Tích điểm Mầm Xanh, nhận quà sống xanh.",
+    "Đăng nhập để xem phần thưởng đang mở và gửi yêu cầu quy đổi.",
+  ],
   "user-collection": [
     "Giữ lại món bạn muốn nấu.",
     "Đăng nhập để lưu công thức và mở lại trên các thiết bị của bạn.",
@@ -137,6 +168,10 @@ const guestCopy = {
 };
 const mobileParents = {
   scan: ["discover", "Khám phá"],
+  "user-product-scans": ["discover", "Khám phá"],
+  "vegan-shops": ["discover", "Khám phá"],
+  challenges: ["community", "Cộng đồng"],
+  rewards: ["me", "Cá nhân"],
   "create-plan": ["planner", "Thực đơn"],
   "create-mealplan": ["planner", "Thực đơn"],
   "meal-history": ["planner", "Thực đơn"],
@@ -330,6 +365,14 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
     content = <Chat key={routeSearch} open={open} go={go} initialPlanId={numericId} initialPrompt={draft} initialDate={routeDate} />;
   }
   else if (screen === "scan") content = <Vision open={open} flash={flash} go={go} />;
+  else if (screen === "challenges")
+    content = <ChallengesHub user={user} go={go} flash={flash} />;
+  else if (screen === "user-product-scans")
+    content = <ProductScansHub user={user} go={go} flash={flash} />;
+  else if (screen === "rewards")
+    content = <RewardsHub user={user} go={go} flash={flash} />;
+  else if (screen === "vegan-shops")
+    content = <VeganShopsHub flash={flash} />;
   else if (screen === "user-profile")
     content = <Profile flash={flash} go={go} />;
   else if (screen === "user-settings") content = <Account user={user} go={go} />;
