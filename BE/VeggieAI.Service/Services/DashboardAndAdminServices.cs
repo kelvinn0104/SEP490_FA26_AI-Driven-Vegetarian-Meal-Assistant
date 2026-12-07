@@ -952,7 +952,9 @@ public interface IRoleService
 {
     Task<List<RoleDto>> GetRolesAsync();
     Task<List<PermissionDto>> GetAllPermissionsAsync();
+    Task<List<string>> GetPermissionsByRoleAsync(string role);
     Task<RoleDto> SaveRoleAsync(string? id, SaveRoleRequest request);
+    Task<bool> DeleteRoleAsync(string id);
 }
 
 public class RoleService : IRoleService
@@ -979,12 +981,19 @@ public class RoleService : IRoleService
         var users = await _unitOfWork.Users.GetAllAsync();
         return roles.Select(r =>
         {
-            var userCount = r.Name switch
+            var roleKey = r.IsSystem
+                ? (r.Id is RoleConstants.SuperAdminRoleId or RoleConstants.ModRoleId or RoleConstants.UserRoleId
+                    ? RoleConstants.Normalize(r.Id)
+                    : RoleConstants.Normalize(r.Name))
+                : string.Empty;
+
+            var userCount = roleKey switch
             {
-                "Super Admin" => users.Count(u => RoleConstants.Normalize(u.Role) == RoleConstants.SuperAdmin),
-                "Chuyên gia Dinh dưỡng" => users.Count(u => RoleConstants.Normalize(u.Role) == RoleConstants.Mod),
-                "Người dùng chuẩn" => users.Count(u => RoleConstants.Normalize(u.Role) == RoleConstants.User),
-                _ => 0
+                RoleConstants.SuperAdmin => users.Count(u => RoleConstants.Normalize(u.Role) == RoleConstants.SuperAdmin),
+                RoleConstants.Mod => users.Count(u => RoleConstants.Normalize(u.Role) == RoleConstants.Mod),
+                RoleConstants.User => users.Count(u => RoleConstants.Normalize(u.Role) == RoleConstants.User),
+                _ => users.Count(u => string.Equals(u.Role, r.Id, StringComparison.OrdinalIgnoreCase)
+                                   || string.Equals(u.Role, r.Name, StringComparison.OrdinalIgnoreCase))
             };
 
             return new RoleDto
@@ -1015,6 +1024,36 @@ public class RoleService : IRoleService
             Label = p.Label,
             Group = p.GroupName
         }).ToList();
+    }
+
+    public async Task<List<string>> GetPermissionsByRoleAsync(string role)
+    {
+        var normalized = RoleConstants.Normalize(role);
+        if (normalized == RoleConstants.SuperAdmin)
+        {
+            var allDbPerms = await _unitOfWork.Context.Permissions
+                .Select(p => p.Id)
+                .ToListAsync();
+            return allDbPerms.Count > 0
+                ? allDbPerms
+                : GetFallbackPermissions().Select(p => p.Id).ToList();
+        }
+
+        var candidateRoleIds = RoleConstants.RoleIdsFor(role);
+        var dbPerms = await _unitOfWork.Context.RolePermissions
+            .Where(rp => candidateRoleIds.Contains(rp.RoleId))
+            .Select(rp => rp.PermissionId)
+            .Distinct()
+            .ToListAsync();
+
+        if (dbPerms.Count > 0)
+        {
+            return dbPerms;
+        }
+
+        var fallbackRole = GetFallbackRoles().FirstOrDefault(r =>
+            RoleConstants.Normalize(r.Id) == normalized);
+        return fallbackRole?.Permissions ?? new List<string>();
     }
 
     public async Task<RoleDto> SaveRoleAsync(string? id, SaveRoleRequest request)
@@ -1124,6 +1163,40 @@ public class RoleService : IRoleService
         };
     }
 
+    public async Task<bool> DeleteRoleAsync(string id)
+    {
+        var role = await _unitOfWork.Context.Roles
+            .Include(r => r.RolePermissions)
+            .FirstOrDefaultAsync(r => r.Id == id);
+        if (role == null)
+        {
+            return false;
+        }
+
+        if (role.IsSystem)
+        {
+            throw new InvalidOperationException("Không thể xóa nhóm vai trò mặc định của hệ thống.");
+        }
+
+        if (role.RolePermissions.Count > 0)
+        {
+            _unitOfWork.Context.RolePermissions.RemoveRange(role.RolePermissions);
+        }
+
+        _unitOfWork.Context.Roles.Remove(role);
+        await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
+        {
+            Action = "Xóa vai trò",
+            Target = role.Name,
+            Details = $"Đã xóa nhóm vai trò {role.Name} ({role.Id})",
+            LogType = "role_management",
+            CreatedAt = DateTime.UtcNow
+        });
+
+        await _unitOfWork.CommitAsync();
+        return true;
+    }
+
     private static List<PermissionDto> GetFallbackPermissions() => new()
     {
         new() { Id = "usr_read", Label = "Xem danh sách user", Group = "Người dùng" },
@@ -1133,14 +1206,15 @@ public class RoleService : IRoleService
         new() { Id = "nutri_write", Label = "Thêm/Sửa danh mục", Group = "Nguồn Dinh dưỡng" },
         new() { Id = "content_approve", Label = "Duyệt bài / Công thức", Group = "Nội dung" },
         new() { Id = "content_delete", Label = "Gỡ bài vi phạm", Group = "Nội dung" },
+        new() { Id = "ops_manage", Label = "Vận hành Challenge / Reward / Scanner", Group = "Vận hành" },
         new() { Id = "sys_log", Label = "Xem Log hoạt động", Group = "Hệ thống" },
         new() { Id = "sys_ai", Label = "Cấu hình AI", Group = "Hệ thống" }
     };
 
     private static List<RoleDto> GetFallbackRoles() => new()
     {
-        new() { Id = "role-1", Name = "Super Admin", Description = "Quyền quản trị cao nhất, toàn quyền truy cập.", UserCount = 2, Permissions = GetFallbackPermissions().Select(p => p.Id).ToList(), IsSystem = true, Theme = "error", Icon = "admin_panel_settings" },
-        new() { Id = "role-2", Name = "Chuyên gia Dinh dưỡng", Description = "Quản lý nguồn gốc thực phẩm và duyệt công thức.", UserCount = 5, Permissions = new List<string> { "usr_read", "nutri_read", "nutri_write", "content_approve", "content_delete" }, IsSystem = true, Theme = "primary", Icon = "local_hospital" },
+        new() { Id = "role-1", Name = "Super Admin", Description = "Quyền quản trị cao nhất, toàn quyền truy cập.", UserCount = 1, Permissions = GetFallbackPermissions().Select(p => p.Id).ToList(), IsSystem = true, Theme = "error", Icon = "admin_panel_settings" },
+        new() { Id = "role-2", Name = "Điều phối viên (Mod)", Description = "Quản lý nguồn gốc thực phẩm và vận hành nội dung.", UserCount = 1, Permissions = new List<string> { "usr_read", "nutri_read", "nutri_write", "content_approve", "content_delete", "ops_manage" }, IsSystem = true, Theme = "primary", Icon = "local_hospital" },
         new() { Id = "role-4", Name = "Người dùng chuẩn", Description = "Xem công thức, tra cứu AI.", UserCount = 0, Permissions = new List<string>(), IsSystem = true, Theme = "surface", Icon = "person" }
     };
 }
