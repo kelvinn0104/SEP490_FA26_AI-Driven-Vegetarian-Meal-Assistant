@@ -45,7 +45,7 @@ export function AuthProvider({ children }) {
             setUser(normalized);
             setStoredUser(normalized);
 
-            if ((isAdmin || isMod) && !Array.isArray(normalized.permissions)) {
+            if ((isAdmin || isMod) && (!Array.isArray(normalized.permissions) || normalized.permissions.length === 0)) {
               rolesApi
                 .getMyPermissions()
                 .then((res) => {

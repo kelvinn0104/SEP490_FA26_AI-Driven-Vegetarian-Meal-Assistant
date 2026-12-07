@@ -144,17 +144,19 @@ export async function apiRequest(endpoint, options = {}) {
         console.warn('[VeggieAI API] Token hết hạn hoặc không hợp lệ (401).');
       }
 
-      // Format error message from ProblemDetails or ASP.NET validation errors
+      // Format error message from ProblemDetails, ApiResponse, or ASP.NET validation errors
       let errorMessage = 'Lỗi máy chủ';
       if (data && typeof data === 'object') {
         if (data.detail) {
           errorMessage = data.detail;
-        } else if (data.errors && typeof data.errors === 'object') {
+        } else if (data.errors && !Array.isArray(data.errors) && typeof data.errors === 'object') {
           errorMessage = Object.values(data.errors).flat().join('\n');
         } else if (data.message) {
           errorMessage = data.message;
         } else if (data.title) {
           errorMessage = data.title;
+        } else if (Array.isArray(data.errors) && data.errors.length > 0) {
+          errorMessage = data.errors.join('\n');
         }
       } else if (typeof data === 'string' && data.length > 0) {
         errorMessage = data;
