@@ -2,19 +2,35 @@ import React, { useState, useEffect } from 'react';
 import { logsApi } from '../../api';
 import { exportToCsv } from '../../utils/exportUtils';
 
+const PAGE_SIZE = 10;
+
 export const SystemLogsScreen = () => {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [logType, setLogType] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
 
-  const fetchLogs = async (type = logType, search = searchQuery) => {
+  const fetchLogs = async (type = logType, search = searchQuery, targetPage = page) => {
     try {
       setLoading(true);
       setError('');
-      const data = await logsApi.getSystemLogs({ type, search, limit: 100 });
-      setLogs(Array.isArray(data) ? data : []);
+      const data = await logsApi.getPagedSystemLogs({
+        type,
+        search,
+        page: targetPage,
+        pageSize: PAGE_SIZE,
+      });
+      const items = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : [];
+      const count = typeof data?.totalCount === 'number' ? data.totalCount : items.length;
+      const pages = Math.max(1, typeof data?.totalPages === 'number' ? data.totalPages : Math.ceil(count / PAGE_SIZE) || 1);
+      setLogs(items);
+      setTotalCount(count);
+      setTotalPages(pages);
+      if (targetPage > pages) setPage(pages);
     } catch (err) {
       setError(err.message || 'Không thể tải nhật ký kiểm toán hệ thống.');
     } finally {
@@ -23,24 +39,34 @@ export const SystemLogsScreen = () => {
   };
 
   useEffect(() => {
-    fetchLogs(logType, searchQuery);
-  }, [logType]);
+    fetchLogs(logType, searchQuery, page);
+  }, [logType, page]);
 
-  const handleExportCsv = () => {
-    exportToCsv(
-      'veggieai-system-logs',
-      [
-        { key: 'id', label: 'ID' },
-        { key: 'createdAt', label: 'Thời gian' },
-        { key: 'userName', label: 'Người thực hiện' },
-        { key: 'userEmail', label: 'Email' },
-        { key: 'logType', label: 'Phân loại' },
-        { key: 'action', label: 'Hành động' },
-        { key: 'target', label: 'Đối tượng' },
-        { key: 'details', label: 'Chi tiết' },
-      ],
-      logs
-    );
+  const handleSelectLogType = (nextType) => {
+    setPage(1);
+    setLogType(nextType);
+  };
+
+  const handleExportCsv = async () => {
+    try {
+      const allData = await logsApi.getSystemLogs({ type: logType, search: searchQuery, limit: 500 });
+      exportToCsv(
+        'veggieai-system-logs',
+        [
+          { key: 'id', label: 'ID' },
+          { key: 'createdAt', label: 'Thời gian' },
+          { key: 'userName', label: 'Người thực hiện' },
+          { key: 'userEmail', label: 'Email' },
+          { key: 'logType', label: 'Phân loại' },
+          { key: 'action', label: 'Hành động' },
+          { key: 'target', label: 'Đối tượng' },
+          { key: 'details', label: 'Chi tiết' },
+        ],
+        Array.isArray(allData) && allData.length > 0 ? allData : logs
+      );
+    } catch (err) {
+      setError(err.message || 'Không thể xuất file CSV.');
+    }
   };
 
   const getLogTypeBadge = (type) => {
@@ -79,7 +105,7 @@ export const SystemLogsScreen = () => {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => fetchLogs(logType, searchQuery)}
+            onClick={() => fetchLogs(logType, searchQuery, page)}
             disabled={loading}
             className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface text-xs font-bold cursor-pointer"
           >
@@ -110,7 +136,11 @@ export const SystemLogsScreen = () => {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            fetchLogs(logType, searchQuery);
+            if (page !== 1) {
+              setPage(1);
+            } else {
+              fetchLogs(logType, searchQuery, 1);
+            }
           }}
           className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]"
         >
@@ -146,7 +176,7 @@ export const SystemLogsScreen = () => {
             <button
               key={item.id}
               type="button"
-              onClick={() => setLogType(item.id)}
+              onClick={() => handleSelectLogType(item.id)}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 logType === item.id
                   ? 'bg-primary text-on-primary'
@@ -211,6 +241,60 @@ export const SystemLogsScreen = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {!loading && totalCount > 0 && (
+          <div className="px-4 py-3 border-t border-surface-container-high/40 bg-surface-container-low/40 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <span className="text-outline font-medium">
+              Hiển thị <b>{(page - 1) * PAGE_SIZE + 1}</b>–<b>{Math.min(page * PAGE_SIZE, totalCount)}</b> /{' '}
+              <b>{totalCount.toLocaleString('vi-VN')}</b> nhật ký (10 dòng/trang)
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1.5 rounded-lg border border-surface-container-high bg-surface-container-lowest font-semibold text-on-surface hover:bg-surface-container disabled:opacity-40 cursor-pointer"
+              >
+                Trang trước
+              </button>
+              {Array.from({ length: totalPages }, (_, idx) => idx + 1)
+                .filter((pNum) => pNum === 1 || pNum === totalPages || Math.abs(pNum - page) <= 1)
+                .reduce((acc, pNum, idx, arr) => {
+                  if (idx > 0 && pNum - arr[idx - 1] > 1) acc.push(`gap-${pNum}`);
+                  acc.push(pNum);
+                  return acc;
+                }, [])
+                .map((token) =>
+                  typeof token === 'string' ? (
+                    <span key={token} className="px-1.5 text-outline">
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={token}
+                      type="button"
+                      onClick={() => setPage(token)}
+                      className={`min-w-8 h-8 px-2 rounded-lg font-mono font-bold transition-colors cursor-pointer ${
+                        token === page
+                          ? 'bg-primary text-on-primary'
+                          : 'bg-surface-container-lowest border border-surface-container-high text-on-surface hover:bg-surface-container'
+                      }`}
+                    >
+                      {token}
+                    </button>
+                  )
+                )}
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="px-3 py-1.5 rounded-lg border border-surface-container-high bg-surface-container-lowest font-semibold text-on-surface hover:bg-surface-container disabled:opacity-40 cursor-pointer"
+              >
+                Trang sau
+              </button>
+            </div>
           </div>
         )}
       </div>

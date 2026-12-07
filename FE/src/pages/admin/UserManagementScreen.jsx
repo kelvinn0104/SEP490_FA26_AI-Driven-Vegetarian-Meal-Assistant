@@ -2,11 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { usersApi, getRoleDisplayLabel } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import { exportToCsv } from '../../utils/exportUtils';
+import { useDialog } from '../../components/ui/DialogProvider';
 
 export const UserManagementScreen = ({ mode = 'users' }) => {
-  const { isSuperAdmin, hasPermission, currentUser } = useAuth();
+  const { isSuperAdmin, isMod, hasPermission, currentUser } = useAuth();
+  const { confirm } = useDialog();
   const isModManagement = mode === 'mods';
   const canWriteUsers = isSuperAdmin || hasPermission('usr_write');
+  const canModManageUsers = !isModManagement && isMod && (canWriteUsers || hasPermission('usr_read'));
 
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -17,6 +20,10 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
   const [statusFilter, setStatusFilter] = useState('all');
 
   const [selectedUser, setSelectedUser] = useState(null);
+  const [userToEdit, setUserToEdit] = useState(null);
+  const [editUserName, setEditUserName] = useState('');
+  const [editUserDiet, setEditUserDiet] = useState('vegan');
+  const [editUserRole, setEditUserRole] = useState('User');
   const [userToLock, setUserToLock] = useState(null);
   const [lockReason, setLockReason] = useState('Vi phạm tiêu chuẩn cộng đồng VeggieAI');
   const [isAddUserOpen, setIsAddUserOpen] = useState(false);
@@ -80,27 +87,65 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
     }
   };
 
-  const handleRoleChange = async (user, nextRole) => {
-    if (!isSuperAdmin || user.role === nextRole) return;
-    if (!window.confirm(`Chuyển vai trò của ${user.email} sang "${nextRole}"?`)) return;
-    try {
-      setError('');
-      await usersApi.updateUserRole(user.id, nextRole);
-      await fetchUsers();
-    } catch (err) {
-      setError(err.message || 'Không thể cập nhật vai trò tài khoản.');
-    }
-  };
-
   const handleDeleteUser = async (user) => {
-    if (!isSuperAdmin) return;
-    if (!window.confirm(`Xóa vĩnh viễn tài khoản ${user.email}? Hành động này không thể hoàn tác.`)) return;
+    const canDeleteTarget = isSuperAdmin || (canModManageUsers && user.role === 'User');
+    if (!canDeleteTarget) return;
+    const ok = await confirm({
+      title: 'Xóa vĩnh viễn tài khoản',
+      message: `Xóa vĩnh viễn tài khoản ${user.email}? Hành động này không thể hoàn tác.`,
+      confirmText: 'Xóa vĩnh viễn',
+      tone: 'danger',
+      icon: 'person_remove',
+    });
+    if (!ok) return;
     try {
       setError('');
       await usersApi.deleteUser(user.id);
       setUsers((prev) => prev.filter((u) => u.id !== user.id));
     } catch (err) {
       setError(err.message || 'Không thể xóa tài khoản.');
+    }
+  };
+
+  const openEditUser = (user) => {
+    setUserToEdit(user);
+    setEditUserName(user.name || '');
+    setEditUserDiet(user.dietType === 'ovo-lacto' ? 'lacto-ovo' : user.dietType || 'vegan');
+    setEditUserRole(user.role || 'User');
+  };
+
+  const handleUpdateUser = async (e) => {
+    e.preventDefault();
+    if (!userToEdit) return;
+    const trimmedName = editUserName.trim();
+    if (trimmedName.length < 2) {
+      setError('Tên người dùng phải có tối thiểu 2 ký tự.');
+      return;
+    }
+    try {
+      setSubmitting(true);
+      setError('');
+      const payload = {
+        name: trimmedName,
+        dietType: editUserDiet,
+      };
+      const isSelf =
+        currentUser?.email && userToEdit.email?.toLowerCase() === currentUser.email.toLowerCase();
+      if (
+        isSuperAdmin &&
+        !isSelf &&
+        userToEdit.role !== 'SuperAdmin' &&
+        (editUserRole === 'User' || editUserRole === 'Mod')
+      ) {
+        payload.role = editUserRole;
+      }
+      await usersApi.updateUser(userToEdit.id, payload);
+      setUserToEdit(null);
+      await fetchUsers();
+    } catch (err) {
+      setError(err.message || 'Không thể cập nhật thông tin tài khoản.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -119,7 +164,7 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
         email: newUserEmail.trim(),
         password: newUserPassword,
         dietType: newUserDiet,
-        role: isModManagement ? 'Mod' : newUserRole,
+        role: isModManagement ? 'Mod' : isSuperAdmin ? newUserRole : 'User',
       });
       setNewUserName('');
       setNewUserEmail('');
@@ -156,7 +201,7 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
               ? 'Cấp tài khoản Mod mới, khóa phiên làm việc hoặc thu hồi quyền điều phối viên.'
               : isSuperAdmin
               ? 'Quản lý toàn bộ tài khoản User, Mod và SuperAdmin lưu trữ trên PostgreSQL.'
-              : 'Xem và hỗ trợ tài khoản người dùng chuẩn (User) theo quyền được cấp.'}
+              : 'Xem, thêm, khóa/mở khóa và xóa tài khoản người dùng chuẩn (User) theo quyền được cấp.'}
           </p>
         </div>
 
@@ -185,7 +230,7 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
             <span>Xuất CSV</span>
           </button>
 
-          {isSuperAdmin && (
+          {(isSuperAdmin || canModManageUsers) && (
             <button
               type="button"
               onClick={() => setIsAddUserOpen(true)}
@@ -340,29 +385,17 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
                       </td>
 
                       <td className="py-3 px-3">
-                        {isSuperAdmin && !isSelf ? (
-                          <select
-                            value={user.role}
-                            onChange={(e) => handleRoleChange(user, e.target.value)}
-                            className="h-8 px-2.5 rounded-lg bg-surface-container-low border border-surface-container-high/60 text-xs font-bold text-on-surface cursor-pointer"
-                          >
-                            <option value="User">User</option>
-                            <option value="Mod">Mod</option>
-                            <option value="SuperAdmin">SuperAdmin</option>
-                          </select>
-                        ) : (
-                          <span
-                            className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold font-mono ${
-                              user.role === 'SuperAdmin'
-                                ? 'bg-error-container text-on-error-container'
-                                : user.role === 'Mod'
-                                ? 'bg-primary-container text-on-primary-container'
-                                : 'bg-surface-container text-on-surface-variant'
-                            }`}
-                          >
-                            {user.role}
-                          </span>
-                        )}
+                        <span
+                          className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold font-mono ${
+                            user.role === 'SuperAdmin'
+                              ? 'bg-error-container text-on-error-container'
+                              : user.role === 'Mod'
+                              ? 'bg-primary-container text-on-primary-container'
+                              : 'bg-surface-container text-on-surface-variant'
+                          }`}
+                        >
+                          {user.role}
+                        </span>
                       </td>
 
                       <td className="py-3 px-3 text-xs font-semibold text-on-surface">
@@ -401,7 +434,18 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
                             <span className="material-symbols-outlined text-[18px]">visibility</span>
                           </button>
 
-                          {canWriteUsers && !isSelf && !isTargetSuperAdmin && (
+                          {(isSuperAdmin || (canModManageUsers && user.role === 'User' && !isSelf)) && (
+                            <button
+                              type="button"
+                              onClick={() => openEditUser(user)}
+                              className="p-1.5 rounded-lg text-secondary hover:bg-secondary-container/30 cursor-pointer"
+                              title="Chỉnh sửa tài khoản"
+                            >
+                              <span className="material-symbols-outlined text-[18px]">edit</span>
+                            </button>
+                          )}
+
+                          {(isSuperAdmin || (canModManageUsers && user.role === 'User')) && !isSelf && !isTargetSuperAdmin && (
                             <button
                               type="button"
                               onClick={() => {
@@ -425,7 +469,7 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
                             </button>
                           )}
 
-                          {isSuperAdmin && !isSelf && !isTargetSuperAdmin && (
+                          {(isSuperAdmin || (canModManageUsers && user.role === 'User')) && !isSelf && !isTargetSuperAdmin && (
                             <button
                               type="button"
                               onClick={() => handleDeleteUser(user)}
@@ -500,6 +544,90 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
         </div>
       )}
 
+      {/* Edit User Modal */}
+      {userToEdit && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+          <form
+            onSubmit={handleUpdateUser}
+            className="w-full max-w-md bg-surface-container-lowest rounded-2xl shadow-2xl border border-surface-container-high p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-surface-container-high/50 pb-3">
+              <div>
+                <h3 className="font-bold text-base text-on-surface">Chỉnh sửa tài khoản</h3>
+                <p className="text-[11px] text-outline font-mono">{userToEdit.email}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUserToEdit(null)}
+                className="p-1 rounded-md text-on-surface-variant hover:bg-surface-container cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">close</span>
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-on-surface mb-1">Họ và tên</label>
+                <input
+                  required
+                  minLength={2}
+                  type="text"
+                  value={editUserName}
+                  onChange={(e) => setEditUserName(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-container-high/50 text-xs"
+                />
+              </div>
+
+              {isSuperAdmin &&
+                !(currentUser?.email && userToEdit.email?.toLowerCase() === currentUser.email.toLowerCase()) &&
+                userToEdit.role !== 'SuperAdmin' && (
+                  <div>
+                    <label className="block font-semibold text-on-surface mb-1">Vai trò hệ thống</label>
+                    <select
+                      value={editUserRole}
+                      onChange={(e) => setEditUserRole(e.target.value)}
+                      className="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-container-high/50 text-xs font-bold"
+                    >
+                      <option value="User">User (Người dùng ứng dụng)</option>
+                      <option value="Mod">Mod (Điều phối viên vận hành)</option>
+                    </select>
+                  </div>
+                )}
+
+              <div>
+                <label className="block font-semibold text-on-surface mb-1">Chế độ ăn mặc định</label>
+                <select
+                  value={editUserDiet}
+                  onChange={(e) => setEditUserDiet(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-container-high/50 text-xs"
+                >
+                  <option value="vegan">Thuần chay (Vegan)</option>
+                  <option value="lacto-ovo">Chay Trứng - Sữa (Lacto-ovo)</option>
+                  <option value="flexitarian">Bán phần (Flexitarian)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-surface-container-high/40">
+              <button
+                type="button"
+                onClick={() => setUserToEdit(null)}
+                className="px-4 py-2 rounded-xl bg-surface-container-low text-on-surface font-semibold text-xs cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="px-4 py-2 rounded-xl bg-primary text-on-primary font-bold text-xs disabled:opacity-50 cursor-pointer"
+              >
+                {submitting ? 'Đang lưu...' : 'Lưu thay đổi'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Lock User Modal */}
       {userToLock && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
@@ -542,7 +670,7 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
       )}
 
       {/* Create User / Mod Modal */}
-      {isAddUserOpen && isSuperAdmin && (
+      {isAddUserOpen && (isSuperAdmin || canModManageUsers) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
           <form
             onSubmit={handleCreateUser}
@@ -601,7 +729,7 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
                 />
               </div>
 
-              {!isModManagement && (
+              {isSuperAdmin && !isModManagement && (
                 <div>
                   <label className="block font-semibold text-on-surface mb-1">Vai trò hệ thống</label>
                   <select
