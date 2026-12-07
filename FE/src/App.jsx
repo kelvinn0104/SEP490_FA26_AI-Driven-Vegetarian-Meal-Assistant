@@ -22,7 +22,6 @@ const adminScreens = [
   "feedback-management",
   "nutrition-analytics",
   "broadcast-notification",
-  "reward-management",
 ];
 
 const userScreens = [
@@ -54,7 +53,6 @@ const userScreens = [
   "create-video",
   "challenges",
   "user-product-scans",
-  "rewards",
   "vegan-shops",
 ];
 
@@ -63,6 +61,19 @@ const SUPERADMIN_EXCLUSIVE_SCREENS = [
   "role-management",
   "system-settings",
   "system-logs",
+  "ai-model-monitoring",
+];
+
+const MOD_OPERATIONAL_SCREENS = [
+  "category-management",
+  "ingredient-management",
+  "content-moderation",
+  "recipe-management",
+  "challenge-management",
+  "product-scanner",
+  "feedback-management",
+  "nutrition-analytics",
+  "broadcast-notification",
 ];
 
 export default function App() {
@@ -117,6 +128,7 @@ export default function App() {
     if (adminScreens.includes(path)) {
       if (!isAuthed || (!isAdmin && !isMod)) return "login";
       if (isMod && SUPERADMIN_EXCLUSIVE_SCREENS.includes(path)) return "dashboard";
+      if (isAdmin && MOD_OPERATIONAL_SCREENS.includes(path)) return "dashboard";
       return path;
     }
     if (userScreens.includes(path)) {
@@ -129,7 +141,6 @@ export default function App() {
   const [selectedVideoData, setSelectedVideoData] = useState(null);
   const [pendingCount, setPendingCount] = useState(0);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [isAgentModalOpen, setIsAgentModalOpen] = useState(false);
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
@@ -152,7 +163,10 @@ export default function App() {
         setCurrentScreen(isAdmin || isMod ? "dashboard" : "home");
       } else if (adminScreens.includes(path)) {
         if (isAuthed && (isAdmin || isMod)) {
-          if (isMod && SUPERADMIN_EXCLUSIVE_SCREENS.includes(path)) {
+          if (
+            (isMod && SUPERADMIN_EXCLUSIVE_SCREENS.includes(path)) ||
+            (isAdmin && MOD_OPERATIONAL_SCREENS.includes(path))
+          ) {
             setCurrentScreen("dashboard");
           } else {
             setCurrentScreen(path);
@@ -184,9 +198,9 @@ export default function App() {
     }
   }, [isAuthenticated, userRole, currentScreen]);
 
-  // Nạp số lượng bài chờ duyệt thực tế cho phiên Admin/Mod (không gọi ở Guest/User)
+  // Nạp số lượng bài chờ duyệt thực tế cho phiên Mod (SuperAdmin không quản lý mục vận hành)
   useEffect(() => {
-    if (!isAuthenticated || (userRole !== "admin" && userRole !== "mod")) {
+    if (!isAuthenticated || userRole !== "mod") {
       setPendingCount(0);
       return;
     }
@@ -230,6 +244,13 @@ export default function App() {
       }
       // Mod không truy cập được các màn hình quản trị hệ thống độc quyền của SuperAdmin
       if (isMod && SUPERADMIN_EXCLUSIVE_SCREENS.includes(target)) {
+        setCurrentScreen("dashboard");
+        window.history.pushState({}, "", "/dashboard");
+        window.scrollTo(0, 0);
+        return;
+      }
+      // Admin chỉ quản trị hệ thống, ẩn và chặn điều hướng vào các màn hình vận hành của Mod
+      if (isAdmin && MOD_OPERATIONAL_SCREENS.includes(target)) {
         setCurrentScreen("dashboard");
         window.history.pushState({}, "", "/dashboard");
         window.scrollTo(0, 0);
@@ -304,10 +325,8 @@ export default function App() {
           currentUser={currentUser}
           handleLogout={handleLogout}
           setIsSearchOpen={setIsSearchOpen}
-          setIsAgentModalOpen={setIsAgentModalOpen}
           setPendingCount={setPendingCount}
           isSearchOpen={isSearchOpen}
-          isAgentModalOpen={isAgentModalOpen}
           isDocModalOpen={isDocModalOpen}
         />
       </React.Suspense>

@@ -86,7 +86,7 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
         {
           decision,
           resolutionNote,
-          hideTargetContent: hideTarget,
+          hideTargetContent: selectedItem.feedbackType === 'ai_feedback' ? false : hideTarget,
         },
         selectedItem.feedbackType
       );
@@ -95,6 +95,10 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
       await fetchFeedbacksAndStats();
     } catch (err) {
       setError(err.message || 'Lỗi khi xử lý phản hồi.');
+      if (err?.status === 409) {
+        setSelectedItem(null);
+        await fetchFeedbacksAndStats();
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -307,7 +311,7 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
                 </p>
               </div>
 
-              {!isReadOnly && selectedItem.feedbackType !== 'ai_feedback' && (
+              {!isReadOnly && selectedItem.status === 'open' ? (
                 <>
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -319,7 +323,9 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
                           : 'border-surface-container-high'
                       }`}
                     >
-                      Tiếp nhận & Giải quyết
+                      {selectedItem.feedbackType === 'ai_feedback'
+                        ? 'Ghi nhận cải thiện AI'
+                        : 'Tiếp nhận & Giải quyết'}
                     </button>
                     <button
                       type="button"
@@ -330,11 +336,13 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
                           : 'border-surface-container-high'
                       }`}
                     >
-                      Bỏ qua (Không vi phạm)
+                      {selectedItem.feedbackType === 'ai_feedback'
+                        ? 'Đã xem (Acknowledged)'
+                        : 'Bỏ qua (Không vi phạm)'}
                     </button>
                   </div>
 
-                  {decision === 'resolved' && (
+                  {selectedItem.feedbackType !== 'ai_feedback' && decision === 'resolved' && (
                     <label className="flex items-center gap-2 p-2.5 rounded-xl bg-error-container/20 border border-error/30 text-error font-semibold cursor-pointer">
                       <input
                         type="checkbox"
@@ -355,6 +363,18 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
                     />
                   </div>
                 </>
+              ) : (
+                <div className="p-3 rounded-xl bg-surface-container-low border border-surface-container-high/50 space-y-1 text-on-surface-variant">
+                  <p>
+                    <b>Trạng thái:</b> {selectedItem.status}
+                    {selectedItem.handlerName ? ` • Người xử lý: ${selectedItem.handlerName}` : ''}
+                  </p>
+                  {selectedItem.resolutionNote && (
+                    <p>
+                      <b>Ghi chú xử lý:</b> {selectedItem.resolutionNote}
+                    </p>
+                  )}
+                </div>
               )}
 
               <div className="flex justify-end gap-2 pt-2">
@@ -365,7 +385,7 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
                 >
                   Đóng
                 </button>
-                {!isReadOnly && selectedItem.feedbackType !== 'ai_feedback' && (
+                {!isReadOnly && selectedItem.status === 'open' && (
                   <button
                     type="submit"
                     disabled={isSubmitting}

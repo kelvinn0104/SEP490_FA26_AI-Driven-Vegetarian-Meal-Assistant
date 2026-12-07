@@ -5,9 +5,11 @@ import {
   SuperAdminReadOnlyBanner,
   ApiErrorBanner,
 } from '../components/ui/OperationalHelpers';
+import { useDialog } from '../components/ui/DialogProvider';
 
 export const BroadcastNotificationScreen = ({ readOnly = false }) => {
   const { isSuperAdmin } = useAuth();
+  const { confirm } = useDialog();
   const isReadOnly = readOnly || isSuperAdmin;
 
   const [broadcasts, setBroadcasts] = useState([]);
@@ -128,7 +130,14 @@ export const BroadcastNotificationScreen = ({ readOnly = false }) => {
 
   const handleSendNow = async (item) => {
     if (isReadOnly) return;
-    if (!window.confirm(`Phát sóng thông báo "${item.title}" ngay bây giờ?`)) return;
+    const ok = await confirm({
+      title: 'Phát sóng thông báo',
+      message: `Phát sóng thông báo "${item.title}" ngay bây giờ?`,
+      confirmText: 'Phát sóng ngay',
+      tone: 'primary',
+      icon: 'campaign',
+    });
+    if (!ok) return;
 
     try {
       setError('');
@@ -141,7 +150,14 @@ export const BroadcastNotificationScreen = ({ readOnly = false }) => {
 
   const handleDelete = async (item) => {
     if (isReadOnly) return;
-    if (!window.confirm(`Xóa thông báo "${item.title}"?`)) return;
+    const ok = await confirm({
+      title: 'Xóa thông báo',
+      message: `Xóa thông báo "${item.title}"?`,
+      confirmText: 'Xóa thông báo',
+      tone: 'danger',
+      icon: 'delete_forever',
+    });
+    if (!ok) return;
 
     try {
       setError('');
