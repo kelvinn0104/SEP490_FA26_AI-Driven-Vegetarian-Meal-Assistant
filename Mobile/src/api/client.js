@@ -13,23 +13,36 @@ export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_URL || 'https://veggiea
 const SESSION_KEY = 'veggie_mobile_session';
 const VERIFICATION_KEY = 'veggie_mobile_verification';
 let session = null;
+let sessionRevision = 0;
 let onExpired = () => {};
 let writes = Promise.resolve();
+let verificationWrites = Promise.resolve();
 
 export function setSessionExpiredHandler(handler) {
   onExpired = handler;
 }
 
+async function readStoredJson(key) {
+  const value = await storage.getItemAsync(key);
+  if (!value) return null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    await storage.deleteItemAsync(key).catch(() => {});
+    return null;
+  }
+}
+
 export async function restoreSession() {
-  const saved = await storage.getItemAsync(SESSION_KEY);
-  session = saved ? JSON.parse(saved) : null;
+  await writes;
+  session = await readStoredJson(SESSION_KEY);
   if (!session) {
     // Migrate the original mobile app's stored session.
-    const [token, userJson] = await Promise.all([
-      storage.getItemAsync('veggie_token'), storage.getItemAsync('veggie_user'),
+    const [token, user] = await Promise.all([
+      storage.getItemAsync('veggie_token'), readStoredJson('veggie_user'),
     ]);
-    if (token && userJson) {
-      await saveSession({ token, user: JSON.parse(userJson) });
+    if (token && user) {
+      await saveSession({ token, user });
       await Promise.all(['veggie_token', 'veggie_user'].map(key => storage.deleteItemAsync(key)));
     }
   }
@@ -37,11 +50,12 @@ export async function restoreSession() {
 }
 
 export function saveSession(next) {
+  const revision = ++sessionRevision;
   if (!next) session = null;
   const pending = writes.then(async () => {
     if (next) {
       await storage.setItemAsync(SESSION_KEY, JSON.stringify(next));
-      session = next;
+      if (sessionRevision === revision) session = next;
     } else {
       session = null;
       await Promise.all([SESSION_KEY, 'veggie_token', 'veggie_user'].map(key => storage.deleteItemAsync(key)));
@@ -52,13 +66,16 @@ export function saveSession(next) {
 }
 
 export async function restoreVerification() {
-  const saved = await storage.getItemAsync(VERIFICATION_KEY);
-  return saved ? JSON.parse(saved) : null;
+  await verificationWrites;
+  return readStoredJson(VERIFICATION_KEY);
 }
 
 export function saveVerification(pending) {
-  return pending ? storage.setItemAsync(VERIFICATION_KEY, JSON.stringify(pending))
-    : storage.deleteItemAsync(VERIFICATION_KEY);
+  const write = verificationWrites.then(() => pending
+    ? storage.setItemAsync(VERIFICATION_KEY, JSON.stringify(pending))
+    : storage.deleteItemAsync(VERIFICATION_KEY));
+  verificationWrites = write.catch(() => {});
+  return write;
 }
 
 export function unwrap(value) {
@@ -73,6 +90,35 @@ export function imgUrl(value) {
   return API_BASE_URL.replace(/\/api$/i, '') + '/' + path.replace(/^\/+/, '');
 }
 
+function sendNativeForm(url, { method = 'POST', headers, body, signal }) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Error('Yêu cầu đã hủy.'));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    const abort = () => xhr.abort();
+    xhr.open(method, url);
+    Object.entries(headers).forEach(([key, value]) => xhr.setRequestHeader(key, value));
+    xhr.onload = () => resolve({
+      status: xhr.status,
+      ok: xhr.status >= 200 && xhr.status < 300,
+      headers: { get: name => xhr.getResponseHeader(name) },
+      json: async () => JSON.parse(xhr.responseText),
+    });
+    xhr.onerror = () => reject(new TypeError('Không thể kết nối.'));
+    xhr.onabort = () => reject(new Error('Yêu cầu đã hủy.'));
+    xhr.onloadend = () => signal.removeEventListener('abort', abort);
+    signal.addEventListener('abort', abort, { once: true });
+    try {
+      xhr.send(body);
+    } catch (error) {
+      signal.removeEventListener('abort', abort);
+      reject(error);
+    }
+  });
+}
+
 export async function apiRequest(endpoint, options = {}) {
   const { timeout = 90000, signal, anonymous = false, ...request } = options;
   const controller = new AbortController();
@@ -82,7 +128,7 @@ export async function apiRequest(endpoint, options = {}) {
   const timer = setTimeout(abort, timeout);
   const sentSession = anonymous ? null : session;
   try {
-    const response = await fetch(API_BASE_URL + endpoint, {
+    const transportOptions = {
       ...request,
       headers: {
         ...(typeof request.body === 'string' && { 'Content-Type': 'application/json' }),
@@ -90,12 +136,17 @@ export async function apiRequest(endpoint, options = {}) {
         ...request.headers,
       },
       signal: controller.signal,
-    });
+    };
+    // Expo SDK 58 fetch rejects React Native's URI-based FormData parts.
+    const transport = Platform.OS !== 'web' && request.body instanceof FormData ? sendNativeForm : fetch;
+    const response = await transport(API_BASE_URL + endpoint, transportOptions);
     if (response.status === 204) return null;
     if (response.status === 401 && sentSession?.token && session?.token === sentSession.token) {
       onExpired();
     }
-    const data = response.headers.get('content-type')?.includes('json') ? await response.json() : null;
+    const data = response.headers.get('content-type')?.includes('json')
+      ? await response.json().catch(() => null)
+      : null;
     if (!response.ok || data?.success === false) {
       const fields = data?.errors && !Array.isArray(data.errors) ? Object.values(data.errors).flat() : [];
       const err = new Error(data?.detail || fields.join('\n') || data?.message || 'Máy chủ chưa thể xử lý yêu cầu.');

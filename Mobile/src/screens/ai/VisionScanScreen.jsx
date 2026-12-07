@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -61,6 +61,8 @@ export function VisionScanScreen({ navigation }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [choosing, setChoosing] = useState(false);
+  const [cameraBlocked, setCameraBlocked] = useState(false);
+  const picking = useRef(false);
 
   const history = useQuery({
     queryKey: ['scan-history', page],
@@ -111,7 +113,9 @@ export function VisionScanScreen({ navigation }) {
     let live = true;
     ImagePicker.getPendingResultAsync()
       .then(pending => {
-        if (live && pending?.assets?.[0]) accept(pending.assets[0]);
+        if (!live) return;
+        if (pending?.assets?.[0]) accept(pending.assets[0]);
+        if (pending?.code) setError('Chưa khôi phục được ảnh đã chọn. Hãy chọn lại.');
       })
       .catch(() => {});
     return () => {
@@ -120,13 +124,20 @@ export function VisionScanScreen({ navigation }) {
   }, []);
 
   async function choose(camera) {
-    if (choosing || action.isPending) return;
+    if (picking.current || action.isPending) return;
+    picking.current = true;
     setChoosing(true);
     setError('');
+    setCameraBlocked(false);
     try {
-      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
-        setError('Cho phép VeggieAI dùng máy ảnh trong Cài đặt, hoặc chọn ảnh từ thư viện.');
-        return;
+      if (camera) {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) {
+          setCameraBlocked(!permission.canAskAgain);
+          setError(permission.canAskAgain ? 'Chưa có quyền dùng máy ảnh. Bạn có thể chọn ảnh từ thư viện.'
+            : 'Bật quyền máy ảnh trong Cài đặt hoặc chọn ảnh từ thư viện.');
+          return;
+        }
       }
       const pick = camera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
       const next = await pick({ mediaTypes: ['images'], quality: 0.85, allowsEditing: false });
@@ -134,6 +145,7 @@ export function VisionScanScreen({ navigation }) {
     } catch {
       setError('Chưa mở được ảnh. Vui lòng thử lại.');
     } finally {
+      picking.current = false;
       setChoosing(false);
     }
   }
@@ -141,6 +153,8 @@ export function VisionScanScreen({ navigation }) {
   const busy = action.isPending || choosing;
   const validDetected = (result?.detectedItems || []).filter(allowedIngredient);
   const canConfirm = validDetected.length > 0;
+  const confirmedNames = confirmed ? validDetected.filter(item => selected.includes(item.ingredientId))
+    .map(item => (item.nameVi || item.name)?.trim()).filter(Boolean) : [];
   const ready = result && (confirmed || !canConfirm);
   const recipes = (result?.suggestedRecipes || []).filter(recipe => recipe.recipeId && !isDemo(recipe));
   const dupes = duplicateImageUrls(recipes);
@@ -177,6 +191,8 @@ export function VisionScanScreen({ navigation }) {
       ) : null}
 
       <Notice error>{error || action.error?.message}</Notice>
+      {cameraBlocked && <Button title="Mở cài đặt máy ảnh" variant="outline"
+        onPress={() => Linking.openSettings().catch(() => setError('Mở Cài đặt > Ứng dụng > Quyền để bật máy ảnh.'))} />}
       {action.isPending ? (
         <Pending label={isScanning ? 'Đang nhận diện nguyên liệu trên ảnh…' : 'Đang tải kết quả…'} />
       ) : null}
@@ -485,28 +501,13 @@ export function VisionScanScreen({ navigation }) {
 
                   {confirmed ? (
                     <View style={{ gap: 10 }}>
-                      <Button
-                        title="Hỏi trợ lý cách nấu nguyên liệu này"
+                      {confirmedNames.length > 0 && <Button
+                        title="Hỏi Veggie về nguyên liệu"
                         icon={MessageCircle}
-                        onPress={() => {
-                          const ingredients = result.detectedItems
-                            .filter(allowedIngredient)
-                            .filter(item => selected.includes(item.ingredientId))
-                            .map(item => (item.nameVi || item.name)?.trim())
-                            .filter(Boolean);
-                          toTab('ChatTab', {
-                            scanAttachment: {
-                              id: result.scanId,
-                              ingredients: ingredients.length
-                                ? ingredients
-                                : result.detectedItems
-                                    .filter(allowedIngredient)
-                                    .map(item => (item.nameVi || item.name)?.trim())
-                                    .filter(Boolean),
-                            },
-                          });
-                        }}
-                      />
+                        onPress={() => toTab('ChatTab', {
+                          scanAttachment: { id: result.scanId, ingredients: confirmedNames },
+                        })}
+                      />}
                       <Button
                         title="Lên thực đơn tuần ưu tiên nguyên liệu này"
                         icon={CalendarDays}

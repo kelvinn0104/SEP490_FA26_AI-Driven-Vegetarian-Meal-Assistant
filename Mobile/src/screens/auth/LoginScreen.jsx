@@ -58,6 +58,7 @@ export function LoginScreen({ navigation, route }) {
         autoCapitalize="none"
         keyboardType="email-address"
         value={email}
+        editable={!mutation.isPending}
         onChangeText={setEmail}
       />
       <Field
@@ -69,6 +70,7 @@ export function LoginScreen({ navigation, route }) {
         returnKeyType="go"
         onSubmitEditing={() => { if (canSubmit && !mutation.isPending) mutation.mutate(); }}
         secureTextEntry={!showPwd}
+        editable={!mutation.isPending}
         value={password}
         onChangeText={value => {
           setPassword(value);
@@ -97,6 +99,7 @@ export function LoginScreen({ navigation, route }) {
       <Button
         title="Chưa có tài khoản? Đăng ký"
         variant="ghost"
+        disabled={mutation.isPending}
         onPress={() => navigation.navigate('Register')}
       />
       {pending?.email ? (
@@ -104,6 +107,7 @@ export function LoginScreen({ navigation, route }) {
           title="Tiếp tục xác thực email"
           icon={MailCheck}
           variant="secondary"
+          disabled={mutation.isPending}
           onPress={() => navigation.navigate('OtpVerify', { email: pending.email })}
         />
       ) : null}

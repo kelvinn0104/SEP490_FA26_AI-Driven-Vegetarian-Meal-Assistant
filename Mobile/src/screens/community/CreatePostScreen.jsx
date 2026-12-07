@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { usePreventRemove } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
@@ -56,7 +56,10 @@ function Composer({ post, tool, navigation, setSubmitting }) {
   const [fileError, setFileError] = useState('');
   const [saved, setSaved] = useState(null);
   const uploaded = useRef(null);
+  const openingPicker = useRef(false);
+  const submitLock = useRef(false);
   const [stage, setStage] = useState('');
+  const [choosingMedia, setChoosingMedia] = useState(false);
 
   const recipes = useQuery({
     queryKey: ['recipes'],
@@ -106,7 +109,10 @@ function Composer({ post, tool, navigation, setSubmitting }) {
       return result;
     },
     onMutate: () => { setSubmitting(true); setStage('Đang chuẩn bị…'); },
-    onSettled: () => setSubmitting(false),
+    onSettled: () => {
+      submitLock.current = false;
+      setSubmitting(false);
+    },
     onSuccess: result => {
       client.setQueryData(['post', result.id], result);
       client.invalidateQueries({ queryKey: ['posts'] });
@@ -128,26 +134,45 @@ function Composer({ post, tool, navigation, setSubmitting }) {
     ]);
   });
 
+  function acceptMedia(asset) {
+    const video = asset.type === 'video';
+    const max = (video ? 50 : 8) * 1024 ** 2;
+    if (!asset.uri || asset.fileSize === 0 || asset.fileSize > max) {
+      setFileError(video ? 'Chọn video có dung lượng tối đa 50 MB.' : 'Chọn ảnh có dung lượng tối đa 8 MB.');
+      return;
+    }
+    setAttachment(asset);
+    setMedia('');
+    setShowLink(false);
+    uploaded.current = null;
+  }
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    let mounted = true;
+    ImagePicker.getPendingResultAsync().then(result => {
+      if (!mounted) return;
+      if (result?.assets?.[0]) acceptMedia(result.assets[0]);
+      if (result?.code) setFileError('Chưa khôi phục được tệp đã chọn. Hãy chọn lại.');
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, []);
+
   async function pickAttachment() {
+    if (openingPicker.current || busy) return;
+    openingPicker.current = true;
+    setChoosingMedia(true);
     setFileError('');
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images', 'videos'], allowsEditing: false, quality: 1,
       });
-      const asset = result.assets?.[0];
-      if (result.canceled || !asset) return;
-      const video = asset.type === 'video';
-      const max = (video ? 50 : 8) * 1024 ** 2;
-      if (asset.fileSize === 0 || asset.fileSize > max) {
-        setFileError(video ? 'Video tối đa 50 MB.' : 'Ảnh tối đa 8 MB.');
-        return;
-      }
-      setAttachment(asset);
-      setMedia('');
-      setShowLink(false);
-      uploaded.current = null;
+      if (!result.canceled && result.assets?.[0]) acceptMedia(result.assets[0]);
     } catch {
-      setFileError('Chưa mở được thư viện ảnh và video. Thử lại nhé.');
+      setFileError('Chưa mở được thư viện ảnh và video. Hãy thử lại.');
+    } finally {
+      openingPicker.current = false;
+      setChoosingMedia(false);
     }
   }
 
@@ -248,8 +273,12 @@ function Composer({ post, tool, navigation, setSubmitting }) {
       {busy ? <Text accessibilityLiveRegion="polite" style={ui.small}>{stage}</Text> : null}
       <Notice error>{fileError || mutation.error?.message}</Notice>
       <Button title={post ? 'Lưu và gửi duyệt lại' : 'Gửi duyệt'} icon={Send} loading={busy}
-        disabled={busy || (!content.trim() && !media.trim() && !attachment)}
-        onPress={() => mutation.mutate()} />
+        disabled={busy || choosingMedia || (!content.trim() && !media.trim() && !attachment)}
+        onPress={() => {
+          if (submitLock.current) return;
+          submitLock.current = true;
+          mutation.mutate();
+        }} />
     </>
   );
 }

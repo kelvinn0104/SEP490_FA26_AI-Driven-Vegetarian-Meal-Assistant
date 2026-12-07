@@ -8,6 +8,7 @@ export const mealPlanService = {
   activate: id => writeJson('/meal-plans/' + id + '/status', { status: 'active' }, 'PATCH'),
   stop: id => writeJson('/meal-plans/' + id + '/status', { status: 'cancelled' }, 'PATCH'),
   swap: (id, itemId) => writeJson('/meal-plans/ai/' + id + '/items/' + itemId + '/swap', {}, 'POST', { timeout: 120000 }),
+  add: (id, item) => writeJson('/meal-plans/' + id + '/items', item),
   edit: (id, itemId, update) => writeJson('/meal-plans/' + id + '/items/' + itemId, update, 'PATCH'),
   remove: (id, itemId) => apiRequest('/meal-plans/' + id + '/items/' + itemId, { method: 'DELETE' }),
   daily: (date, signal) => apiRequest('/nutrition/daily?date=' + date, { signal }),

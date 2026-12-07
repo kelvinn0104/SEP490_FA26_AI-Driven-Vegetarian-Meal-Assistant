@@ -77,7 +77,7 @@ const s = StyleSheet.create({
     overflow: 'hidden',
   },
   sm: {
-    minHeight: 36,
+    minHeight: 40,
     paddingVertical: 6,
     paddingHorizontal: 13,
     borderRadius: r.pill,

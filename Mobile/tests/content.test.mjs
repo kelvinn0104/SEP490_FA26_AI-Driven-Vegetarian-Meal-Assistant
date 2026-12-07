@@ -7,6 +7,7 @@ import {
   chatUnavailable,
   dietLabel,
   duplicateImageUrls,
+  emailChallenge,
   fold,
   formatPostDate,
   groupShoppingByAisle,
@@ -154,4 +155,18 @@ test('định dạng ngày bài viết nhận diện hôm nay và hôm qua theo 
   const ref = new Date('2026-11-27T08:00:00Z');
   assert.equal(formatPostDate('2026-11-27T02:00:00Z', ref), 'Hôm nay');
   assert.equal(formatPostDate('2026-11-26T02:00:00Z', ref), 'Hôm qua');
+});
+
+
+test('OTP ưu tiên hạn từ máy chủ, giữ thời gian chờ bằng 0 và chuẩn hóa email', () => {
+  const now = Date.parse('2026-12-07T01:00:00Z');
+  assert.deepEqual(emailChallenge(' Input@sample.test ', {
+    email: ' Verified@sample.test ', expiresInSeconds: 300,
+    expiresAt: '2026-12-07T01:02:00Z', resendAfterSeconds: 0,
+  }, now), {
+    email: 'verified@sample.test', expiresAt: now + 120_000, resendAt: now,
+  });
+  assert.deepEqual(emailChallenge('input@sample.test', { expiresInSeconds: 0 }, now), {
+    email: 'input@sample.test', expiresAt: now, resendAt: now + 60_000,
+  });
 });

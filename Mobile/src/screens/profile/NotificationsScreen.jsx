@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { Bell, CheckCheck, Leaf, MessageCircle, ShieldCheck } from 'lucide-react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -18,6 +18,7 @@ function notificationKind(type, content) {
 
 export function NotificationsScreen({ navigation }) {
   const client = useQueryClient();
+  const markPending = useRef(false);
   const [filter, setFilter] = useState('all');
   const [page, setPage] = useState(1);
   const unreadOnly = filter === 'unread';
@@ -43,14 +44,21 @@ export function NotificationsScreen({ navigation }) {
         client.invalidateQueries({ queryKey: ['notifications-unread'] }),
       ]);
     },
+    onSettled: () => { markPending.current = false; },
   });
+
+  function mark(id) {
+    if (markPending.current) return;
+    markPending.current = true;
+    action.mutate(id);
+  }
 
   return (
     <Page
       title="Thông báo"
       back={navigation.goBack}
       refreshControl={
-        <RefreshControl refreshing={query.isRefetching} onRefresh={query.refetch} colors={[c.terracotta]} />
+        <RefreshControl refreshing={query.isRefetching} onRefresh={() => { query.refetch(); unread.refetch(); }} colors={[c.terracotta]} />
       }
     >
       <SegmentedControl
@@ -68,7 +76,7 @@ export function NotificationsScreen({ navigation }) {
       {hasUnread ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Đánh dấu tất cả đã đọc"
           accessibilityState={{ disabled: action.isPending, busy: action.isPending && action.variables == null }}
-          disabled={action.isPending} onPress={() => action.mutate(null)} style={s.markAll}>
+          disabled={action.isPending} onPress={() => mark(null)} style={s.markAll}>
           <CheckCheck size={17} color={c.primary} />
           <Text style={s.markLabel}>{action.isPending && action.variables == null ? 'Đang cập nhật…' : 'Đọc tất cả'}</Text>
         </Pressable>
@@ -88,6 +96,7 @@ export function NotificationsScreen({ navigation }) {
             {items.map((item, idx) => {
               const { label, Icon } = notificationKind(item.type, item.content);
               const date = formatPostDate(item.createdAt);
+              const title = item.title?.trim() || label;
               const content = (
                 <>
                   <View style={[s.icon, !item.isRead && s.iconUnread]} importantForAccessibility="no-hide-descendants">
@@ -95,7 +104,7 @@ export function NotificationsScreen({ navigation }) {
                     {!item.isRead && <View style={s.dot} />}
                   </View>
                   <View style={[ui.fill, s.copy]}>
-                    <Text style={s.kind}>{label}</Text>
+                    <Text style={s.kind}>{title}</Text>
                     <Text style={[s.content, item.isRead && s.contentRead]}>{item.content}</Text>
                     {date ? <Text style={ui.small}>{date}</Text> : null}
                   </View>
@@ -106,11 +115,11 @@ export function NotificationsScreen({ navigation }) {
                 <View key={item.id} style={rowStyle}>{content}</View>
               ) : (
                 <Pressable key={item.id} accessibilityRole="button"
-                  accessibilityLabel={`Chưa đọc. ${label}. ${item.content}. ${date}`}
+                  accessibilityLabel={`Chưa đọc. ${title}. ${item.content}. ${date}`}
                   accessibilityHint="Đánh dấu đã đọc"
                   accessibilityState={{ disabled: action.isPending }}
                   disabled={action.isPending}
-                  onPress={() => action.mutate(item.id)}
+                  onPress={() => mark(item.id)}
                   style={({ pressed }) => [...rowStyle, pressed && { backgroundColor: c.primarySoft }]}>
                   {content}
                 </Pressable>

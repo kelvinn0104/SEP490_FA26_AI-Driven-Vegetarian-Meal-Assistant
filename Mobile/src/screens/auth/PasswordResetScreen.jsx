@@ -6,6 +6,7 @@ import { useAuthStore } from '../../store/useAuthStore';
 import { Button } from '../../components/ui/Button';
 import { Field, Notice, ui } from '../../components/ui/Kit';
 import { AuthLayout } from './AuthLayout';
+import { emailChallenge } from '../../styles/content.mjs';
 
 export function PasswordResetScreen({ navigation, route }) {
   const [email, setEmail] = useState(route.params?.email ?? '');
@@ -13,33 +14,31 @@ export function PasswordResetScreen({ navigation, route }) {
   const [otp, setOtp] = useState('');
   const [password, setPassword] = useState('');
   const [now, setNow] = useState(Date.now());
+  const [retryAt, setRetryAt] = useState(0);
   const clearVerification = useAuthStore(state => state.clearVerification);
   const address = email.trim().toLowerCase();
-  const cooldown = challenge ? Math.max(0, Math.ceil((challenge.resendAt - now) / 1000)) : 0;
+  const cooldown = Math.max(0, Math.ceil((Math.max(challenge?.resendAt ?? 0, retryAt) - now) / 1000));
   const expired = challenge?.expiresAt != null && challenge.expiresAt <= now;
 
   useEffect(() => {
-    if (!challenge) return;
+    if (!challenge && !retryAt) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [challenge]);
+  }, [challenge, retryAt]);
 
   const send = useMutation({
     mutationFn: () => authService.forgotPassword(challenge?.email ?? address),
     onSuccess: response => {
       const at = Date.now();
       setNow(at);
-      setChallenge({
-        email: response?.email || address,
-        resendAt: at + (response?.resendAfterSeconds ?? 60) * 1000,
-        expiresAt: typeof response?.expiresInSeconds === 'number' ? at + response.expiresInSeconds * 1000 : null,
-      });
+      setChallenge(emailChallenge(address, response, at));
+      setRetryAt(0);
       setOtp('');
     },
     onError: error => {
-      if (error.status === 429 && error.retryAfterSeconds > 0 && challenge) {
+      if (error.status === 429 && error.retryAfterSeconds > 0) {
         setNow(Date.now());
-        setChallenge({ ...challenge, resendAt: Date.now() + error.retryAfterSeconds * 1000 });
+        setRetryAt(Date.now() + error.retryAfterSeconds * 1000);
       }
     },
   });

@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, ClipPath, Defs, G, Line, Path, Rect } from 'react-native-svg';
-import { Check } from 'lucide-react-native';
+import { Check, ChevronRight } from 'lucide-react-native';
 import { c, font, mealTones, r } from '../../styles/theme';
 import { mealNames, number, nutrientRatio } from '../../styles/content.mjs';
 
@@ -66,6 +66,11 @@ export function CeramicBowlGauge({
   const hasTarget = target != null && Number(target) > 0;
   const pct = nutrientRatio(numVal, target) ?? 0;
   const empty = numVal <= 0;
+  const macros = [
+    proteinG != null && ('Đạm ' + number(proteinG, 'g') + (proteinTarget > 0 ? '/' + number(proteinTarget, 'g') : '')),
+    carbG != null && ('Tinh bột ' + number(carbG, 'g')),
+    fatG != null && ('Béo ' + number(fatG, 'g')),
+  ].filter(Boolean).join(' · ');
 
   // Bowl interior height spans y=36 (rim) down to y=82 (bowl floor) -> 46 units
   const fillHeight = empty ? 0 : Math.max(8, Math.round((pct / 100) * 46));
@@ -190,12 +195,7 @@ export function CeramicBowlGauge({
                 {hasTarget ? `/ ${number(target)} kcal` : 'kcal đã nạp'}
               </Text>
             </View>
-            {[proteinG, carbG, fatG].some(value => value != null) && <Text style={s.macroInline} numberOfLines={1}>
-              Đạm {number(proteinG, 'g')}
-              {proteinTarget > 0 ? `/${number(proteinTarget, 'g')}` : ''}
-              {'  ·  '}Tinh bột {number(carbG, 'g')}
-              {'  ·  '}Béo {number(fatG, 'g')}
-            </Text>}
+            {macros ? <Text style={s.macroInline}>{macros}</Text> : null}
           </>
         )}
       </View>
@@ -209,92 +209,48 @@ export const EnergyGauge = CeramicBowlGauge;
 /**
  * Signature Motif: "Mâm Ba Bữa" (Sáng · Trưa · Tối Horizontal Axis)
  */
-export function MealTrayAxis({ meals = [], logged = new Set(), onOpenRecipe, onToggleLog, onOpenPlanner, busyId }) {
-  const slots = [
-    ['breakfast', 'Sáng'],
-    ['lunch', 'Trưa'],
-    ['dinner', 'Tối'],
-  ];
-
-  const byType = {};
-  for (const m of meals) {
-    if (!byType[m.mealType]) byType[m.mealType] = m;
-  }
-
-  if (!meals.length) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        onPress={onOpenPlanner}
-        style={s.emptyTray}
-      >
-        <View style={s.emptyTrayDots}>
-          {slots.map(([key, label]) => (
-            <View key={key} style={s.emptySlot}>
-              <View style={[s.slotDot, { backgroundColor: mealTones[key].fill }]} />
-              <Text style={s.slotTime}>{label}</Text>
-            </View>
-          ))}
-        </View>
-        <Text style={s.emptyTrayAction}>Lên thực đơn</Text>
-      </Pressable>
-    );
-  }
+export function MealTrayAxis({ meals, logged, onOpenRecipe, onToggleLog, onOpenPlanner, busyId }) {
+  if (!meals.length) return (
+    <Pressable accessibilityRole="button" onPress={onOpenPlanner} style={s.emptyTray}>
+      <BowlChopsticksIcon size={23} color={c.primary} />
+      <View style={{ flex: 1 }}>
+        <Text style={s.trayDish}>Chưa xếp bữa hôm nay</Text>
+        <Text style={s.trayKcal}>Mở thực đơn</Text>
+      </View>
+      <ChevronRight size={17} color={c.primary} />
+    </Pressable>
+  );
 
   return (
     <View style={s.trayGrid}>
-      {slots.map(([key, label], idx) => {
-        const meal = byType[key];
-        const done = meal && logged.has(String(meal.id));
-        const tone = mealTones[key];
-        const loadingThis = meal && busyId === meal.id;
-
+      {meals.map(meal => {
+        const done = logged.has(String(meal.id));
+        const tone = mealTones[meal.mealType] || mealTones.lunch;
+        const energy = number(meal.nutrition?.kcal, 'kcal');
         return (
-          <View
-            key={key}
-            style={[
-              s.trayCell,
-              idx < slots.length - 1 && s.trayDivider,
-              done && s.trayCellDone,
-            ]}
-          >
-            <View style={s.trayCellTop}>
-              <View style={[s.slotDot, { backgroundColor: tone.fill }]} />
-              <Text style={s.slotTime}>{label}</Text>
-              {meal && onToggleLog ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={done ? `${label} đã ăn` : `Đánh dấu đã ăn bữa ${label}`}
-                  hitSlop={8}
-                  disabled={done || !!busyId}
-                  onPress={() => onToggleLog(meal)}
-                  style={[s.checkCircle, done && s.checkCircleDone]}
-                >
-                  {done ? (
-                    <Check size={11} color={c.ink} strokeWidth={2.6} />
-                  ) : (
-                    <Text style={s.plusMark}>{loadingThis ? '…' : '+'}</Text>
-                  )}
-                </Pressable>
-              ) : null}
+          <View key={meal.id} style={s.trayCell}>
+            <View style={[s.mealIcon, { backgroundColor: tone.bg }]}>
+              <BowlChopsticksIcon size={21} color={tone.text} />
             </View>
-
-            {meal ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => onOpenRecipe?.(meal.recipeId)}
-                style={{ gap: 2 }}
-              >
-                <Text style={s.trayDish} numberOfLines={2}>
-                  {meal.recipeTitle}
-                </Text>
-                <Text style={s.trayKcal}>{number(meal.nutrition?.kcal, 'kcal')}</Text>
-              </Pressable>
-            ) : (
-              <Pressable onPress={onOpenPlanner}>
-                <Text style={s.trayEmptyText}>Chưa xếp món</Text>
-              </Pressable>
-            )}
+            <Pressable accessibilityRole="button"
+              onPress={() => meal.recipeId ? onOpenRecipe(meal.recipeId) : onOpenPlanner()}
+              style={{ flex: 1, minWidth: 0, paddingVertical: 4 }}>
+              <Text style={s.trayKcal}>
+                {mealNames[meal.mealType] || 'Bữa ăn'}{energy === '—' ? '' : ' · ' + energy}
+              </Text>
+              <Text style={s.trayDish} numberOfLines={2}>{meal.recipeTitle}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button"
+              accessibilityLabel={`${done ? 'Đã ghi nhận' : 'Ghi nhận đã ăn'} ${meal.recipeTitle}`}
+              accessibilityState={{ disabled: done || !onToggleLog || busyId != null, busy: busyId === meal.id }}
+              disabled={done || !onToggleLog || busyId != null}
+              onPress={() => onToggleLog(meal)}
+              style={s.logButton}>
+              <View style={[s.checkCircle, done && s.checkCircleDone, !done && !onToggleLog && { opacity: 0.45 }]}>
+                {done ? <Check size={15} color={c.ink} strokeWidth={2.2} />
+                  : <Text style={s.plusMark}>{busyId === meal.id ? '…' : '+'}</Text>}
+              </View>
+            </Pressable>
           </View>
         );
       })}
@@ -395,108 +351,24 @@ const s = StyleSheet.create({
     includeFontPadding: false,
   },
   emptyTray: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: c.line,
+    minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line, paddingTop: 8,
   },
-  emptyTrayDots: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  emptySlot: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  emptyTrayAction: {
-    fontFamily: font.semi,
-    fontSize: 13,
-    color: c.terracotta,
-    includeFontPadding: false,
-  },
-  trayGrid: {
-    flexDirection: 'row',
-    paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: c.line,
-  },
+  trayGrid: { gap: 0 },
   trayCell: {
-    flex: 1,
-    minWidth: 0,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    gap: 5,
-    borderRadius: r.sm,
+    minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 8,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line, paddingVertical: 4,
   },
-  trayCellDone: {
-    backgroundColor: c.limeSoft,
-  },
-  trayDivider: {
-    borderRightWidth: StyleSheet.hairlineWidth,
-    borderRightColor: c.line,
-  },
-  trayCellTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  slotDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  slotTime: {
-    flex: 1,
-    fontFamily: font.medium,
-    fontSize: 11.5,
-    color: c.muted,
-    includeFontPadding: false,
-  },
+  mealIcon: { width: 36, height: 36, borderRadius: r.sm, alignItems: 'center', justifyContent: 'center' },
+  logButton: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   checkCircle: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: c.lineStrong,
-    backgroundColor: c.surfaceElevated,
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: 30, height: 30, borderRadius: 15, borderWidth: 1, borderColor: c.lineStrong,
+    backgroundColor: c.surfaceElevated, alignItems: 'center', justifyContent: 'center',
   },
-  checkCircleDone: {
-    backgroundColor: c.lime,
-    borderColor: c.lime,
-  },
-  plusMark: {
-    fontFamily: font.medium,
-    fontSize: 12,
-    lineHeight: 14,
-    color: c.inkSoft,
-    includeFontPadding: false,
-  },
-  trayDish: {
-    fontFamily: font.serif,
-    fontSize: 13.5,
-    lineHeight: 18,
-    color: c.ink,
-    includeFontPadding: false,
-  },
-  trayKcal: {
-    fontFamily: font.regular,
-    fontSize: 11,
-    color: c.muted,
-    fontVariant: ['tabular-nums'],
-    includeFontPadding: false,
-  },
-  trayEmptyText: {
-    fontFamily: font.serifItalic,
-    fontSize: 12.5,
-    color: c.subtle,
-    includeFontPadding: false,
-  },
+  checkCircleDone: { backgroundColor: c.lime, borderColor: c.lime },
+  plusMark: { fontFamily: font.medium, fontSize: 16, lineHeight: 20, color: c.ink, includeFontPadding: false },
+  trayDish: { fontFamily: font.semi, fontSize: 14, lineHeight: 20, color: c.ink, includeFontPadding: false },
+  trayKcal: { fontFamily: font.regular, fontSize: 12, lineHeight: 17, color: c.muted, includeFontPadding: false },
   macroItem: { flex: 1, minWidth: 0, gap: 5 },
   macroLabel: { fontFamily: font.regular, fontSize: 12, color: c.muted, includeFontPadding: false },
   macroValue: {

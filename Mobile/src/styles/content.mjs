@@ -323,3 +323,16 @@ export function sortRecipes(recipes, mode = 'default') {
   }
   return list;
 }
+
+
+export function emailChallenge(email, response, now = Date.now(), defaultCooldown = 60) {
+  const absolute = Date.parse(response?.expiresAt);
+  const lifetime = response?.expiresInSeconds;
+  const cooldown = response?.resendAfterSeconds;
+  return {
+    email: (response?.email || email).trim().toLowerCase(),
+    expiresAt: Number.isFinite(absolute) ? absolute
+      : Number.isFinite(lifetime) ? now + Math.max(0, lifetime) * 1000 : null,
+    resendAt: now + (Number.isFinite(cooldown) ? Math.max(0, cooldown) : defaultCooldown) * 1000,
+  };
+}

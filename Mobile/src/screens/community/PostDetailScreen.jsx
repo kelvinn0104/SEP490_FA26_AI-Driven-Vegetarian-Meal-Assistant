@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   ArrowUpRight,
@@ -47,6 +47,17 @@ export function PostDetailScreen({ route, navigation }) {
   const [category, setCategory] = useState('other');
   const [reason, setReason] = useState('');
   const [feedback, setFeedback] = useState('');
+  const writing = useRef(false);
+
+  useEffect(() => {
+    if (!signedIn) {
+      setComment('');
+      setEditing(null);
+      setReport(null);
+      setReason('');
+      setFeedback('');
+    }
+  }, [signedIn]);
 
   const query = useQuery({
     queryKey: ['post', id],
@@ -111,14 +122,15 @@ export function PostDetailScreen({ route, navigation }) {
       client.invalidateQueries({ queryKey: ['posts'] });
       if (type === 'delete') navigation.popToTop();
     },
+    onSettled: () => { writing.current = false; },
   });
 
   const run = (type, extra = {}) => {
     if (!signedIn) return navigation.navigate('Login');
-    if (!action.isPending) {
-      setFeedback('');
-      action.mutate({ type, ...extra });
-    }
+    if (writing.current) return;
+    writing.current = true;
+    setFeedback('');
+    action.mutate({ type, ...extra });
   };
 
   function openReport(type, targetId) {
@@ -142,7 +154,7 @@ export function PostDetailScreen({ route, navigation }) {
     if (commentsY.current != null) view?.scrollTo?.({ y: commentsY.current, animated: !initialComments.current });
   };
 
-  const reportForm = report && (
+  const reportForm = signedIn && report && (
     <View style={[ui.card, { borderColor: c.errorBorder }]}>
       <SectionHeader
         title={report.type === 'comment' ? 'Báo cáo bình luận' : 'Báo cáo bài viết'}
@@ -379,7 +391,7 @@ export function PostDetailScreen({ route, navigation }) {
                                   <Text style={ui.label}>{entry.authorName}</Text>
                                   <Text style={ui.small}>{formatPostDate(entry.createdAt)}</Text>
                                 </View>
-                                {editing?.id === entry.id ? (
+                                {signedIn && editing?.id === entry.id ? (
                                   <View style={{ gap: 6 }}>
                                     <Field label="Sửa bình luận" multiline maxLength={2000}
                                       value={editing.content} editable={!action.isPending}

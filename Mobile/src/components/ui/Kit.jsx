@@ -62,9 +62,9 @@ export function FormScroll({ ref, ...props }) {
   );
 }
 
-export function Sheet({ title, visible, close, children }) {
+export function Sheet({ title, visible, close, onShow, children }) {
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={close} onShow={onShow} statusBarTranslucent navigationBarTranslucent>
       <View style={ui.modalBackdrop}>
         <Pressable accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill} onPress={close} />
         <SafeAreaView edges={['bottom', 'left', 'right']} style={[ui.modalSheet, { maxHeight: '84%', paddingBottom: 16 }]}
@@ -299,7 +299,7 @@ export function QueryState({ query, skeletonCount = 0, children }) {
   if (query.isError && (query.data === undefined || [401, 403, 404].includes(query.error.status))) {
     return (
       <Empty title="Chưa tải được dữ liệu" detail={query.error.message} icon={CircleAlert}>
-        <Button title="Thử lại" variant="secondary" onPress={() => query.refetch()} />
+        <Button title="Thử lại" variant="secondary" loading={query.isFetching} onPress={() => query.refetch()} />
       </Empty>
     );
   }
@@ -308,7 +308,7 @@ export function QueryState({ query, skeletonCount = 0, children }) {
       {query.isError ? (
         <View style={ui.group}>
           <Notice error>Chưa cập nhật được dữ liệu mới. Đang hiển thị bản tải trước.</Notice>
-          <Button title="Tải lại" variant="outline" size="sm" onPress={() => query.refetch()} />
+          <Button title="Tải lại" variant="outline" size="sm" loading={query.isFetching} onPress={() => query.refetch()} />
         </View>
       ) : null}
       {children}

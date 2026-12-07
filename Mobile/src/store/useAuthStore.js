@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { restoreSession, saveSession, restoreVerification, saveVerification, setSessionExpiredHandler } from '../api/client';
 import { authService } from '../api/services/authService';
+import { emailChallenge } from '../styles/content.mjs';
 
 const isUser = user => user?.role?.toLowerCase() === 'user';
 
@@ -11,8 +12,7 @@ export const useAuthStore = create((set, get) => ({
   notice: '',
   pendingVerification: null,
   rememberVerification: (email, response = {}) => {
-    const deadline = seconds => typeof seconds === 'number' ? Date.now() + seconds * 1000 : null;
-    const next = { email, expiresAt: deadline(response.expiresInSeconds), resendAt: deadline(response.resendAfterSeconds) };
+    const next = emailChallenge(email, response, Date.now(), 0);
     set({ pendingVerification: next });
     saveVerification(next).catch(() => {});
   },
@@ -47,7 +47,7 @@ export const useAuthStore = create((set, get) => ({
         }
       }
     } catch {
-      await saveSession(null).catch(() => {});
+      set({ notice: 'Chưa mở được phiên đã lưu. Vui lòng đăng nhập lại nếu cần.' });
     } finally {
       set({ isLoading: false });
     }
@@ -63,7 +63,9 @@ export const useAuthStore = create((set, get) => ({
   updateUser: partial => {
     const { user, token } = get();
     if (!token) return;
-    set({ user: { ...user, ...partial } });
+    const updated = { ...user, ...partial };
+    set({ user: updated });
+    saveSession({ token, user: updated }).catch(() => {});
   },
   logout: async (notice = '') => {
     set({ user: null, token: null, notice });

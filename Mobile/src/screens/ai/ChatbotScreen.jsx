@@ -126,7 +126,12 @@ function Chat({ navigation, route }) {
 
   useEffect(() => {
     if (!route.params?.scanAttachment) return;
-    setAttachments(previous => ({ ...previous, [key]: route.params.scanAttachment }));
+    const scan = route.params.scanAttachment;
+    if (scan?.ingredients?.length) {
+      setAttachments(previous => ({ ...previous, [key]: scan }));
+      setDrafts(previous => previous[key]?.trim() ? previous
+        : { ...previous, [key]: 'Gợi ý món chay từ các nguyên liệu này' });
+    }
     setHistory(false);
     navigation.setParams({ scanAttachment: undefined });
   }, [route.params?.scanAttachment, key, navigation]);
@@ -363,8 +368,8 @@ function Chat({ navigation, route }) {
           ) : !send.isPending ? (
             <View style={s.editorialIntro}>
               <View style={s.introBanner}>
-                <Text accessibilityRole="header" style={[ui.hero, ui.fill]}>Hỏi Veggie</Text>
-                <View style={s.motifBadge}><Veggie size={82} greeting /></View>
+                <Text accessibilityRole="header" style={[ui.h2, ui.fill]}>Bạn muốn nấu gì?</Text>
+                <View style={s.motifBadge}><Veggie size={64} greeting /></View>
               </View>
 
               <View style={[ui.card, { paddingVertical: 6, gap: 0 }]}>
@@ -607,10 +612,10 @@ const s = StyleSheet.create({
     gap: 12,
     paddingTop: 4,
   },
-  introBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 18, backgroundColor: c.primaryLight, borderRadius: r.xl },
+  introBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, paddingLeft: 16, backgroundColor: c.primaryLight, borderRadius: r.xl },
   motifBadge: {
-    width: 82,
-    height: 82,
+    width: 64,
+    height: 64,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: c.lime,

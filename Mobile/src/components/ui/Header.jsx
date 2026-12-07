@@ -55,7 +55,7 @@ export function Header({ title, subtitle, onBack, rightAction }) {
         <View style={s.brandMark}><Leaf size={19} color={c.primaryDark} strokeWidth={1.9} /></View>
       ) : null}
       <View style={s.titleWrap}>
-        <Text accessibilityRole="header" style={[s.title, isBrand && s.brandTitle]} numberOfLines={1}>
+        <Text accessibilityRole="header" style={[s.title, isBrand && s.brandTitle]} numberOfLines={isBrand ? 1 : 2}>
           {title}
         </Text>
         {subtitle ? <Text style={s.subtitle} numberOfLines={1}>{subtitle}</Text> : null}

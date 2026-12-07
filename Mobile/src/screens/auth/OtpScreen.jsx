@@ -13,7 +13,8 @@ const deadline = seconds => (typeof seconds === 'number' ? Date.now() + seconds 
 const secondsLeft = (due, now) => (due == null ? null : Math.max(0, Math.ceil((due - now) / 1000)));
 
 export function OtpScreen({ route, navigation }) {
-  const { email, alreadySent } = route.params;
+  const email = (route.params?.email ?? '').trim().toLowerCase();
+  const alreadySent = route.params?.alreadySent;
   const pending = useAuthStore(state => state.pendingVerification);
   const remember = useAuthStore(state => state.rememberVerification);
   const [otp, setOtp] = useState('');
@@ -56,7 +57,7 @@ export function OtpScreen({ route, navigation }) {
   const busy = verify.isPending || resend.isPending;
 
   function submit() {
-    if (busy || otp.length !== 6 || expiresIn === 0) return;
+    if (!email || busy || otp.length !== 6 || expiresIn === 0) return;
     resend.reset();
     verify.mutate();
   }
@@ -75,9 +76,13 @@ export function OtpScreen({ route, navigation }) {
           label="Mã xác thực 6 số"
           placeholder="000000"
           value={otp}
-          onChangeText={value => setOtp(value.replace(/\D/g, '').slice(0, 6))}
+          onChangeText={value => {
+            if (verify.isError) verify.reset();
+            setOtp(value.replace(/\D/g, '').slice(0, 6));
+          }}
           inputMode="numeric"
           autoComplete="one-time-code"
+          textContentType="oneTimeCode"
           editable={!busy}
           returnKeyType="done"
           onSubmitEditing={submit}
@@ -95,7 +100,7 @@ export function OtpScreen({ route, navigation }) {
       <Button
         title="Xác thực email"
         loading={verify.isPending}
-        disabled={busy || otp.length !== 6 || expiresIn === 0}
+        disabled={!email || busy || otp.length !== 6 || expiresIn === 0}
         onPress={submit}
       />
 
@@ -104,7 +109,7 @@ export function OtpScreen({ route, navigation }) {
         icon={RefreshCw}
         variant="outline"
         loading={resend.isPending}
-        disabled={busy || cooldown > 0}
+        disabled={!email || busy || cooldown > 0}
         onPress={() => {
           verify.reset();
           resend.mutate();

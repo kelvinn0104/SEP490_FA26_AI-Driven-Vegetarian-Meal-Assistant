@@ -31,6 +31,7 @@ import {
 } from 'lucide-react-native';
 import { useAuthStore } from '../../store/useAuthStore';
 import { mealPlanService as api } from '../../api/services/mealPlanService';
+import { recipeService } from '../../api/services/recipeService';
 import { healthProfileService } from '../../api/services/healthProfileService';
 import { FoodImage } from '../../components/recipe/RecipeCard';
 import { Button } from '../../components/ui/Button';
@@ -47,6 +48,7 @@ import {
   Pending,
   QueryState,
   RowLink,
+  SearchBar,
   SegmentedControl,
   Sheet,
   ui,
@@ -55,6 +57,7 @@ import { aisleTones, c, font, mealTones, r } from '../../styles/theme';
 import { Veggie } from '../../components/ui/Veggie';
 import {
   addDays,
+  fold,
   groupShoppingByAisle,
   ingredientLabel,
   isDemo,
@@ -202,6 +205,8 @@ function Planner({ user, route, navigation }) {
   });
 
   const logged = loggedMealIds(diary.data, day?.date);
+  const diaryReady = canLogDay && diary.data?.date === day.date && !diary.isError;
+  const canRecord = diaryReady && ['active', 'completed'].includes(plan?.status);
   const meals = (day?.meals || []).filter(meal => !isDemo({ title: meal.recipeTitle }));
 
   function selectPlan(next) {
@@ -219,7 +224,7 @@ function Planner({ user, route, navigation }) {
   }
 
   const mutation = useMutation({
-    mutationFn: async ({ type, id, item, portion }) => {
+    mutationFn: async ({ type, id, item, portion, logDate }) => {
       if (type === 'generate') {
         return api.generatePlan({
           startDate: start,
@@ -236,28 +241,28 @@ function Planner({ user, route, navigation }) {
         const result = await api.swap(plan.id, item.id);
         return result?.plan || api.getPlan(plan.id);
       }
+      if (type === 'add') return api.add(plan.id, item);
       if (type === 'edit') return api.edit(plan.id, item.id, { servings: portion });
       if (type === 'remove') return api.remove(plan.id, item.id);
-      if (type === 'log') return api.log(item.id, day.date);
+      if (type === 'log') return api.log(item.id, logDate);
       if (type === 'shop') return api.shopping(plan.id);
       return api.buy(plan.id, item.id, !item.isBought);
     },
-    onSuccess: async (data, { type, item }) => {
+    onSuccess: async (data, { type, item, logDate }) => {
       if (type === 'generate') {
         selectPlan(data?.plan);
         setGeneration({ id: data.plan.id, source: data.generatedBy, warnings: data.validationWarnings || [] });
         setShowWarnings(false);
         setScreen('plan');
         navigation.setParams({ scanId: undefined, createRequestedAt: undefined });
-      } else if (['open', 'activate', 'stop', 'swap', 'edit', 'remove'].includes(type)) {
+      } else if (['open', 'activate', 'stop', 'swap', 'add', 'edit', 'remove'].includes(type)) {
         selectPlan(data);
-        if (type === 'open') {
-          setScreen('plan');
-        } else {
-          setFeedback({ activate: 'Đã áp dụng thực đơn.', stop: 'Đã dừng áp dụng.', swap: 'Đã đổi món.', edit: 'Đã lưu khẩu phần.', remove: 'Đã bỏ món.' }[type]);
+        if (type === 'open' || type === 'add') setScreen('plan');
+        if (type !== 'open') {
+          setFeedback({ activate: 'Đã áp dụng thực đơn.', stop: 'Đã dừng áp dụng.', swap: 'Đã đổi món.', add: 'Đã thêm món vào thực đơn.', edit: 'Đã lưu khẩu phần.', remove: 'Đã bỏ món.' }[type]);
         }
       } else if (type === 'log') {
-        await client.invalidateQueries({ queryKey: ['diary', day?.date] });
+        await client.invalidateQueries({ queryKey: ['diary', logDate] });
         setFeedback('Đã ghi nhận bữa ăn.');
       } else if (type === 'shop') {
         if (!Array.isArray(data?.items)) throw new Error('Chưa nhận được danh sách đi chợ.');
@@ -271,34 +276,39 @@ function Planner({ user, route, navigation }) {
           items: previous.items.map(entry => (entry.id === item.id ? data : entry)),
         }));
       }
-      if (['generate', 'activate', 'stop', 'swap', 'edit', 'remove'].includes(type)) {
+      if (['generate', 'activate', 'stop', 'swap', 'add', 'edit', 'remove'].includes(type)) {
         client.invalidateQueries({ queryKey: ['plan', null] });
         client.invalidateQueries({ queryKey: ['plan-history'] });
         client.invalidateQueries({ queryKey: ['current-plan-home'] });
       }
     },
-    onSettled: (_data, error, variables) => {
-      pending.current = false;
+    onSettled: async (_data, error, variables) => {
       if (error && variables.type === 'generate') client.invalidateQueries({ queryKey: ['plan-history'] });
+      if (error && variables.type === 'log' && (!error.status || error.status === 409)) {
+        await client.invalidateQueries({ queryKey: ['diary', variables.logDate] });
+      }
+      pending.current = false;
     },
   });
 
   const run = (type, extra = {}) => {
     if (pending.current) return;
+    if (type === 'log' && (!canRecord || logged.has(String(extra.item.id)))) return;
     pending.current = true;
     Keyboard.dismiss();
     setFeedback('');
-    mutation.mutate({ type, ...extra });
+    mutation.mutate({ type, ...extra, ...(type === 'log' && { logDate: day.date }) });
   };
 
   const busy = mutation.isPending;
 
   const backToPlan = useCallback(() => {
+    if (busy && screen === 'add') return;
     navigation.setParams({ scanId: undefined, createRequestedAt: undefined });
     if (!busy) mutation.reset();
     setFeedback('');
     setScreen('plan');
-  }, [busy, mutation.reset, navigation]);
+  }, [busy, screen, mutation.reset, navigation]);
 
   useFocusEffect(
     useCallback(() => {
@@ -337,6 +347,7 @@ function Planner({ user, route, navigation }) {
   const headerTitle = {
     plan: 'Thực đơn',
     create: 'Tạo thực đơn',
+    add: 'Thêm món',
     history: 'Thực đơn đã lưu',
     shop: 'Đi chợ',
   }[screen];
@@ -361,7 +372,7 @@ function Planner({ user, route, navigation }) {
       title={headerTitle}
       tab
       back={screen !== 'plan' ? backToPlan : undefined}
-      keyboard={screen === 'create'}
+      keyboard={screen === 'create' || screen === 'add'}
       action={
         screen === 'plan' ? (
           <View style={ui.row}>
@@ -401,6 +412,10 @@ function Planner({ user, route, navigation }) {
         />
       ) : null}
       {generationPending && screen !== 'create' ? <Pending label="Veggie đang xếp bữa…" /> : null}
+
+      {screen === 'add' && day && (
+        <AddMealForm date={day.date} busy={busy} submit={item => run('add', { item })} />
+      )}
 
       {screen === 'create' && (
         user.hasHealthProfile === false || profile.error?.status === 404 || (profile.isSuccess && !profile.data) ? (
@@ -688,6 +703,11 @@ function Planner({ user, route, navigation }) {
                   ) : null}
                 </View>
 
+                {canEditPlan && (
+                  <Button title="Thêm món" icon={Plus} size="sm" variant="outline"
+                    disabled={busy} onPress={() => changeScreen('add')} />
+                )}
+
                 <View style={s.dayMetrics}>
                   <View style={[s.dayMetric, s.energyMetric]}>
                     <Text style={ui.small}>Năng lượng</Text>
@@ -721,8 +741,7 @@ function Planner({ user, route, navigation }) {
                   {meals.map(meal => {
                     const done = logged.has(String(meal.id));
                     const tone = mealTones[meal.mealType] || mealTones.lunch;
-                    const canLogMeal = canLogDay && diary.data?.date === day.date && !diary.isError
-                      && ['active', 'completed'].includes(plan.status);
+                    const canLogMeal = canRecord;
                     const recording = busy && mutation.variables?.type === 'log' && mutation.variables?.item?.id === meal.id;
                     const mealLabel = mealNames[meal.mealType] || 'Bữa ăn';
 
@@ -814,6 +833,56 @@ function Planner({ user, route, navigation }) {
         </QueryState>
       )}
     </Page>
+  );
+}
+
+function AddMealForm({ date, busy, submit }) {
+  const [mealType, setMealType] = useState('lunch');
+  const [recipe, setRecipe] = useState(null);
+  const [search, setSearch] = useState('');
+  const [quantity, setQuantity] = useState('1');
+  const catalog = useQuery({
+    queryKey: ['recipes'],
+    queryFn: ({ signal }) => recipeService.getRecipes(signal),
+  });
+  const term = fold(search);
+  const options = listOf(catalog.data)
+    .filter(item => item.status === 'published' && Number.isInteger(item.numericId) && item.numericId > 0
+      && !isDemo(item) && fold(item.title).includes(term))
+    .slice(0, 8);
+  const servings = Number(quantity.trim().replace(',', '.'));
+  const validPortion = /^\d+(?:[.,]\d+)?$/.test(quantity.trim()) && servings >= 0.25 && servings <= 5;
+
+  return (
+    <>
+      <View style={ui.card}>
+        <Text accessibilityRole="header" style={ui.h2}>Ngày {shortDate(date)}</Text>
+        <View accessibilityLabel="Chọn bữa" style={ui.row}>
+          {defaultMeals.map(type => (
+            <Chip key={type} label={mealNames[type]} selected={type === mealType}
+              onPress={() => { if (!busy) setMealType(type); }} />
+          ))}
+        </View>
+        <Field label="Khẩu phần" inputMode="decimal" value={quantity} onChangeText={setQuantity} maxLength={5}
+          editable={!busy} error={quantity && !validPortion ? 'Chọn từ 0,25 đến 5 phần.' : undefined} />
+      </View>
+      <SearchBar label="Tìm món để thêm" placeholder="Tìm trong kho công thức…" value={search}
+        onChangeText={value => { if (!busy) setSearch(value); }} />
+      <QueryState query={catalog} skeletonCount={3}>
+        {options.length ? options.map(item => (
+          <Pressable key={item.numericId} accessibilityRole="button"
+            accessibilityLabel={item.title} accessibilityState={{ selected: recipe?.numericId === item.numericId, disabled: busy }}
+            disabled={busy} onPress={() => { setRecipe(item); Keyboard.dismiss(); }}
+            style={[ui.rowLink, { minHeight: 52 }]}>
+            <Text style={[ui.label, ui.fill]}>{item.title}</Text>
+            {recipe?.numericId === item.numericId && <Check size={20} color={c.primary} />}
+          </Pressable>
+        )) : <Empty title="Không tìm thấy món phù hợp" />}
+      </QueryState>
+      {recipe && <Text style={ui.small}>Đã chọn {recipe.title}</Text>}
+      <Button title="Thêm vào bữa" icon={Plus} loading={busy} disabled={!recipe || !validPortion}
+        onPress={() => submit({ planDate: date, mealType, recipeId: recipe.numericId, servings })} />
+    </>
   );
 }
 
