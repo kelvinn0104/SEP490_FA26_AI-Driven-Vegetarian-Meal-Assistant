@@ -121,7 +121,8 @@ public class UserService : IUserService
             throw new ForbiddenAccessException("Chỉ SuperAdmin mới có quyền tạo mới tài khoản hoặc cấp tài khoản Mod.");
         }
 
-        var existing = await _unitOfWork.Users.GetByEmailAsync(request.Email);
+        var email = request.Email.Trim().ToLowerInvariant();
+        var existing = await _unitOfWork.Users.GetByEmailAsync(email);
         if (existing != null)
         {
             throw new InvalidOperationException("Email này đã được sử dụng trên hệ thống.");
@@ -134,7 +135,7 @@ public class UserService : IUserService
 
         var user = new User
         {
-            Email = request.Email.Trim().ToLowerInvariant(),
+            Email = email,
             DisplayName = request.Name.Trim(),
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
             Role = targetRole,
@@ -143,25 +144,6 @@ public class UserService : IUserService
         };
 
         await _unitOfWork.Users.AddAsync(user);
-        await _unitOfWork.CommitAsync();
-
-        var hp = new HealthProfile
-        {
-            UserId = user.Id,
-            Gender = "female",
-            DateOfBirth = new DateOnly(2000, 1, 1),
-            HeightCm = 165m,
-            WeightKg = 55m,
-            ActivityLevel = "moderate",
-            HealthGoal = request.DietType switch
-            {
-                "vegan" => "loss",
-                "lacto-ovo" or "ovo-lacto" => "gain",
-                _ => "maintain"
-            }
-        };
-        await _unitOfWork.Context.HealthProfiles.AddAsync(hp);
-
         if (actorId > 0)
         {
             await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
@@ -177,7 +159,6 @@ public class UserService : IUserService
 
         await _unitOfWork.CommitAsync();
 
-        user.HealthProfile = hp;
         return AuthService.MapUserToDto(user, null, 0);
     }
 

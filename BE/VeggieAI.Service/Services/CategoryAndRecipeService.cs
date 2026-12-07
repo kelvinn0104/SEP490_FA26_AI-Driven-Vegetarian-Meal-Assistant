@@ -308,8 +308,16 @@ public class RecipeService : IRecipeService
         // user thường bắt buộc nhập nguyên liệu, staff được lưu nháp (draft) rồi bổ sung sau.
         if (items.Count == 0 && !isStaff)
             throw new InvalidOperationException("Công thức cần ít nhất 1 nguyên liệu.");
-        var publishNow = isStaff && !string.IsNullOrWhiteSpace(request.Instructions) &&
+        var requestedStatus = request.Status?.Trim().ToLowerInvariant();
+        if (isStaff && requestedStatus != null && !AllowedStatuses.Contains(requestedStatus))
+            throw new AppException("Trạng thái công thức không hợp lệ.");
+
+        var meetsPublishRequirements = !string.IsNullOrWhiteSpace(request.Instructions) &&
             Math.Round(items.Sum(it => ingredients[it.IngredientId].KcalPer100g * it.QuantityG / 100m / servings), 2) > 0;
+        var nextStatus = isStaff
+            ? requestedStatus ?? (meetsPublishRequirements ? "published" : "draft")
+            : "pending_verification";
+        var publishNow = nextStatus == "published";
 
         var recipe = new Recipe
         {
@@ -319,7 +327,7 @@ public class RecipeService : IRecipeService
             ImageUrl = request.ImageUrl,
             Instructions = request.Instructions,
             Servings = servings,
-            Status = publishNow ? "published" : isStaff ? "draft" : "pending_verification",
+            Status = nextStatus,
             VerifiedBy = publishNow ? creatorId : null,
             VerifiedAt = publishNow ? now : null,
             CreatedAt = now,
@@ -350,6 +358,8 @@ public class RecipeService : IRecipeService
         recipe.CalciumMg = Math.Round(recipe.CalciumMg, 2);
         recipe.ZincMg = Math.Round(recipe.ZincMg, 2);
 
+        if (publishNow) EnsurePublishable(recipe, items.Count > 0);
+
         await _unitOfWork.Recipes.AddAsync(recipe);
         await _unitOfWork.CommitAsync();
 
@@ -373,7 +383,8 @@ public class RecipeService : IRecipeService
         if (normalized == "published")
         {
             if (verifierId <= 0) throw new UnauthorizedAccessException("Không xác định được người duyệt.");
-            await EnsurePublishableAsync(recipe);
+            var hasIngredients = await _unitOfWork.Context.RecipeIngredients.AnyAsync(ri => ri.RecipeId == recipe.Id);
+            EnsurePublishable(recipe, hasIngredients);
             recipe.VerifiedBy = verifierId;
             recipe.VerifiedAt = DateTime.UtcNow;
         }
@@ -399,83 +410,70 @@ public class RecipeService : IRecipeService
             .FirstOrDefaultAsync(r => r.Id == intId);
         if (recipe == null) return null;
 
-        recipe.Title = request.Title.Trim();
+        var db = _unitOfWork.Context;
+        var title = request.Title.Trim();
+        if (title.Length == 0) throw new AppException("Tên công thức không được để trống.");
+        if (!await db.Categories.AnyAsync(c => c.Id == request.CategoryId))
+            throw new AppException("Danh mục không tồn tại.");
+
+        var existing = recipe.RecipeIngredients.ToDictionary(item => item.IngredientId);
+        var quantities = request.Ingredients?.GroupBy(item => item.IngredientId)
+            .ToDictionary(group => group.Key, group => group.Sum(item => item.QuantityG))
+            ?? existing.ToDictionary(pair => pair.Key, pair => pair.Value.QuantityG);
+
+        if (request.Ingredients?.Any(item => item.IngredientId <= 0 || item.QuantityG <= 0) == true)
+            throw new AppException("Chọn nguyên liệu và nhập khối lượng lớn hơn 0 g.");
+
+        var ingredientIds = quantities.Keys.ToArray();
+        var ingredients = await db.Ingredients.Where(item => ingredientIds.Contains(item.Id)).ToDictionaryAsync(item => item.Id);
+        if (ingredients.Count != quantities.Count)
+            throw new AppException("Một hoặc nhiều nguyên liệu không còn tồn tại trong kho.");
+
+        var nextStatus = (request.Status ?? recipe.Status).Trim().ToLowerInvariant();
+        if (!AllowedStatuses.Contains(nextStatus))
+            throw new AppException("Trạng thái công thức không hợp lệ.");
+
+        recipe.Title = title;
         recipe.CategoryId = request.CategoryId;
         recipe.ImageUrl = string.IsNullOrWhiteSpace(request.ImageUrl) ? null : request.ImageUrl.Trim();
         recipe.Instructions = request.Instructions.Trim();
         recipe.Servings = request.Servings > 0 ? request.Servings : 1;
-        var normalizedStatus = (request.Status ?? "published").Trim().ToLowerInvariant();
-        recipe.Status = AllowedStatuses.Contains(normalizedStatus) ? normalizedStatus : "published";
-        if (recipe.Status == "published")
+        recipe.Status = nextStatus;
+        recipe.UpdatedAt = DateTime.UtcNow;
+
+        var portions = quantities.Select(pair => new
         {
+            Ingredient = ingredients[pair.Key],
+            Factor = pair.Value / 100m / recipe.Servings
+        }).ToArray();
+        recipe.KcalPerServing = Math.Round(portions.Sum(item => item.Ingredient.KcalPer100g * item.Factor), 2);
+        recipe.ProteinG = Math.Round(portions.Sum(item => item.Ingredient.ProteinPer100g * item.Factor), 2);
+        recipe.CarbG = Math.Round(portions.Sum(item => item.Ingredient.CarbPer100g * item.Factor), 2);
+        recipe.FatG = Math.Round(portions.Sum(item => item.Ingredient.FatPer100g * item.Factor), 2);
+        recipe.FiberG = portions.Length > 0 && portions.All(item => item.Ingredient.FiberPer100g.HasValue)
+            ? Math.Round(portions.Sum(item => item.Ingredient.FiberPer100g!.Value * item.Factor), 2)
+            : null;
+        recipe.IronMg = Math.Round(portions.Sum(item => item.Ingredient.IronPer100g * item.Factor), 2);
+        recipe.B12Mcg = Math.Round(portions.Sum(item => item.Ingredient.B12Per100g * item.Factor), 2);
+        recipe.CalciumMg = Math.Round(portions.Sum(item => item.Ingredient.CalciumPer100g * item.Factor), 2);
+        recipe.ZincMg = Math.Round(portions.Sum(item => item.Ingredient.ZincPer100g * item.Factor), 2);
+
+        if (nextStatus == "published")
+        {
+            EnsurePublishable(recipe, quantities.Count > 0);
             recipe.VerifiedBy = modId;
             recipe.VerifiedAt ??= DateTime.UtcNow;
         }
-        recipe.UpdatedAt = DateTime.UtcNow;
 
-        if (request.Ingredients != null)
+        db.RecipeIngredients.RemoveRange(existing.Values.Where(item => !quantities.ContainsKey(item.IngredientId)));
+        foreach (var (ingredientId, quantity) in quantities)
         {
-            _unitOfWork.Context.RecipeIngredients.RemoveRange(recipe.RecipeIngredients);
-            await _unitOfWork.CommitAsync();
-
-            var validItems = request.Ingredients
-                .Where(i => i.IngredientId > 0 && i.QuantityG > 0)
-                .GroupBy(i => i.IngredientId)
-                .Select(g => new { IngredientId = g.Key, QuantityG = g.Sum(x => x.QuantityG) })
-                .ToList();
-
-            if (validItems.Count > 0)
-            {
-                var ingIds = validItems.Select(x => x.IngredientId).ToList();
-                var dbIngredients = await _unitOfWork.Context.Ingredients
-                    .Where(i => ingIds.Contains(i.Id))
-                    .ToDictionaryAsync(i => i.Id);
-
-                decimal totalKcal = 0, totalProtein = 0, totalCarb = 0, totalFat = 0, totalFiber = 0;
-                decimal totalIron = 0, totalB12 = 0, totalCalcium = 0, totalZinc = 0;
-                int ingredientCount = 0;
-                bool allIngredientsHaveFiber = true;
-
-                foreach (var vi in validItems)
-                {
-                    if (!dbIngredients.TryGetValue(vi.IngredientId, out var ing)) continue;
-
-                    await _unitOfWork.Context.RecipeIngredients.AddAsync(new RecipeIngredient
-                    {
-                        RecipeId = recipe.Id,
-                        IngredientId = vi.IngredientId,
-                        QuantityG = vi.QuantityG
-                    });
-
-                    var factor = vi.QuantityG / 100m;
-                    ingredientCount++;
-                    totalKcal += ing.KcalPer100g * factor;
-                    totalProtein += ing.ProteinPer100g * factor;
-                    totalCarb += ing.CarbPer100g * factor;
-                    totalFat += ing.FatPer100g * factor;
-                    if (ing.FiberPer100g.HasValue) totalFiber += ing.FiberPer100g.Value * factor;
-                    else allIngredientsHaveFiber = false;
-
-                    totalIron += ing.IronPer100g * factor;
-                    totalB12 += ing.B12Per100g * factor;
-                    totalCalcium += ing.CalciumPer100g * factor;
-                    totalZinc += ing.ZincPer100g * factor;
-                }
-
-                var servings = Math.Max(1, recipe.Servings);
-                recipe.KcalPerServing = Math.Round(totalKcal / servings, 2);
-                recipe.ProteinG = Math.Round(totalProtein / servings, 2);
-                recipe.CarbG = Math.Round(totalCarb / servings, 2);
-                recipe.FatG = Math.Round(totalFat / servings, 2);
-                recipe.FiberG = ingredientCount > 0 && allIngredientsHaveFiber ? Math.Round(totalFiber / servings, 2) : null;
-                recipe.IronMg = Math.Round(totalIron / servings, 2);
-                recipe.B12Mcg = Math.Round(totalB12 / servings, 2);
-                recipe.CalciumMg = Math.Round(totalCalcium / servings, 2);
-                recipe.ZincMg = Math.Round(totalZinc / servings, 2);
-            }
+            if (existing.TryGetValue(ingredientId, out var current))
+                current.QuantityG = quantity;
+            else
+                db.RecipeIngredients.Add(new RecipeIngredient { RecipeId = recipe.Id, IngredientId = ingredientId, QuantityG = quantity });
         }
 
-        _unitOfWork.Recipes.Update(recipe);
         await _unitOfWork.CommitAsync();
 
         var updated = await _unitOfWork.Recipes.GetRecipeDetailAsync(recipe.Id);
@@ -524,11 +522,10 @@ public class RecipeService : IRecipeService
     }
 
     /// <summary>Chỉ cho publish công thức đã có nguyên liệu và dinh dưỡng (để bộ lọc dị ứng và tính kcal hoạt động đúng).</summary>
-    private async Task EnsurePublishableAsync(Recipe recipe)
+    private static void EnsurePublishable(Recipe recipe, bool hasIngredients)
     {
         if (string.IsNullOrWhiteSpace(recipe.Instructions) || recipe.Servings < 1)
             throw new AppException("Bổ sung hướng dẫn và khẩu phần trước khi xuất bản.", 400, "RECIPE_MISSING_INSTRUCTIONS");
-        var hasIngredients = await _unitOfWork.Context.RecipeIngredients.AnyAsync(ri => ri.RecipeId == recipe.Id);
         if (!hasIngredients)
             throw new AppException("Công thức chưa có nguyên liệu nên chưa thể xuất bản.", 400, "RECIPE_MISSING_INGREDIENTS");
         if (recipe.KcalPerServing <= 0)

@@ -144,7 +144,9 @@ public class CategoryRepository : Repository<Category>, ICategoryRepository
 public interface IModerationRepository
 {
     Task<List<Post>> GetPendingModerationPostsAsync(string? type = null);
-    Task<Post?> GetPostByIdAsync(int id);
+    Task<List<Recipe>> GetPendingStandaloneRecipesAsync();
+    Task<int> GetPendingCountAsync();
+    Task<Post?> GetPendingPostByIdAsync(int id);
     Task AddModerationLogAsync(ModerationLog log);
 }
 
@@ -157,13 +159,25 @@ public class ModerationRepository : IModerationRepository
         _context = context;
     }
 
+    private IQueryable<Post> PendingPosts() => _context.Posts.Where(p => p.Status == "pending" &&
+        p.ModerationLogs
+            .Where(log => p.UpdatedAt == null || log.ReviewedAt >= p.UpdatedAt.Value)
+            .OrderByDescending(log => log.ReviewedAt)
+            .ThenByDescending(log => log.Id)
+            .Select(log => log.Decision)
+            .FirstOrDefault() != "revision");
+
+    private IQueryable<Recipe> PendingStandaloneRecipes() => _context.Recipes.Where(r =>
+        r.Status == "pending_verification" &&
+        !_context.Posts.Any(p => p.Status == "pending" && p.RecipeId == r.Id));
+
     public async Task<List<Post>> GetPendingModerationPostsAsync(string? type = null)
     {
-        var query = _context.Posts
+        var query = PendingPosts()
             .Include(p => p.User)
             .Include(p => p.Recipe)
+                .ThenInclude(r => r!.Category)
             .Include(p => p.ModerationLogs)
-            .Where(p => p.Status == "pending")
             .AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(type) && type != "all")
@@ -174,14 +188,17 @@ public class ModerationRepository : IModerationRepository
         return await query.OrderByDescending(p => p.CreatedAt).ToListAsync();
     }
 
-    public async Task<Post?> GetPostByIdAsync(int id)
-    {
-        return await _context.Posts
-            .Include(p => p.User)
-            .Include(p => p.Recipe)
-            .Include(p => p.ModerationLogs)
-            .FirstOrDefaultAsync(p => p.Id == id);
-    }
+    public Task<List<Recipe>> GetPendingStandaloneRecipesAsync() => PendingStandaloneRecipes()
+        .Include(r => r.Creator)
+        .Include(r => r.Category)
+        .OrderByDescending(r => r.CreatedAt)
+        .ToListAsync();
+
+    public async Task<int> GetPendingCountAsync() =>
+        await PendingPosts().CountAsync() + await PendingStandaloneRecipes().CountAsync();
+
+    public Task<Post?> GetPendingPostByIdAsync(int id) => PendingPosts()
+        .FirstOrDefaultAsync(p => p.Id == id);
 
     public async Task AddModerationLogAsync(ModerationLog log)
     {

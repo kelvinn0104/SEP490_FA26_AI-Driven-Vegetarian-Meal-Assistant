@@ -656,6 +656,17 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
             await context.SaveChangesAsync();
         }
 
+        if (!await context.Permissions.AnyAsync(p => p.Id == "ops_manage"))
+        {
+            await context.Permissions.AddAsync(new Permission
+            {
+                Id = "ops_manage",
+                Label = "Vận hành thử thách, phần thưởng, thẩm định nhãn và thông báo",
+                GroupName = "Vận hành"
+            });
+            await context.SaveChangesAsync();
+        }
+
         if (!await context.Roles.AnyAsync())
         {
             var roles = new List<Role>

@@ -116,7 +116,7 @@ public class CreateRecipeRequest
     public string Instructions { get; set; } = string.Empty;
 
     public int Servings { get; set; } = 1;
-    public string Status { get; set; } = "published";
+    public string? Status { get; set; }
     public List<RecipeIngredientItemDto>? Ingredients { get; set; }
 }
 

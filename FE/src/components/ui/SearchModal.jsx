@@ -1,10 +1,26 @@
 import React, { useState, useEffect } from 'react';
+import {
+  BadgeCheck,
+  ClipboardCheck,
+  Clock,
+  LayoutGrid,
+  ScrollText,
+  Search,
+  Shapes,
+  SlidersHorizontal,
+  Users,
+} from 'lucide-react';
 import { usersApi, categoriesApi, moderationApi } from '../../api';
 import { useAuth } from '../../context/AuthContext';
+import { AvatarBadge, StatusPill, renderIcon } from '../admin/AdminPrimitives';
+import { normalizeModerationItem } from '../../utils/adminHelpers';
 
 export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
   const { isSuperAdmin, hasPermission } = useAuth();
   const canReadUsers = isSuperAdmin || hasPermission('usr_read');
+  const canModerate =
+    isSuperAdmin || hasPermission('content_approve') || hasPermission('content_delete');
+  const canReadNutri = isSuperAdmin || hasPermission('nutri_read');
 
   const [query, setQuery] = useState('');
   const [users, setUsers] = useState([]);
@@ -12,11 +28,9 @@ export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
   const [moderation, setModeration] = useState([]);
 
   useEffect(() => {
+    if (!isOpen) return undefined;
     const handleKeyDown = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault();
-        if (isOpen) onClose();
-      } else if (e.key === 'Escape') {
+      if (e.key === 'Escape') {
         onClose();
       }
     };
@@ -30,8 +44,8 @@ export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
     const loadRealData = async () => {
       const [usersRes, catsRes, modRes] = await Promise.allSettled([
         canReadUsers ? usersApi.getUsers() : Promise.resolve([]),
-        categoriesApi.getCategories(),
-        moderationApi.getPending(),
+        canReadNutri ? categoriesApi.getCategories() : Promise.resolve([]),
+        canModerate ? moderationApi.getPending() : Promise.resolve([]),
       ]);
 
       if (usersRes.status === 'fulfilled' && Array.isArray(usersRes.value)) {
@@ -41,12 +55,12 @@ export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
         setCategories(catsRes.value);
       }
       if (modRes.status === 'fulfilled' && Array.isArray(modRes.value)) {
-        setModeration(modRes.value);
+        setModeration(modRes.value.map(normalizeModerationItem));
       }
     };
 
     loadRealData();
-  }, [isOpen, canReadUsers]);
+  }, [isOpen, canReadUsers, canReadNutri, canModerate]);
 
   if (!isOpen) return null;
 
@@ -77,10 +91,20 @@ export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
     : [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-black/40 backdrop-blur-xs">
-      <div className="w-full max-w-2xl bg-surface-container-lowest rounded-2xl shadow-2xl border border-surface-container-high overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        <div className="flex items-center px-4 py-3.5 border-b border-surface-container-high/60 gap-3">
-          <span className="material-symbols-outlined text-outline text-[22px]">search</span>
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-20 px-4 bg-[#111a15]/55 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && onClose) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Tìm kiếm nhanh quản trị"
+        className="w-full max-w-2xl bg-surface rounded-2xl shadow-2xl border border-outline-variant overflow-hidden animate-fade-up"
+      >
+        <div className="flex items-center px-4 py-3.5 border-b border-outline-variant bg-surface-container-low/50 gap-3">
+          <Search className="w-5 h-5 text-outline shrink-0" aria-hidden="true" />
           <input
             autoFocus
             type="text"
@@ -92,7 +116,7 @@ export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-md text-on-surface-variant hover:bg-surface-container text-xs font-mono cursor-pointer"
+            className="px-2 py-1 rounded-lg bg-surface-container-lowest border border-outline-variant text-on-surface-variant hover:bg-surface-container text-[11px] font-mono font-semibold cursor-pointer"
           >
             ESC
           </button>
@@ -101,7 +125,7 @@ export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
         <div className="max-h-[60vh] overflow-y-auto p-3 space-y-4">
           {!q && (
             <div>
-              <p className="text-[11px] font-bold text-outline uppercase tracking-wider px-3 mb-1">
+              <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider px-2.5 mb-2">
                 Điều hướng nhanh
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -111,10 +135,12 @@ export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
                     onNavigate('dashboard');
                     onClose();
                   }}
-                  className="flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-surface-container-low text-left transition-colors cursor-pointer"
+                  className="flex items-center gap-2.5 p-2.5 rounded-xl border border-transparent hover:border-outline-variant hover:bg-surface-container-low text-left transition-colors cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-primary text-[20px]">grid_view</span>
-                  <span className="text-xs font-semibold text-on-surface">Bảng điều khiển tổng quan</span>
+                  <LayoutGrid className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                  <span className="text-xs font-semibold text-on-surface">
+                    Bảng điều khiển tổng quan
+                  </span>
                 </button>
 
                 {isSuperAdmin && (
@@ -125,10 +151,12 @@ export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
                         onNavigate('mod-management');
                         onClose();
                       }}
-                      className="flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-surface-container-low text-left transition-colors cursor-pointer"
+                      className="flex items-center gap-2.5 p-2.5 rounded-xl border border-transparent hover:border-outline-variant hover:bg-surface-container-low text-left transition-colors cursor-pointer"
                     >
-                      <span className="material-symbols-outlined text-primary text-[20px]">badge</span>
-                      <span className="text-xs font-semibold text-on-surface">Quản lý Điều phối viên (Mod)</span>
+                      <BadgeCheck className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                      <span className="text-xs font-semibold text-on-surface">
+                        Điều phối viên (Mod)
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -136,10 +164,12 @@ export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
                         onNavigate('system-settings');
                         onClose();
                       }}
-                      className="flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-surface-container-low text-left transition-colors cursor-pointer"
+                      className="flex items-center gap-2.5 p-2.5 rounded-xl border border-transparent hover:border-outline-variant hover:bg-surface-container-low text-left transition-colors cursor-pointer"
                     >
-                      <span className="material-symbols-outlined text-secondary text-[20px]">tune</span>
-                      <span className="text-xs font-semibold text-on-surface">System Settings</span>
+                      <SlidersHorizontal className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                      <span className="text-xs font-semibold text-on-surface">
+                        Cấu hình Hệ thống
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -147,10 +177,12 @@ export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
                         onNavigate('system-logs');
                         onClose();
                       }}
-                      className="flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-surface-container-low text-left transition-colors cursor-pointer"
+                      className="flex items-center gap-2.5 p-2.5 rounded-xl border border-transparent hover:border-outline-variant hover:bg-surface-container-low text-left transition-colors cursor-pointer"
                     >
-                      <span className="material-symbols-outlined text-tertiary text-[20px]">receipt_long</span>
-                      <span className="text-xs font-semibold text-on-surface">System Audit Logs</span>
+                      <ScrollText className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                      <span className="text-xs font-semibold text-on-surface">
+                        Nhật ký Kiểm toán
+                      </span>
                     </button>
                   </>
                 )}
@@ -162,74 +194,81 @@ export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
                       onNavigate('user-management');
                       onClose();
                     }}
-                    className="flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-surface-container-low text-left transition-colors cursor-pointer"
+                    className="flex items-center gap-2.5 p-2.5 rounded-xl border border-transparent hover:border-outline-variant hover:bg-surface-container-low text-left transition-colors cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-tertiary text-[20px]">group</span>
+                    <Users className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
                     <span className="text-xs font-semibold text-on-surface">
                       Quản lý tài khoản ({users.length})
                     </span>
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    onNavigate('content-moderation');
-                    onClose();
-                  }}
-                  className="flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-surface-container-low text-left transition-colors cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-error text-[20px]">fact_check</span>
-                  <span className="text-xs font-semibold text-on-surface">
-                    Kiểm duyệt nội dung ({moderation.length})
-                  </span>
-                </button>
+                {canModerate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onNavigate('content-moderation');
+                      onClose();
+                    }}
+                    className="flex items-center gap-2.5 p-2.5 rounded-xl border border-transparent hover:border-outline-variant hover:bg-surface-container-low text-left transition-colors cursor-pointer"
+                  >
+                    <ClipboardCheck className="w-4 h-4 text-tertiary shrink-0" aria-hidden="true" />
+                    <span className="text-xs font-semibold text-on-surface">
+                      Kiểm duyệt nội dung ({moderation.length})
+                    </span>
+                  </button>
+                )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    onNavigate('category-management');
-                    onClose();
-                  }}
-                  className="flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-surface-container-low text-left transition-colors cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-secondary text-[20px]">category</span>
-                  <span className="text-xs font-semibold text-on-surface">
-                    Danh mục dinh dưỡng ({categories.length})
-                  </span>
-                </button>
+                {canReadNutri && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onNavigate('category-management');
+                      onClose();
+                    }}
+                    className="flex items-center gap-2.5 p-2.5 rounded-xl border border-transparent hover:border-outline-variant hover:bg-surface-container-low text-left transition-colors cursor-pointer"
+                  >
+                    <Shapes className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
+                    <span className="text-xs font-semibold text-on-surface">
+                      Danh mục dinh dưỡng ({categories.length})
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
           )}
 
           {filteredCategories.length > 0 && (
             <div>
-              <p className="text-[11px] font-bold text-outline uppercase tracking-wider px-3 mb-1">
+              <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider px-2.5 mb-1.5">
                 Danh mục món chay ({filteredCategories.length})
               </p>
               <div className="space-y-1">
                 {filteredCategories.slice(0, 5).map((cat) => (
-                  <div
+                  <button
                     key={cat.id}
+                    type="button"
                     onClick={() => {
                       onNavigate('category-management');
                       onClose();
                     }}
-                    className="flex items-center justify-between p-2.5 rounded-xl hover:bg-surface-container-low cursor-pointer transition-colors"
+                    className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-surface-container-low cursor-pointer transition-colors text-left"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <span className="material-symbols-outlined text-primary text-[20px]">
-                        {cat.icon || 'restaurant'}
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-7 h-7 rounded-lg bg-surface-container-low border border-outline-variant flex items-center justify-center text-primary shrink-0">
+                        {renderIcon(cat.icon || 'restaurant', { className: 'w-4 h-4' })}
                       </span>
-                      <div>
-                        <p className="text-xs font-bold text-on-surface">{cat.name}</p>
-                        <p className="text-[11px] text-outline line-clamp-1">{cat.description}</p>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-on-surface truncate">{cat.name}</p>
+                        <p className="text-[11px] text-on-surface-variant truncate">
+                          {cat.description}
+                        </p>
                       </div>
                     </div>
-                    <span className="text-xs font-mono text-primary font-medium shrink-0">
+                    <span className="text-xs font-mono text-primary font-semibold shrink-0 tabular-nums">
                       {cat.recipeCount ?? 0} món
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -237,65 +276,72 @@ export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
 
           {canReadUsers && filteredUsers.length > 0 && (
             <div>
-              <p className="text-[11px] font-bold text-outline uppercase tracking-wider px-3 mb-1">
+              <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider px-2.5 mb-1.5">
                 Tài khoản ({filteredUsers.length})
               </p>
               <div className="space-y-1">
                 {filteredUsers.slice(0, 5).map((user) => (
-                  <div
+                  <button
                     key={user.id}
+                    type="button"
                     onClick={() => {
-                      onNavigate(user.role === 'Mod' && isSuperAdmin ? 'mod-management' : 'user-management');
+                      onNavigate(
+                        user.role === 'Mod' && isSuperAdmin
+                          ? 'mod-management'
+                          : 'user-management'
+                      );
                       onClose();
                     }}
-                    className="flex items-center justify-between p-2.5 rounded-xl hover:bg-surface-container-low cursor-pointer transition-colors"
+                    className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-surface-container-low cursor-pointer transition-colors text-left"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-7 h-7 rounded-full bg-surface-container-high flex items-center justify-center text-xs font-bold text-primary">
-                        {(user.name || 'U')[0]}
-                      </div>
-                      <div>
-                        <p className="text-xs font-bold text-on-surface">{user.name}</p>
-                        <p className="text-[11px] text-outline">{user.email}</p>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <AvatarBadge
+                        name={user.name || user.displayName || user.email}
+                        src={user.avatar}
+                        hasCustomAvatar={user.hasCustomAvatar}
+                        size="sm"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-on-surface truncate">{user.name}</p>
+                        <p className="text-[11px] text-on-surface-variant truncate">{user.email}</p>
                       </div>
                     </div>
-                    <span className="text-[11px] px-2 py-0.5 rounded bg-surface-container font-mono font-bold text-on-surface">
+                    <span className="text-[11px] px-2 py-0.5 rounded bg-surface-container font-mono font-bold text-on-surface shrink-0">
                       {user.role}
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
           )}
 
-          {filteredModeration.length > 0 && (
+          {canModerate && filteredModeration.length > 0 && (
             <div>
-              <p className="text-[11px] font-bold text-outline uppercase tracking-wider px-3 mb-1">
+              <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider px-2.5 mb-1.5">
                 Mục chờ kiểm duyệt ({filteredModeration.length})
               </p>
               <div className="space-y-1">
                 {filteredModeration.slice(0, 5).map((item) => (
-                  <div
+                  <button
                     key={item.id}
+                    type="button"
                     onClick={() => {
                       onNavigate('content-moderation');
                       onClose();
                     }}
-                    className="flex items-center justify-between p-2.5 rounded-xl hover:bg-surface-container-low cursor-pointer transition-colors"
+                    className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-surface-container-low cursor-pointer transition-colors text-left gap-3"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <span className="material-symbols-outlined text-error text-[18px]">
-                        pending_actions
-                      </span>
-                      <div>
-                        <p className="text-xs font-bold text-on-surface">{item.title}</p>
-                        <p className="text-[11px] text-outline line-clamp-1">{item.content}</p>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Clock className="w-4 h-4 text-tertiary shrink-0" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-on-surface truncate">{item.title}</p>
+                        <p className="text-[11px] text-on-surface-variant truncate">
+                          {item.content}
+                        </p>
                       </div>
                     </div>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-bold shrink-0">
-                      Chờ duyệt
-                    </span>
-                  </div>
+                    <StatusPill status="pending" size="xs" />
+                  </button>
                 ))}
               </div>
             </div>
@@ -305,7 +351,7 @@ export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
             filteredUsers.length === 0 &&
             filteredCategories.length === 0 &&
             filteredModeration.length === 0 && (
-              <div className="py-8 text-center text-outline text-xs">
+              <div className="py-8 text-center text-on-surface-variant text-xs">
                 Không tìm thấy kết quả phù hợp cho &quot;{query}&quot;
               </div>
             )}

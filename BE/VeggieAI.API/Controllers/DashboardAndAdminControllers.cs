@@ -10,7 +10,7 @@ namespace VeggieAI.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Roles = AppRoles.Staff)]
+[Authorize(Policy = ModerationPermission.QueuePolicy)]
 public class ModerationController : ControllerBase
 {
     private readonly IModerationService _moderationService;
@@ -42,6 +42,7 @@ public class ModerationController : ControllerBase
     }
 
     [HttpPost("{id}/approve")]
+    [Authorize(Policy = ModerationPermission.ApprovalPolicy)]
     public async Task<ActionResult<ApiResponse<bool>>> Approve(string id, [FromBody] ModerationActionRequest? request)
     {
         var reviewerId = GetCurrentUserId();
@@ -66,6 +67,7 @@ public class ModerationController : ControllerBase
     }
 
     [HttpPost("{id}/revision")]
+    [Authorize(Policy = ModerationPermission.ApprovalPolicy)]
     public async Task<ActionResult<ApiResponse<bool>>> RequestRevision(string id, [FromBody] ModerationActionRequest? request)
     {
         var reviewerId = GetCurrentUserId();

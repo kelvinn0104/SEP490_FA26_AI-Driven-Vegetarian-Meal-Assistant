@@ -1,313 +1,1042 @@
-import React, { useState, useEffect } from 'react';
-import { moderationApi } from '../../api';
-import { useAuth } from '../../context/AuthContext';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  SuperAdminReadOnlyBanner,
+  AlertTriangle,
+  ArrowRight,
+  ChevronRight,
+  CheckCircle2,
+  Eye,
+  FileText,
+  Flag,
+  RefreshCw,
+  ShieldAlert,
+  Utensils,
+  Video,
+  XCircle,
+} from 'lucide-react';
+import { moderationApi, recipesApi, recipeImageUrl } from '../../api';
+import { useAuth } from '../../context/AuthContext';
+import { mediaLink, postMedia } from '../../user/postData';
+import {
+  AdminPageHeader,
   ApiErrorBanner,
-} from '../../components/ui/OperationalHelpers';
+  AvatarBadge,
+  EmptyState,
+  FilterToolbar,
+  LoadingSkeleton,
+  Drawer,
+  Modal,
+  PaginationBar,
+  StatusPill,
+  SuperAdminReadOnlyBanner,
+  ToastBanner,
+} from '../../components/admin/AdminPrimitives';
+import {
+  cn,
+  formatVnNumber,
+  normalizeModerationItem,
+} from '../../utils/adminHelpers';
 
-export const ContentModerationScreen = ({ readOnly = false, onUpdatePendingCount }) => {
-  const { isSuperAdmin } = useAuth();
+const TYPE_META = {
+  recipe: { label: 'Công thức', icon: Utensils },
+  blog: { label: 'Bài viết cộng đồng', icon: FileText },
+  video: { label: 'Video', icon: Video },
+  report: { label: 'Khiếu nại', icon: Flag },
+};
+
+const PRIORITY_META = {
+  high: { label: 'Ưu tiên cao', tone: 'high' },
+  medium: { label: 'Trung bình', tone: 'medium' },
+  low: { label: 'Thấp', tone: 'low' },
+};
+
+const TARGET_TYPE_LABELS = {
+  post: 'Bài viết',
+  comment: 'Bình luận',
+  recipe: 'Công thức',
+};
+
+const PUBLISH_ERROR_CODES = new Set([
+  'RECIPE_MISSING_INSTRUCTIONS',
+  'RECIPE_MISSING_INGREDIENTS',
+  'RECIPE_MISSING_NUTRITION',
+]);
+
+function formatDateTime(value) {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function getActionErrorMessage(err, isUnlinkedRecipe) {
+  const code = err?.code;
+  if (isUnlinkedRecipe && (PUBLISH_ERROR_CODES.has(code) || err?.status === 400)) {
+    return {
+      message:
+        err?.message ||
+        'Công thức chưa đủ hướng dẫn, nguyên liệu hoặc chỉ số dinh dưỡng nên chưa thể xuất bản.',
+      needsRecipeCompletion: true,
+    };
+  }
+  if (err?.status === 409) {
+    return {
+      message: err?.message || 'Báo cáo này đã được xử lý trước đó.',
+      needsRecipeCompletion: false,
+    };
+  }
+  return {
+    message: err?.message || 'Không thể thực hiện thao tác kiểm duyệt.',
+    needsRecipeCompletion: false,
+  };
+}
+
+export const ContentModerationScreen = ({
+  readOnly = false,
+  onUpdatePendingCount,
+  onNavigate,
+}) => {
+  const { isSuperAdmin, hasPermission } = useAuth();
   const isReadOnly = readOnly || isSuperAdmin;
+  const canApprove = !isReadOnly && hasPermission('content_approve');
+  const canReject =
+    !isReadOnly && (hasPermission('content_delete') || hasPermission('content_approve'));
+  const canHandleReports =
+    !isReadOnly && (hasPermission('content_approve') || hasPermission('content_delete'));
 
-  const [viewMode, setViewMode] = useState('pending'); // 'pending' | 'history'
+  const [viewMode, setViewMode] = useState('pending'); // 'pending' | 'history' | 'reports'
   const [items, setItems] = useState([]);
   const [historyItems, setHistoryItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeTab, setActiveTab] = useState('all');
-  const [selectedItem, setSelectedItem] = useState(null);
+  const [publishBlockBanner, setPublishBlockBanner] = useState('');
+  const [toast, setToast] = useState('');
 
-  const fetchModerationData = async () => {
+  // Pending / History filters
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedItem, setSelectedItem] = useState(null);
+  const initialItemId = useRef(new URLSearchParams(window.location.search).get('item'));
+
+  // Moderation decision modal (replaces window.prompt)
+  const [decisionState, setDecisionState] = useState(null); // { item, action: 'approved' | 'rejected' | 'revision' }
+  const [decisionReason, setDecisionReason] = useState('');
+  const [decisionSubmitting, setDecisionSubmitting] = useState(false);
+  const [decisionError, setDecisionError] = useState('');
+  const [decisionNeedsRecipeLink, setDecisionNeedsRecipeLink] = useState(false);
+
+  // Staff Reports state
+  const [reportsData, setReportsData] = useState({
+    items: [],
+    totalCount: 0,
+    page: 1,
+    pageSize: 20,
+  });
+  const [reportsLoading, setReportsLoading] = useState(false);
+  const [reportsError, setReportsError] = useState('');
+  const [reportStatusFilter, setReportStatusFilter] = useState('open');
+  const [reportPage, setReportPage] = useState(1);
+  const [reportSearch, setReportSearch] = useState('');
+
+  // Report handling modal
+  const [selectedReport, setSelectedReport] = useState(null);
+  const [reportDecision, setReportDecision] = useState('resolved');
+  const [reportRemoveContent, setReportRemoveContent] = useState(false);
+  const [reportNote, setReportNote] = useState('');
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+  const [reportModalError, setReportModalError] = useState('');
+
+  const navigateToRecipeManagement = useCallback(() => {
+    if (typeof onNavigate === 'function') {
+      onNavigate('recipe-management');
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/recipe-management');
+      window.dispatchEvent(new window.PopStateEvent('popstate'));
+    }
+  }, [onNavigate]);
+
+  const fetchModerationData = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
       const [pendingRes, historyRes] = await Promise.all([
         moderationApi.getPending(),
-        moderationApi.getHistory(40),
+        moderationApi.getHistory(50),
       ]);
-      const pendingArr = Array.isArray(pendingRes) ? pendingRes : [];
-      setItems(pendingArr);
-      setHistoryItems(Array.isArray(historyRes) ? historyRes : []);
+      const normalizedPending = (Array.isArray(pendingRes) ? pendingRes : []).map(
+        normalizeModerationItem
+      );
+      const normalizedHistory = (Array.isArray(historyRes) ? historyRes : []).map(
+        normalizeModerationItem
+      );
+      setItems(normalizedPending);
+      if (initialItemId.current) {
+        const item = normalizedPending.find(({ id }) => id === initialItemId.current);
+        initialItemId.current = null;
+        if (item) setSelectedItem(item);
+        else setToast('Mục đã rời hàng đợi chờ duyệt.');
+      }
+      setHistoryItems(normalizedHistory);
       if (onUpdatePendingCount) {
-        onUpdatePendingCount(pendingArr.length);
+        onUpdatePendingCount(normalizedPending.length);
       }
     } catch (err) {
       setError(err.message || 'Không thể tải dữ liệu kiểm duyệt từ cơ sở dữ liệu.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [onUpdatePendingCount]);
+
+  const fetchReports = useCallback(
+    async (status = reportStatusFilter, page = reportPage) => {
+      try {
+        setReportsLoading(true);
+        setReportsError('');
+        const res = await moderationApi.getReports({
+          status,
+          page,
+          pageSize: 20,
+        });
+        setReportsData({
+          items: Array.isArray(res?.items) ? res.items : [],
+          totalCount: Number(res?.totalCount) || 0,
+          page: Number(res?.page) || page,
+          pageSize: Number(res?.pageSize) || 20,
+        });
+      } catch (err) {
+        setReportsError(err.message || 'Không thể tải danh sách báo cáo vi phạm.');
+      } finally {
+        setReportsLoading(false);
+      }
+    },
+    [reportStatusFilter, reportPage]
+  );
 
   useEffect(() => {
     fetchModerationData();
-  }, []);
+  }, [fetchModerationData]);
 
+  useEffect(() => {
+    if (viewMode === 'reports') fetchReports(reportStatusFilter, reportPage);
+  }, [fetchReports, reportStatusFilter, reportPage, viewMode]);
+
+  const mediaUrl = selectedItem?.mediaUrl ? recipeImageUrl(selectedItem.mediaUrl) : '';
+  const safeMedia = mediaLink(mediaUrl);
+  const video = selectedItem?.isVideo ? postMedia(mediaUrl) : null;
   const sourceList = viewMode === 'pending' ? items : historyItems;
-  const filteredItems = sourceList.filter((i) => {
-    if (activeTab === 'all') return true;
-    return i.type === activeTab;
-  });
 
-  const handleAction = async (id, newStatus) => {
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return sourceList.filter((item) => {
+      if (typeFilter !== 'all' && item.type !== typeFilter) return false;
+      if (!q) return true;
+      return (
+        String(item.title || '').toLowerCase().includes(q) ||
+        String(item.author || '').toLowerCase().includes(q) ||
+        String(item.category || '').toLowerCase().includes(q) ||
+        String(item.id || '').toLowerCase().includes(q)
+      );
+    });
+  }, [sourceList, typeFilter, searchQuery]);
+
+  const filteredReports = useMemo(() => {
+    const q = reportSearch.trim().toLowerCase();
+    if (!q) return reportsData.items;
+    return reportsData.items.filter(
+      (r) =>
+        String(r.targetPreview || '').toLowerCase().includes(q) ||
+        String(r.reason || '').toLowerCase().includes(q) ||
+        String(r.category || '').toLowerCase().includes(q) ||
+        String(r.reporterName || '').toLowerCase().includes(q) ||
+        String(r.targetType || '').toLowerCase().includes(q)
+    );
+  }, [reportsData.items, reportSearch]);
+
+  const openDecisionModal = (item, action) => {
     if (isReadOnly) return;
+    if (action === 'rejected' && !canReject) return;
+    if ((action === 'approved' || action === 'revision') && !canApprove) return;
+
+    const defaults = {
+      approved: 'Nội dung đạt chuẩn thuần chay và thông tin dinh dưỡng.',
+      rejected: 'Nội dung vi phạm tiêu chuẩn cộng đồng VeggieAI.',
+      revision: 'Vui lòng bổ sung đầy đủ hướng dẫn chế biến và định lượng nguyên liệu.',
+    };
+    setDecisionState({ item, action });
+    setDecisionReason(defaults[action] || '');
+    setDecisionError('');
+    setDecisionNeedsRecipeLink(false);
+  };
+
+  const submitModerationDecision = async (e) => {
+    e.preventDefault();
+    if (!decisionState || isReadOnly) return;
+    const { item, action } = decisionState;
+    const trimmedReason = decisionReason.trim();
+
+    if ((action === 'rejected' || action === 'revision') && !trimmedReason) {
+      setDecisionError('Vui lòng nhập lý do hoặc yêu cầu chỉnh sửa cụ thể.');
+      return;
+    }
+
     try {
-      setError('');
-      if (newStatus === 'approved') {
-        await moderationApi.approve(id, 'Nội dung đạt chuẩn thuần chay và dinh dưỡng.');
-      } else if (newStatus === 'rejected') {
-        const reason = window.prompt('Nhập lý do từ chối:', 'Nội dung vi phạm tiêu chuẩn cộng đồng.');
-        if (reason === null) return;
-        await moderationApi.reject(id, reason || 'Nội dung vi phạm tiêu chuẩn.');
-      } else if (newStatus === 'revision') {
-        const reason = window.prompt(
-          'Nhập yêu cầu cần tác giả chỉnh sửa:',
-          'Vui lòng bổ sung đầy đủ thông tin định lượng.'
+      setDecisionSubmitting(true);
+      setDecisionError('');
+      setDecisionNeedsRecipeLink(false);
+      setPublishBlockBanner('');
+
+      if (item.isUnlinkedRecipe) {
+        const targetStatus =
+          action === 'approved'
+            ? 'published'
+            : action === 'rejected'
+            ? 'hidden'
+            : 'draft';
+        await recipesApi.updateStatus(item.id, targetStatus);
+      } else if (action === 'approved') {
+        await moderationApi.approve(
+          item.id,
+          trimmedReason || 'Nội dung đạt chuẩn thuần chay và dinh dưỡng.'
         );
-        if (reason === null) return;
-        await moderationApi.requestRevision(id, reason || 'Yêu cầu bổ sung thông tin.');
+      } else if (action === 'rejected') {
+        await moderationApi.reject(item.id, trimmedReason);
+      } else {
+        await moderationApi.requestRevision(item.id, trimmedReason);
       }
 
-      if (selectedItem?.id === id) {
+      setDecisionState(null);
+      if (selectedItem?.id === item.id) {
         setSelectedItem(null);
       }
+      setToast(
+        action === 'approved'
+          ? `Đã phê duyệt "${item.title}".`
+          : action === 'rejected'
+          ? `Đã từ chối / ẩn "${item.title}".`
+          : `Đã gửi yêu cầu chỉnh sửa cho "${item.title}".`
+      );
       await fetchModerationData();
     } catch (err) {
-      setError(err.message || 'Lỗi khi xử lý kiểm duyệt.');
+      const parsed = getActionErrorMessage(err, item.isUnlinkedRecipe && action === 'approved');
+      setDecisionError(parsed.message);
+      setDecisionNeedsRecipeLink(parsed.needsRecipeCompletion);
+      if (parsed.needsRecipeCompletion) {
+        setPublishBlockBanner(parsed.message);
+      }
+    } finally {
+      setDecisionSubmitting(false);
+    }
+  };
+
+  const openReportModal = (report) => {
+    setSelectedReport(report);
+    setReportDecision(report.status === 'dismissed' ? 'dismissed' : 'resolved');
+    setReportRemoveContent(false);
+    setReportNote('');
+    setReportModalError('');
+  };
+
+  const submitReportHandle = async (e) => {
+    e.preventDefault();
+    if (!selectedReport || !canHandleReports || selectedReport.status !== 'open') return;
+    if (reportNote.length > 500) {
+      setReportModalError('Ghi chú xử lý tối đa 500 ký tự.');
+      return;
+    }
+
+    try {
+      setReportSubmitting(true);
+      setReportModalError('');
+      await moderationApi.handleReport(selectedReport.id, {
+        status: reportDecision,
+        removeContent: reportDecision === 'resolved' ? reportRemoveContent : false,
+        note: reportNote.trim() || undefined,
+      });
+      setSelectedReport(null);
+      setToast(`Đã xử lý báo cáo #${selectedReport.id}.`);
+      await fetchReports(reportStatusFilter, reportPage);
+    } catch (err) {
+      const parsed = getActionErrorMessage(err, false);
+      setReportModalError(parsed.message);
+    } finally {
+      setReportSubmitting(false);
+    }
+  };
+
+  const refreshActiveTab = () => {
+    if (viewMode === 'reports') {
+      fetchReports(reportStatusFilter, reportPage);
+    } else {
+      fetchModerationData();
     }
   };
 
   return (
-    <div className="flex flex-col w-full gap-space-lg">
+    <div className="space-y-6">
       <SuperAdminReadOnlyBanner readOnly={isReadOnly} />
-      <ApiErrorBanner error={error} onDismiss={() => setError('')} onRetry={fetchModerationData} />
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight">
-            Kiểm duyệt Nội dung & Công thức Chay
-          </h1>
-          <p className="text-xs sm:text-sm text-on-surface-variant font-medium">
-            Duyệt công thức, bài viết và lưu vết lịch sử xử lý trực tiếp vào bảng ModerationLogs.
-          </p>
-        </div>
+      <AdminPageHeader
+        title="Kiểm duyệt"
+        actions={
+          <button
+            type="button"
+            onClick={refreshActiveTab}
+            disabled={viewMode === 'reports' ? reportsLoading : loading}
+            className="h-9 px-3.5 rounded-xl border border-outline-variant bg-surface hover:bg-surface-container-low text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw
+              className={cn('w-3.5 h-3.5', (viewMode === 'reports' ? reportsLoading : loading) && 'animate-spin')}
+              aria-hidden="true"
+            />
+            <span>Làm mới</span>
+          </button>
+        }
+      />
 
-        <div className="flex items-center gap-2">
-          <div className="inline-flex p-1 rounded-xl bg-surface-container">
+      <ToastBanner message={toast} onClose={() => setToast('')} />
+      <ApiErrorBanner
+        error={viewMode === 'reports' ? reportsError : error}
+        onDismiss={() => (viewMode === 'reports' ? setReportsError('') : setError(''))}
+        onRetry={refreshActiveTab}
+      />
+
+      {publishBlockBanner && (
+        <div
+          role="alert"
+          className="p-4 rounded-2xl bg-[var(--va-warn-bg)] border border-outline-variant text-on-surface text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-tertiary shrink-0 mt-0.5" aria-hidden="true" />
+            <div>
+              <p className="font-bold">Chưa thể xuất bản công thức chưa hoàn thiện</p>
+              <p className="text-on-surface-variant mt-0.5">{publishBlockBanner}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setViewMode('pending')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                viewMode === 'pending'
-                  ? 'bg-surface-container-lowest text-primary shadow-xs'
-                  : 'text-on-surface-variant'
-              }`}
+              onClick={navigateToRecipeManagement}
+              className="h-8 px-3.5 rounded-xl bg-primary text-on-primary font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
-              Chờ duyệt ({items.length})
+              <span>Mở Kho Công thức để hoàn thiện</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
             <button
               type="button"
-              onClick={() => setViewMode('history')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                viewMode === 'history'
-                  ? 'bg-surface-container-lowest text-primary shadow-xs'
-                  : 'text-on-surface-variant'
-              }`}
+              onClick={() => setPublishBlockBanner('')}
+              className="text-on-surface-variant underline cursor-pointer"
             >
-              Lịch sử đã xử lý ({historyItems.length})
+              Ẩn
             </button>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Type Tabs */}
-      <div className="flex items-center gap-2 border-b border-surface-container-high/60 pb-1 overflow-x-auto">
+      <div className="va-tabs" role="group" aria-label="Hàng đợi kiểm duyệt">
         {[
-          { id: 'all', label: 'Tất cả' },
-          { id: 'recipe', label: 'Công thức món' },
-          { id: 'blog', label: 'Bài viết cộng đồng' },
-          { id: 'video', label: 'Video' },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setActiveTab(t.id)}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-              activeTab === t.id
-                ? 'bg-surface-container-lowest text-primary shadow-xs border border-surface-container-high'
-                : 'text-on-surface-variant hover:text-on-surface'
-            }`}
-          >
-            {t.label}
+          { id: 'pending', label: 'Chờ duyệt', count: !loading && !error ? items.length : null },
+          { id: 'history', label: 'Đã xử lý' },
+          { id: 'reports', label: 'Báo cáo' },
+        ].map(({ id, label, count }) => (
+          <button key={id} type="button" aria-pressed={viewMode === id} onClick={() => setViewMode(id)}>
+            {label}
+            {count != null && <span>{formatVnNumber(count)}</span>}
           </button>
         ))}
       </div>
 
-      {loading ? (
-        <div className="py-20 flex flex-col items-center justify-center gap-3">
-          <div className="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin"></div>
-          <span className="text-xs text-on-surface-variant">Đang tải dữ liệu kiểm duyệt...</span>
+      {viewMode === 'reports' ? (
+        <div className="space-y-4">
+          <FilterToolbar
+            search={reportSearch}
+            onSearchChange={setReportSearch}
+            searchPlaceholder="Tìm nội dung bị báo cáo, người báo cáo, lý do..."
+            filters={[
+              {
+                key: 'status',
+                label: 'Trạng thái',
+                value: reportStatusFilter,
+                defaultValue: 'open',
+                onChange: (val) => {
+                  setReportStatusFilter(val);
+                  setReportPage(1);
+                },
+                options: [
+                  { value: 'open', label: 'Đang mở (Chờ xử lý)' },
+                  { value: 'resolved', label: 'Đã xử lý' },
+                  { value: 'dismissed', label: 'Đã bỏ qua' },
+                  { value: 'all', label: 'Tất cả trạng thái' },
+                ],
+              },
+            ]}
+            resultCount={filteredReports.length}
+            onReset={() => {
+              setReportSearch('');
+              setReportStatusFilter('open');
+              setReportPage(1);
+            }}
+          />
+
+          {reportsLoading ? (
+            <LoadingSkeleton rows={5} variant="table" />
+          ) : filteredReports.length === 0 ? (
+            <div className="rounded-2xl bg-surface border border-outline-variant p-6">
+              <EmptyState
+                icon={<ShieldAlert className="w-6 h-6 text-primary" aria-hidden="true" />}
+                title="Không có báo cáo vi phạm nào"
+                description="Không tìm thấy báo cáo nào khớp với trạng thái và từ khóa đang chọn."
+              />
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredReports.map((report) => {
+                const prio = PRIORITY_META[String(report.priority || 'low').toLowerCase()] || PRIORITY_META.low;
+                return (
+                  <div
+                    key={report.id}
+                    className="rounded-2xl bg-surface border border-outline-variant p-4 sm:p-5 flex flex-col gap-3.5"
+                  >
+                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-primary">
+                            #{report.id}
+                          </span>
+                          <StatusPill status={report.status} />
+                          <StatusPill status={prio.tone} label={prio.label} />
+                          <span className="px-2 py-0.5 rounded-full bg-surface-container-low border border-outline-variant text-[11px] font-mono font-semibold text-on-surface">
+                            {TARGET_TYPE_LABELS[report.targetType] || report.targetType} #{report.targetId}
+                          </span>
+                          {report.category && (
+                            <span className="px-2 py-0.5 rounded-full bg-tertiary-container text-on-tertiary-container text-[11px] font-semibold">
+                              {report.category}
+                            </span>
+                          )}
+                        </div>
+
+                        <h3 className="text-sm sm:text-base font-semibold text-on-surface break-words">
+                          {report.targetPreview || `Đối tượng ${report.targetType} #${report.targetId}`}
+                        </h3>
+
+                        {report.reason && (
+                          <p className="text-xs text-on-surface-variant bg-surface-container-low/70 border border-outline-variant rounded-xl px-3 py-2 leading-relaxed">
+                            <span className="font-semibold text-on-surface">Lý do báo cáo:</span>{' '}
+                            {report.reason}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap lg:flex-col items-start lg:items-end gap-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+                          <span className="px-2 py-1 rounded-lg bg-surface-container-low border border-outline-variant font-semibold text-on-surface">
+                            {report.reportCount ?? 1} lượt báo cáo
+                          </span>
+                          <span className="px-2 py-1 rounded-lg bg-surface-container-low border border-outline-variant font-semibold text-primary">
+                            TrustScore: {Number(report.trustScore ?? 0).toFixed(2)}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-mono text-on-surface-variant">
+                          Tạo: {formatDateTime(report.createdAt)}
+                          {report.handledAt ? ` • Xử lý: ${formatDateTime(report.handledAt)}` : ''}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="pt-3 border-t border-outline-variant/70 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 text-xs text-on-surface-variant">
+                        <AvatarBadge name={report.reporterName || 'Người dùng'} size="sm" />
+                        <span>
+                          Người báo cáo:{' '}
+                          <b className="text-on-surface">{report.reporterName || 'Ẩn danh'}</b>
+                        </span>
+                        <span className="font-mono text-[11px] px-2 py-0.5 rounded-md bg-surface-container-low border border-outline-variant">
+                          Tuổi TK: {report.reporterAgeDays ?? 0} ngày
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => openReportModal(report)}
+                        className={cn(
+                          'h-8 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer',
+                          canHandleReports && report.status === 'open'
+                            ? 'bg-primary text-on-primary hover:bg-primary-container'
+                            : 'border border-outline-variant bg-surface-container-low text-on-surface hover:bg-surface-container'
+                        )}
+                      >
+                        <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {canHandleReports && report.status === 'open'
+                            ? 'Xử lý báo cáo'
+                            : 'Xem chi tiết'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+
+              <PaginationBar
+                page={reportsData.page}
+                pageSize={reportsData.pageSize}
+                totalCount={reportsData.totalCount}
+                onPageChange={(next) => setReportPage(next)}
+              />
+            </div>
+          )}
         </div>
       ) : (
+        /* PENDING & HISTORY TABS */
         <div className="space-y-4">
-          {filteredItems.map((item) => (
-            <div
-              key={`${item.id}-${item.reviewedAt || 'pending'}`}
-              className="rounded-2xl bg-surface-container-lowest p-5 border border-surface-container-high/50 shadow-xs flex flex-col justify-between gap-4"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded bg-primary-fixed text-on-primary-fixed-variant text-xs font-bold uppercase">
-                      {item.type}
-                    </span>
-                    <span className="text-xs text-outline font-mono">{item.submittedAt}</span>
-                    {viewMode === 'history' && item.decision && (
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                          item.decision === 'approved'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : item.decision === 'rejected'
-                            ? 'bg-error-container text-on-error-container'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        Quyết định: {item.decision} • Duyệt bởi {item.reviewedBy || 'Mod'} ({item.reviewedAt})
+          <FilterToolbar
+            search={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder="Tìm tiêu đề hoặc tác giả"
+            filters={[{
+              key: 'type',
+              label: 'Loại nội dung',
+              value: typeFilter,
+              onChange: setTypeFilter,
+              options: [
+                { value: 'all', label: 'Tất cả nội dung' },
+                { value: 'recipe', label: 'Công thức' },
+                { value: 'blog', label: 'Bài viết' },
+                { value: 'video', label: 'Video' },
+                { value: 'report', label: 'Khiếu nại' },
+              ],
+            }]}
+            resultCount={!loading && !error && (searchQuery.trim() || typeFilter !== 'all') ? filteredItems.length : undefined}
+            onReset={() => {
+              setSearchQuery('');
+              setTypeFilter('all');
+            }}
+          />
+
+          {loading ? (
+            <LoadingSkeleton rows={4} variant="table" />
+          ) : filteredItems.length === 0 ? (
+            <div className="rounded-2xl bg-surface border border-outline-variant p-6">
+              <EmptyState
+                icon={<CheckCircle2 className="w-6 h-6 text-primary" aria-hidden="true" />}
+                title={
+                  viewMode === 'pending'
+                    ? 'Không có mục chờ duyệt'
+                    : 'Chưa có quyết định kiểm duyệt'
+                }
+                description={
+                  viewMode === 'pending'
+                    ? 'Thử đổi bộ lọc để xem thêm nội dung.'
+                    : undefined
+                }
+              />
+            </div>
+          ) : (
+            <ul className="va-surface overflow-hidden divide-y divide-outline-variant">
+              {filteredItems.map((item, index) => {
+                const { label, icon: TypeIcon } = TYPE_META[item.type] || TYPE_META.recipe;
+                return (
+                  <li key={viewMode === 'history' ? `${item.id}-${index}` : item.id}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedItem(item)}
+                      aria-label={`Xem chi tiết ${item.title}`}
+                      className="flex w-full items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-surface-container-low focus-visible:outline-offset-[-2px] sm:px-4"
+                    >
+                      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-container-low text-primary">
+                        <TypeIcon className="size-4" aria-hidden="true" />
                       </span>
-                    )}
-                  </div>
-                  <h3 className="font-bold text-base sm:text-lg text-on-surface mt-1.5">
-                    {item.title}
-                  </h3>
-                  <p className="text-xs text-outline font-medium">
-                    Tác giả: <b className="text-on-surface">{item.author}</b> • Danh mục:{' '}
-                    <span className="text-primary font-semibold">{item.category}</span>
-                  </p>
-                </div>
-
-                {item.calories > 0 && (
-                  <div className="text-xs font-mono bg-surface-container-low px-3 py-2 rounded-xl border border-surface-container-high/40">
-                    <b className="text-primary">{item.calories} kcal</b> • P: {item.protein} • C: {item.carbs}
-                  </div>
-                )}
-              </div>
-
-              <p className="text-xs sm:text-sm text-on-surface-variant leading-relaxed bg-surface-container-low/40 p-3.5 rounded-xl border border-surface-container-high/30 line-clamp-3">
-                {item.content || 'Không có mô tả chi tiết.'}
-              </p>
-
-              {item.flagReason && (
-                <div className="text-xs bg-surface-container-low p-2.5 rounded-lg text-on-surface-variant">
-                  <b>Ghi chú kiểm duyệt:</b> {item.flagReason}
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-surface-container-high/40">
-                <button
-                  type="button"
-                  onClick={() => setSelectedItem(item)}
-                  className="text-xs font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  <span>Xem chi tiết nội dung</span>
-                  <span className="material-symbols-outlined text-[16px]">open_in_new</span>
-                </button>
-
-                {!isReadOnly && viewMode === 'pending' && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleAction(item.id, 'revision')}
-                      className="px-3.5 py-2 rounded-xl bg-surface-container-low text-on-surface font-semibold text-xs hover:bg-surface-container cursor-pointer"
-                    >
-                      Yêu cầu sửa
+                      <span className="min-w-0 flex-1 space-y-1">
+                        <span className="block text-sm font-semibold leading-5 break-words">{item.title}</span>
+                        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-on-surface-variant">
+                          <span>{label}</span>
+                          {item.author && <span className="min-w-0 break-words">· {item.author}</span>}
+                          {item.submittedAt && <time className="whitespace-nowrap">· {item.submittedAt.split(' ')[0]}</time>}
+                          {viewMode === 'history' && item.decision && <StatusPill status={item.decision} />}
+                        </span>
+                      </span>
+                      <ChevronRight className="size-4 shrink-0 text-outline" aria-hidden="true" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAction(item.id, 'rejected')}
-                      className="px-3.5 py-2 rounded-xl bg-error-container text-on-error-container font-semibold text-xs cursor-pointer"
-                    >
-                      Từ chối
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAction(item.id, 'approved')}
-                      className="px-4 py-2 rounded-xl bg-primary text-on-primary font-bold text-xs cursor-pointer"
-                    >
-                      Phê duyệt ngay
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-
-          {filteredItems.length === 0 && (
-            <div className="py-16 text-center rounded-2xl bg-surface-container-lowest border border-dashed border-surface-container-high p-8">
-              <span className="material-symbols-outlined text-secondary text-[48px]">task_alt</span>
-              <h3 className="font-bold text-base text-on-surface mt-2">
-                {viewMode === 'pending'
-                  ? 'Hàng đợi kiểm duyệt trống!'
-                  : 'Chưa có lịch sử kiểm duyệt nào được ghi nhận.'}
-              </h3>
-            </div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </div>
       )}
 
-      {selectedItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="w-full max-w-xl bg-surface-container-lowest rounded-2xl shadow-2xl border border-surface-container-high p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between border-b border-surface-container-high/50 pb-3">
-              <div>
-                <span className="text-xs font-mono text-primary font-bold">{selectedItem.id}</span>
-                <h3 className="font-bold text-lg text-on-surface">{selectedItem.title}</h3>
-                <p className="text-xs text-outline">
-                  Tác giả: {selectedItem.author} • {selectedItem.submittedAt}
-                </p>
-              </div>
+      <Drawer
+        isOpen={Boolean(selectedItem)}
+        onClose={() => setSelectedItem(null)}
+        title={selectedItem?.title}
+        subtitle={
+          selectedItem
+            ? `${selectedItem.id} • Tác giả: ${selectedItem.author} • ${selectedItem.submittedAt}`
+            : ''
+        }
+        footer={
+          selectedItem && (
+            <>
               <button
                 type="button"
                 onClick={() => setSelectedItem(null)}
-                className="p-1 rounded-md text-on-surface-variant hover:bg-surface-container cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
-
-            <div className="p-4 rounded-xl bg-surface-container-low text-xs sm:text-sm text-on-surface whitespace-pre-line leading-relaxed">
-              {selectedItem.content || 'Không có nội dung chi tiết.'}
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setSelectedItem(null)}
-                className="px-4 py-2 rounded-xl bg-surface-container-low text-xs font-semibold cursor-pointer"
+                className="h-9 px-4 rounded-xl border border-outline-variant bg-surface text-xs font-semibold text-on-surface hover:bg-surface-container cursor-pointer"
               >
                 Đóng
               </button>
               {!isReadOnly && viewMode === 'pending' && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => handleAction(selectedItem.id, 'rejected')}
-                    className="px-4 py-2 rounded-xl bg-error text-on-error text-xs font-bold cursor-pointer"
-                  >
-                    Từ chối
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAction(selectedItem.id, 'approved')}
-                    className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer"
-                  >
-                    Phê duyệt
-                  </button>
+                  {canApprove && (
+                    <button
+                      type="button"
+                      onClick={() => openDecisionModal(selectedItem, 'revision')}
+                      className="h-9 px-3.5 rounded-xl border border-outline-variant bg-surface-container-low text-xs font-semibold text-on-surface hover:bg-surface-container cursor-pointer"
+                    >
+                      {selectedItem.isUnlinkedRecipe ? 'Đưa về nháp' : 'Yêu cầu sửa'}
+                    </button>
+                  )}
+                  {canReject && (
+                    <button
+                      type="button"
+                      onClick={() => openDecisionModal(selectedItem, 'rejected')}
+                      className="h-9 px-4 rounded-xl bg-error text-on-error text-xs font-semibold cursor-pointer"
+                    >
+                      {selectedItem.isUnlinkedRecipe ? 'Ẩn công thức' : 'Từ chối'}
+                    </button>
+                  )}
+                  {canApprove && (
+                    <button
+                      type="button"
+                      onClick={() => openDecisionModal(selectedItem, 'approved')}
+                      className="h-9 px-4 rounded-xl bg-primary text-on-primary text-xs font-semibold cursor-pointer"
+                    >
+                      {selectedItem.isUnlinkedRecipe ? 'Xuất bản' : 'Phê duyệt'}
+                    </button>
+                  )}
                 </>
               )}
+            </>
+          )
+        }
+      >
+        {selectedItem && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2.5 py-1 rounded-full bg-surface-container-low border border-outline-variant text-xs font-semibold text-primary">
+                {(TYPE_META[selectedItem.type] || TYPE_META.recipe).label}
+              </span>
+              <span className="px-2.5 py-1 rounded-full bg-surface-container-low border border-outline-variant text-xs font-medium text-on-surface-variant">
+                {selectedItem.category}
+              </span>
+              {selectedItem.decision && <StatusPill status={selectedItem.decision} />}
+            </div>
+
+            {selectedItem.flagReason && (
+              <p className="rounded-lg bg-surface-container-low p-3 text-sm text-on-surface-variant">
+                <strong className="text-on-surface">Ghi chú</strong> · {selectedItem.flagReason}
+              </p>
+            )}
+            {selectedItem.reviewedBy && (
+              <p className="text-sm text-on-surface-variant">
+                {selectedItem.reviewedBy}{selectedItem.reviewedAt && ` · ${selectedItem.reviewedAt}`}
+              </p>
+            )}
+            {selectedItem.isUnlinkedRecipe && !isReadOnly && viewMode === 'pending' && (
+              <button type="button" className="va-button" onClick={navigateToRecipeManagement}>
+                Mở kho công thức <ArrowRight className="size-4" aria-hidden="true" />
+              </button>
+            )}
+
+            {video?.kind === 'youtube' && (
+              <iframe
+                className="aspect-video w-full rounded-lg border border-outline-variant"
+                src={video.src}
+                title={selectedItem.title}
+                allowFullScreen
+                referrerPolicy="strict-origin-when-cross-origin"
+              />
+            )}
+            {video?.kind === 'video' && (
+              <video className="max-h-72 w-full rounded-lg bg-surface-container-low" src={video.src} controls playsInline preload="metadata" />
+            )}
+            {video?.kind === 'link' && (
+              <a className="va-button" href={video.src} target="_blank" rel="noreferrer">
+                Mở video <ArrowRight className="size-4" aria-hidden="true" />
+              </a>
+            )}
+            {safeMedia && !selectedItem.isVideo && (
+              <img src={safeMedia.href} alt={selectedItem.title} className="max-h-72 w-full rounded-lg bg-surface-container-low object-contain" />
+            )}
+
+            {selectedItem.hasValidNutrition === true && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3.5 rounded-xl bg-surface-container-low border border-outline-variant text-center">
+                <div>
+                  <span className="text-[11px] text-on-surface-variant block">Năng lượng</span>
+                  <span className="font-mono font-bold text-primary text-sm">
+                    {selectedItem.calories} kcal
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-on-surface-variant block">Protein</span>
+                  <span className="font-mono font-bold text-on-surface text-sm">
+                    {selectedItem.protein || '0g'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-on-surface-variant block">Carbs</span>
+                  <span className="font-mono font-bold text-on-surface text-sm">
+                    {selectedItem.carbs || '0g'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-on-surface-variant block">Fat</span>
+                  <span className="font-mono font-bold text-on-surface text-sm">
+                    {selectedItem.fat || '0g'}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant text-xs sm:text-sm text-on-surface whitespace-pre-line leading-relaxed">
+              {selectedItem.content || 'Không có nội dung chi tiết.'}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Drawer>
+
+      {/* Moderation Decision Modal (replaces window.prompt) */}
+      <Modal
+        isOpen={Boolean(decisionState)}
+        onClose={() => !decisionSubmitting && setDecisionState(null)}
+        title={
+          decisionState?.action === 'approved'
+            ? decisionState?.item?.isUnlinkedRecipe
+              ? 'Xác nhận xuất bản công thức'
+              : 'Xác nhận phê duyệt nội dung'
+            : decisionState?.action === 'rejected'
+            ? decisionState?.item?.isUnlinkedRecipe
+              ? 'Xác nhận ẩn công thức'
+              : 'Từ chối nội dung vi phạm'
+            : decisionState?.item?.isUnlinkedRecipe
+            ? 'Chuyển công thức về bản nháp'
+            : 'Yêu cầu tác giả chỉnh sửa'
+        }
+        subtitle={decisionState?.item?.title}
+        error={decisionError}
+        size="sm"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={decisionSubmitting}
+              onClick={() => setDecisionState(null)}
+              className="h-9 px-4 rounded-xl border border-outline-variant bg-surface text-xs font-semibold text-on-surface hover:bg-surface-container cursor-pointer disabled:opacity-50"
+            >
+              Hủy
+            </button>
+            {decisionNeedsRecipeLink && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDecisionState(null);
+                  navigateToRecipeManagement();
+                }}
+                className="h-9 px-3.5 rounded-xl bg-secondary text-on-secondary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>Mở Kho Công thức để hoàn thiện</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="submit"
+              form="moderation-decision-form"
+              disabled={decisionSubmitting}
+              className={cn(
+                'h-9 px-4 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50',
+                decisionState?.action === 'rejected'
+                  ? 'bg-error text-on-error'
+                  : 'bg-primary text-on-primary hover:bg-primary-container'
+              )}
+            >
+              {decisionSubmitting ? 'Đang xử lý...' : 'Xác nhận'}
+            </button>
+          </>
+        }
+      >
+        <form id="moderation-decision-form" onSubmit={submitModerationDecision} className="space-y-3">
+          {decisionState?.item?.isUnlinkedRecipe && (
+            <div className="p-3 rounded-xl bg-surface-container-low border border-outline-variant text-xs text-on-surface-variant leading-relaxed">
+              Mục này là công thức chưa gắn bài đăng ({decisionState.item.id}). Thao tác sẽ cập nhật trực tiếp trạng thái công thức trên Kho Công thức.
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-on-surface">
+              {decisionState?.action === 'approved'
+                ? 'Ghi chú kiểm duyệt (tùy chọn)'
+                : decisionState?.action === 'rejected'
+                ? 'Lý do từ chối *'
+                : 'Nội dung cần tác giả chỉnh sửa *'}
+            </label>
+            <textarea
+              rows={3}
+              value={decisionReason}
+              onChange={(e) => setDecisionReason(e.target.value)}
+              placeholder="Nhập lý do hoặc ghi chú gửi tác giả..."
+              className="w-full p-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-xs sm:text-sm text-on-surface focus:outline-none focus:border-primary"
+            />
+          </div>
+        </form>
+      </Modal>
+
+      {/* Handle Staff Report Modal */}
+      <Modal
+        isOpen={Boolean(selectedReport)}
+        onClose={() => !reportSubmitting && setSelectedReport(null)}
+        title={selectedReport ? `Báo cáo vi phạm #${selectedReport.id}` : ''}
+        subtitle={
+          selectedReport
+            ? `${TARGET_TYPE_LABELS[selectedReport.targetType] || selectedReport.targetType} #${selectedReport.targetId} • ${selectedReport.reporterName || 'Ẩn danh'}`
+            : ''
+        }
+        error={reportModalError}
+        size="md"
+        footer={
+          selectedReport && (
+            <>
+              <button
+                type="button"
+                disabled={reportSubmitting}
+                onClick={() => setSelectedReport(null)}
+                className="h-9 px-4 rounded-xl border border-outline-variant bg-surface text-xs font-semibold text-on-surface hover:bg-surface-container cursor-pointer disabled:opacity-50"
+              >
+                Đóng
+              </button>
+              {canHandleReports && selectedReport.status === 'open' && (
+                <button
+                  type="submit"
+                  form="handle-report-form"
+                  disabled={reportSubmitting}
+                  className="h-9 px-4 rounded-xl bg-primary text-on-primary hover:bg-primary-container text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {reportSubmitting ? 'Đang lưu...' : 'Xác nhận xử lý'}
+                </button>
+              )}
+            </>
+          )
+        }
+      >
+        {selectedReport && (
+          <form id="handle-report-form" onSubmit={submitReportHandle} className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant space-y-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusPill status={selectedReport.status} />
+                <StatusPill
+                  status={selectedReport.priority || 'low'}
+                  label={(PRIORITY_META[selectedReport.priority] || PRIORITY_META.low).label}
+                />
+                <span className="font-mono text-on-surface-variant">
+                  {selectedReport.reportCount ?? 1} lượt • TrustScore:{' '}
+                  {Number(selectedReport.trustScore ?? 0).toFixed(2)} • Tuổi TK:{' '}
+                  {selectedReport.reporterAgeDays ?? 0} ngày
+                </span>
+              </div>
+              <p className="font-semibold text-on-surface">
+                {selectedReport.targetPreview || 'Không có trích đoạn nội dung.'}
+              </p>
+              {selectedReport.reason && (
+                <p className="text-on-surface-variant">
+                  <b>Lý do:</b> {selectedReport.reason}
+                </p>
+              )}
+              <p className="font-mono text-[11px] text-on-surface-variant">
+                Gửi lúc: {formatDateTime(selectedReport.createdAt)}
+                {selectedReport.handledAt
+                  ? ` • Đã xử lý: ${formatDateTime(selectedReport.handledAt)}`
+                  : ''}
+              </p>
+            </div>
+
+            {selectedReport.status !== 'open' ? (
+              <div className="p-3 rounded-xl bg-surface-container-low border border-outline-variant text-xs text-on-surface-variant">
+                Báo cáo này đã ở trạng thái <b>{selectedReport.status}</b> và không thể xử lý lại.
+              </div>
+            ) : (
+              canHandleReports && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setReportDecision('resolved')}
+                      className={cn(
+                        'p-3 rounded-xl border text-xs font-semibold text-left cursor-pointer transition-colors',
+                        reportDecision === 'resolved'
+                          ? 'bg-secondary-container text-on-secondary-container border-primary'
+                          : 'bg-surface border-outline-variant text-on-surface-variant'
+                      )}
+                    >
+                      Xác nhận vi phạm (Resolved)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReportDecision('dismissed');
+                        setReportRemoveContent(false);
+                      }}
+                      className={cn(
+                        'p-3 rounded-xl border text-xs font-semibold text-left cursor-pointer transition-colors',
+                        reportDecision === 'dismissed'
+                          ? 'bg-surface-container text-on-surface border-primary'
+                          : 'bg-surface border-outline-variant text-on-surface-variant'
+                      )}
+                    >
+                      Không vi phạm (Dismissed)
+                    </button>
+                  </div>
+
+                  {reportDecision === 'resolved' && (
+                    <label className="flex items-start gap-2.5 p-3 rounded-xl bg-error-container/60 border border-error/25 text-xs font-semibold text-on-error-container cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={reportRemoveContent}
+                        onChange={(e) => setReportRemoveContent(e.target.checked)}
+                        className="mt-0.5 accent-[var(--color-error)]"
+                      />
+                      <span>
+                        Gỡ / ẩn nội dung bị báo cáo khỏi ứng dụng và đóng các báo cáo trùng lặp đang mở
+                      </span>
+                    </label>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-semibold text-on-surface">
+                        Ghi chú gửi người báo cáo (tùy chọn)
+                      </label>
+                      <span className="text-[11px] font-mono text-on-surface-variant">
+                        {reportNote.length}/500
+                      </span>
+                    </div>
+                    <textarea
+                      rows={3}
+                      maxLength={500}
+                      value={reportNote}
+                      onChange={(e) => setReportNote(e.target.value)}
+                      placeholder="Nhập ghi chú xử lý..."
+                      className="w-full p-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-xs sm:text-sm text-on-surface focus:outline-none focus:border-primary"
+                    />
+                  </div>
+                </div>
+              )
+            )}
+          </form>
+        )}
+      </Modal>
     </div>
   );
 };

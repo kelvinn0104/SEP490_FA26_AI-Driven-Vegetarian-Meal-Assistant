@@ -1,60 +1,20 @@
 import React, { useRef, useState } from 'react';
-import { uploadsApi } from '../../api';
+import { Loader2, Upload, X } from 'lucide-react';
+import { recipeImageUrl, uploadsApi } from '../../api';
+import {
+  SuperAdminReadOnlyBanner,
+  ApiErrorBanner,
+} from '../admin/AdminPrimitives';
 
-export const SuperAdminReadOnlyBanner = ({ readOnly }) => {
-  if (!readOnly) return null;
-  return (
-    <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300/70 text-amber-900 dark:text-amber-200 text-xs flex items-center gap-2.5">
-      <span className="material-symbols-outlined text-[20px] text-amber-600 shrink-0">
-        visibility
-      </span>
-      <div>
-        <span className="font-bold">Chế độ Giám sát (SuperAdmin - Chỉ xem):</span>{' '}
-        <span>
-          Bạn đang truy cập phân hệ vận hành với quyền đọc giám sát. Các thao tác thêm, chỉnh sửa, xóa và phê duyệt nội dung do vai trò <b>Mod</b> thực hiện.
-        </span>
-      </div>
-    </div>
-  );
-};
-
-export const ApiErrorBanner = ({ error, onDismiss, onRetry }) => {
-  if (!error) return null;
-  return (
-    <div className="p-3.5 rounded-xl bg-error-container/40 border border-error/30 text-error text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
-      <div className="flex items-center gap-2">
-        <span className="material-symbols-outlined text-[18px]">error</span>
-        <span>{error}</span>
-      </div>
-      <div className="flex items-center gap-2">
-        {onRetry && (
-          <button
-            type="button"
-            onClick={onRetry}
-            className="px-2.5 py-1 rounded-lg bg-error text-on-error font-bold cursor-pointer"
-          >
-            Thử lại
-          </button>
-        )}
-        {onDismiss && (
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="underline cursor-pointer"
-          >
-            Đóng
-          </button>
-        )}
-      </div>
-    </div>
-  );
-};
+export { SuperAdminReadOnlyBanner, ApiErrorBanner };
+export const ReadOnlyBanner = SuperAdminReadOnlyBanner;
 
 export const ImageUploadField = ({
   label,
   value,
   onChange,
   placeholder = 'https://... hoặc tải tệp ảnh từ máy',
+  disabled = false,
 }) => {
   const fileInputRef = useRef(null);
   const [uploading, setUploading] = useState(false);
@@ -78,19 +38,32 @@ export const ImageUploadField = ({
     }
   };
 
+  const previewSrc = value ? recipeImageUrl(value) : '';
+
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       {label && (
-        <label className="block text-xs font-bold text-on-surface">{label}</label>
+        <label className="block text-xs font-semibold text-on-surface">{label}</label>
       )}
       <div className="flex items-center gap-2">
         <input
           type="text"
+          disabled={disabled}
           value={value || ''}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className="flex-1 h-9 px-3 rounded-xl bg-surface-container-low border border-surface-container-high text-xs text-on-surface font-mono focus:outline-none focus:border-primary"
+          className="flex-1 h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-xs text-on-surface font-mono focus:outline-none focus:border-primary disabled:opacity-60"
         />
+        {value && !disabled && (
+          <button
+            type="button"
+            onClick={() => onChange('')}
+            aria-label="Xóa đường dẫn ảnh"
+            className="h-9 w-9 rounded-xl border border-outline-variant bg-surface-container-low hover:bg-surface-container text-on-surface-variant flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        )}
         <input
           ref={fileInputRef}
           type="file"
@@ -100,14 +73,30 @@ export const ImageUploadField = ({
         />
         <button
           type="button"
-          disabled={uploading}
+          disabled={uploading || disabled}
           onClick={() => fileInputRef.current?.click()}
-          className="h-9 px-3 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-bold flex items-center gap-1 shrink-0 disabled:opacity-50 cursor-pointer"
+          className="h-9 px-3 rounded-xl border border-outline-variant bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-semibold flex items-center gap-1.5 shrink-0 disabled:opacity-50 cursor-pointer"
         >
-          <span className="material-symbols-outlined text-[16px]">upload</span>
+          {uploading ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+          )}
           <span>{uploading ? 'Đang tải...' : 'Tải ảnh'}</span>
         </button>
       </div>
+      {previewSrc && (
+        <div className="pt-1">
+          <img
+            src={previewSrc}
+            alt="Xem trước"
+            className="h-16 w-24 object-cover rounded-lg border border-outline-variant bg-surface-container-low"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+            }}
+          />
+        </div>
+      )}
       {uploadErr && <p className="text-[11px] text-error font-medium">{uploadErr}</p>}
     </div>
   );

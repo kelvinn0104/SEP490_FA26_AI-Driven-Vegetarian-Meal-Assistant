@@ -3,9 +3,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
+using VeggieAI.API;
 using VeggieAI.API.Middlewares;
 using VeggieAI.Model.Constants;
 using VeggieAI.Repository.Data;
@@ -270,6 +272,7 @@ builder.Services.AddAuthentication(options =>
         }
     };
 });
+builder.Services.AddScoped<IAuthorizationHandler, ModerationPermissionHandler>();
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy(RoleConstants.SuperAdminOnlyPolicy, policy =>
@@ -292,6 +295,10 @@ builder.Services.AddAuthorization(options =>
 
     options.AddPolicy(RoleConstants.AuthenticatedUserPolicy, policy =>
         policy.RequireAuthenticatedUser());
+    options.AddPolicy(ModerationPermission.QueuePolicy, policy =>
+        policy.RequireAuthenticatedUser().AddRequirements(new ModerationPermission(ApprovalRequired: false)));
+    options.AddPolicy(ModerationPermission.ApprovalPolicy, policy =>
+        policy.RequireAuthenticatedUser().AddRequirements(new ModerationPermission(ApprovalRequired: true)));
 });
 
 // 5. CORS Configuration

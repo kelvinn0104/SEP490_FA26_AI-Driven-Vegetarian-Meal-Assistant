@@ -1,19 +1,20 @@
-import React from "react";
-import { Sidebar } from "./components/layout/Sidebar";
-import { Header } from "./components/layout/Header";
-import { SearchModal } from "./components/ui/SearchModal";
-import { AgentModal } from "./components/ui/AgentModal";
-import { DocModal } from "./components/ui/DocModal";
+import React, { useState } from 'react';
+import { Sidebar } from './components/layout/Sidebar';
+import { Header } from './components/layout/Header';
+import { SearchModal } from './components/ui/SearchModal';
+import { DocModal } from './components/ui/DocModal';
+import { LoadingSkeleton } from './components/admin/AdminPrimitives';
+import { cn } from './utils/adminHelpers';
 
 // Admin & Mod screens
-import { DashboardScreen } from "./pages/DashboardScreen";
+import { DashboardScreen } from './pages/DashboardScreen';
 import {
   UserManagementScreen,
   AiMonitoringScreen,
   RoleManagementScreen,
   SystemSettingsScreen,
   SystemLogsScreen,
-} from "./pages/admin";
+} from './pages/admin';
 import {
   CategoryManagementScreen,
   ContentModerationScreen,
@@ -21,14 +22,18 @@ import {
   IngredientManagementScreen,
   VeganChallengeManagementScreen,
   VeganProductScannerScreen,
-} from "./pages/mod";
-import { FeedbackManagementScreen } from "./pages/FeedbackManagementScreen";
-import { NutritionAnalyticsScreen } from "./pages/NutritionAnalyticsScreen";
-import { BroadcastNotificationScreen } from "./pages/BroadcastNotificationScreen";
-import { RewardManagementScreen } from "./pages/RewardManagementScreen";
+} from './pages/mod';
+import { FeedbackManagementScreen } from './pages/FeedbackManagementScreen';
+import { NutritionAnalyticsScreen } from './pages/NutritionAnalyticsScreen';
+import { BroadcastNotificationScreen } from './pages/BroadcastNotificationScreen';
+import { RewardManagementScreen } from './pages/RewardManagementScreen';
 
-import "./index.css";
-import "./admin-fonts.css";
+import './index.css';
+import './admin-fonts.css';
+
+const THEME_STORAGE_KEY = 'veggie:admin-theme';
+const SIDEBAR_STORAGE_KEY = 'veggie:admin-sidebar-collapsed';
+
 export default function AdminView({
   currentScreen,
   handleNavigate,
@@ -40,14 +45,54 @@ export default function AdminView({
   currentUser,
   handleLogout,
   setIsSearchOpen,
-  setIsAgentModalOpen,
   setPendingCount,
   isSearchOpen,
-  isAgentModalOpen,
   isDocModalOpen,
 }) {
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleTheme = () => {
+    setTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {}
+      return next;
+    });
+  };
+
+  const handleToggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const isSuperAdminReadOnly = userRole === 'admin' || userRole === 'SuperAdmin';
+
   return (
-    <div className="min-h-screen bg-background text-on-surface antialiased flex flex-col font-sans select-none sm:select-auto">
+    <div
+      data-theme={theme}
+      className={cn('va-shell min-h-screen bg-background text-on-surface antialiased font-sans', sidebarCollapsed && 'va-shell-collapsed')}
+    >
+      <a href="#staff-main" className="va-skip-link">Đến nội dung chính</a>
       <Sidebar
         currentScreen={currentScreen}
         onNavigate={handleNavigate}
@@ -56,80 +101,85 @@ export default function AdminView({
         isOpenMobile={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         onOpenDocModal={() => setIsDocModalOpen(true)}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={handleToggleSidebar}
       />
 
-      <div className="pl-0 lg:pl-[260px] flex-1 flex flex-col transition-all">
+      <div className="va-workspace min-w-0 flex flex-col">
         <Header
           currentScreen={currentScreen}
           userRole={userRole}
           currentUser={
-            currentUser || { name: "Admin", email: "admin@veggie.vn" }
+            currentUser || { name: 'Admin', email: 'admin@veggie.vn' }
           }
           onNavigate={handleNavigate}
           onLogout={handleLogout}
           onOpenSearch={() => setIsSearchOpen(true)}
-          onOpenAgentModal={() => setIsAgentModalOpen(true)}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
         />
 
-        <main className="relative pt-20 px-space-md lg:px-space-lg pb-space-2xl w-full max-w-[1600px] mx-auto min-h-[calc(100vh-4rem)]">
-          {currentScreen === "dashboard" && (
-            <DashboardScreen
-              onNavigate={handleNavigate}
-              onOpenAgentModal={() => setIsAgentModalOpen(true)}
-              pendingCount={pendingCount}
-              userRole={userRole}
-            />
+        <main id="staff-main" tabIndex={-1} className="va-main relative px-4 sm:px-6 lg:px-8 pb-12 w-full max-w-[1560px] mx-auto">
+          {currentScreen === 'loading-permissions' && (
+            <div className="space-y-6 py-4">
+              <LoadingSkeleton rows={4} variant="cards" />
+              <LoadingSkeleton rows={5} variant="table" />
+            </div>
           )}
 
-          {currentScreen === "user-management" && <UserManagementScreen mode="users" />}
-          {currentScreen === "mod-management" && <UserManagementScreen mode="mods" />}
-          {currentScreen === "role-management" && <RoleManagementScreen />}
-          {currentScreen === "system-settings" && <SystemSettingsScreen />}
-          {currentScreen === "system-logs" && <SystemLogsScreen />}
-          {currentScreen === "ai-model-monitoring" && <AiMonitoringScreen />}
-
-          {currentScreen === "category-management" && (
-            <CategoryManagementScreen readOnly={userRole === 'admin' || userRole === 'SuperAdmin'} />
+          {currentScreen === 'dashboard' && (
+            <DashboardScreen onNavigate={handleNavigate} pendingCount={pendingCount} />
           )}
 
-          {currentScreen === "ingredient-management" && (
-            <IngredientManagementScreen readOnly={userRole === 'admin' || userRole === 'SuperAdmin'} />
+          {currentScreen === 'user-management' && <UserManagementScreen mode="users" />}
+          {currentScreen === 'mod-management' && <UserManagementScreen mode="mods" />}
+          {currentScreen === 'role-management' && <RoleManagementScreen />}
+          {currentScreen === 'system-settings' && <SystemSettingsScreen />}
+          {currentScreen === 'system-logs' && <SystemLogsScreen />}
+          {currentScreen === 'ai-model-monitoring' && <AiMonitoringScreen />}
+
+          {currentScreen === 'category-management' && (
+            <CategoryManagementScreen readOnly={isSuperAdminReadOnly} />
           )}
 
-          {currentScreen === "content-moderation" && (
+          {currentScreen === 'ingredient-management' && (
+            <IngredientManagementScreen readOnly={isSuperAdminReadOnly} />
+          )}
+
+          {currentScreen === 'content-moderation' && (
             <ContentModerationScreen
-              readOnly={userRole === 'admin' || userRole === 'SuperAdmin'}
-              onUpdatePendingCount={(count) => setPendingCount(count)}
+              readOnly={isSuperAdminReadOnly}
+              onUpdatePendingCount={setPendingCount}
             />
           )}
 
-          {currentScreen === "recipe-management" && (
-            <RecipeManagementScreen readOnly={userRole === 'admin' || userRole === 'SuperAdmin'} />
+          {currentScreen === 'recipe-management' && (
+            <RecipeManagementScreen readOnly={isSuperAdminReadOnly} />
           )}
 
-          {currentScreen === "challenge-management" && (
-            <VeganChallengeManagementScreen readOnly={userRole === 'admin' || userRole === 'SuperAdmin'} />
+          {currentScreen === 'challenge-management' && (
+            <VeganChallengeManagementScreen readOnly={isSuperAdminReadOnly} />
           )}
 
-          {currentScreen === "product-scanner" && (
-            <VeganProductScannerScreen readOnly={userRole === 'admin' || userRole === 'SuperAdmin'} />
+          {currentScreen === 'product-scanner' && (
+            <VeganProductScannerScreen readOnly={isSuperAdminReadOnly} />
           )}
 
-          {currentScreen === "feedback-management" && (
-            <FeedbackManagementScreen readOnly={userRole === 'admin' || userRole === 'SuperAdmin'} userRole={userRole} />
+          {currentScreen === 'feedback-management' && (
+            <FeedbackManagementScreen readOnly={isSuperAdminReadOnly} userRole={userRole} />
           )}
 
-          {currentScreen === "nutrition-analytics" && (
-            <NutritionAnalyticsScreen readOnly={userRole === 'admin' || userRole === 'SuperAdmin'} userRole={userRole} />
+          {currentScreen === 'nutrition-analytics' && (
+            <NutritionAnalyticsScreen readOnly={isSuperAdminReadOnly} userRole={userRole} />
           )}
 
-          {currentScreen === "broadcast-notification" && (
-            <BroadcastNotificationScreen readOnly={userRole === 'admin' || userRole === 'SuperAdmin'} />
+          {currentScreen === 'broadcast-notification' && (
+            <BroadcastNotificationScreen readOnly={isSuperAdminReadOnly} />
           )}
 
-          {currentScreen === "reward-management" && (
-            <RewardManagementScreen readOnly={userRole === 'admin' || userRole === 'SuperAdmin'} />
+          {currentScreen === 'reward-management' && (
+            <RewardManagementScreen readOnly={isSuperAdminReadOnly} />
           )}
         </main>
       </div>
@@ -139,11 +189,6 @@ export default function AdminView({
         onClose={() => setIsSearchOpen(false)}
         onNavigate={handleNavigate}
         userRole={userRole}
-      />
-
-      <AgentModal
-        isOpen={isAgentModalOpen}
-        onClose={() => setIsAgentModalOpen(false)}
       />
 
       <DocModal

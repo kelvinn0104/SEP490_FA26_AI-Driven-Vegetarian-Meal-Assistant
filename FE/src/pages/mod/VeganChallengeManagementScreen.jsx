@@ -1,11 +1,64 @@
-import React, { useState, useEffect } from 'react';
-import { challengesApi } from '../../api';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  Award,
+  ClipboardCheck,
+  Edit3,
+  Plus,
+  PlusCircle,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { challengesApi, recipeImageUrl } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import {
-  SuperAdminReadOnlyBanner,
+  ActionIcon,
+  AdminPageHeader,
   ApiErrorBanner,
-  ImageUploadField,
-} from '../../components/ui/OperationalHelpers';
+  AvatarBadge,
+  ConfirmDialog,
+  EmptyState,
+  FilterToolbar,
+  LoadingSkeleton,
+  SectionSwitch,
+  Modal,
+  StatusPill,
+  SuperAdminReadOnlyBanner,
+  ToastBanner,
+  renderIcon,
+} from '../../components/admin/AdminPrimitives';
+import { ImageUploadField } from '../../components/ui/OperationalHelpers';
+import { cn, formatVnNumber } from '../../utils/adminHelpers';
+
+const BADGE_ICON_OPTIONS = [
+  { key: 'military_tech', label: 'Huy chương' },
+  { key: 'emoji_events', label: 'Cúp Vàng' },
+  { key: 'eco', label: 'Lá Xanh' },
+  { key: 'spa', label: 'Mầm Sống' },
+  { key: 'fitness_center', label: 'Thể Hình' },
+  { key: 'bolt', label: 'Năng Lượng' },
+  { key: 'star', label: 'Ngôi Sao' },
+  { key: 'auto_awesome', label: 'Tinh Túy' },
+];
+
+const CHALLENGE_STATUS_LABELS = {
+  active: 'Đang diễn ra',
+  upcoming: 'Sắp mở',
+  completed: 'Đã kết thúc',
+  draft: 'Bản nháp',
+};
+
+const DIFFICULTY_LABELS = {
+  easy: 'Dễ tiếp cận',
+  medium: 'Trung bình',
+  hard: 'Nâng cao',
+};
+
+const CHECKIN_STATUS_LABELS = {
+  pending: 'Chờ duyệt',
+  approved: 'Đã duyệt',
+  rejected: 'Từ chối',
+};
 
 export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
   const { isSuperAdmin } = useAuth();
@@ -22,6 +75,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [toast, setToast] = useState(null);
 
   const [mainTab, setMainTab] = useState('challenges');
   const [challengeStatusFilter, setChallengeStatusFilter] = useState('all');
@@ -30,8 +84,10 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
   const [checkinStatusFilter, setCheckinStatusFilter] = useState('pending');
   const [searchQuery, setSearchQuery] = useState('');
 
+  // Create / Edit Challenge Modal
   const [isChallengeModalOpen, setIsChallengeModalOpen] = useState(false);
   const [editingChallenge, setEditingChallenge] = useState(null);
+  const [challengeModalError, setChallengeModalError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [formTitle, setFormTitle] = useState('');
@@ -47,11 +103,18 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
   const [newTaskInput, setNewTaskInput] = useState('');
   const [formNutritionistNote, setFormNutritionistNote] = useState('');
 
+  // Check-in Review Modal
   const [selectedCheckin, setSelectedCheckin] = useState(null);
   const [reviewDecision, setReviewDecision] = useState('approved');
   const [reviewComment, setReviewComment] = useState('');
+  const [reviewError, setReviewError] = useState('');
 
-  const fetchData = async () => {
+  // Delete Challenge ConfirmDialog
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
+  const fetchData = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
@@ -60,28 +123,48 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
           status: challengeStatusFilter !== 'all' ? challengeStatusFilter : undefined,
           category: categoryFilter !== 'all' ? categoryFilter : undefined,
           difficulty: difficultyFilter !== 'all' ? difficultyFilter : undefined,
-          search: searchQuery || undefined,
         }),
         challengesApi.getStats(),
         challengesApi.getCheckinsQueue({
           status: checkinStatusFilter !== 'all' ? checkinStatusFilter : undefined,
-          search: searchQuery || undefined,
         }),
       ]);
 
-      setChallenges(challengeList || []);
+      setChallenges(Array.isArray(challengeList) ? challengeList : []);
       if (statData) setStats(statData);
-      setCheckins(checkinList || []);
+      setCheckins(Array.isArray(checkinList) ? checkinList : []);
     } catch (err) {
       setError(err.message || 'Không thể tải dữ liệu thử thách lối sống chay.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [challengeStatusFilter, categoryFilter, difficultyFilter, checkinStatusFilter]);
 
   useEffect(() => {
     fetchData();
-  }, [mainTab, challengeStatusFilter, categoryFilter, difficultyFilter, checkinStatusFilter]);
+  }, [fetchData]);
+
+  const visibleChallenges = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return challenges;
+    return challenges.filter(
+      (c) =>
+        (c.title || '').toLowerCase().includes(q) ||
+        (c.description || '').toLowerCase().includes(q) ||
+        (c.badgeName || '').toLowerCase().includes(q)
+    );
+  }, [challenges, searchQuery]);
+
+  const visibleCheckins = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return checkins;
+    return checkins.filter(
+      (c) =>
+        (c.mealTitle || '').toLowerCase().includes(q) ||
+        (c.userName || '').toLowerCase().includes(q) ||
+        (c.challengeTitle || '').toLowerCase().includes(q)
+    );
+  }, [checkins, searchQuery]);
 
   const handleOpenCreate = () => {
     if (isReadOnly) return;
@@ -96,46 +179,66 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
     setFormBannerUrl('');
     setFormStatus('active');
     setFormTasks(['Ăn 100% bữa ăn thuần thực vật', 'Đảm bảo nguồn đạm thực vật chính']);
+    setNewTaskInput('');
     setFormNutritionistNote('');
+    setChallengeModalError('');
     setIsChallengeModalOpen(true);
   };
 
   const handleOpenEdit = (challenge) => {
     if (isReadOnly) return;
     setEditingChallenge(challenge);
-    setFormTitle(challenge.title);
+    setFormTitle(challenge.title || '');
     setFormDescription(challenge.description || '');
     setFormDurationDays(challenge.durationDays || 7);
     setFormCategory(challenge.category || 'beginner');
     setFormDifficulty(challenge.difficulty || 'easy');
-    setFormBadgeName(challenge.badgeName || 'Mầm Xanh');
+    setFormBadgeName(challenge.badgeName || 'Hiệp Sĩ Thực Dưỡng');
     setFormBadgeIcon(challenge.badgeIcon || 'military_tech');
     setFormBannerUrl(challenge.bannerUrl || '');
     setFormStatus(challenge.status || 'active');
-    setFormTasks(challenge.dailyTasks ? [...challenge.dailyTasks] : []);
+    setFormTasks(Array.isArray(challenge.dailyTasks) ? [...challenge.dailyTasks] : []);
+    setNewTaskInput('');
     setFormNutritionistNote(challenge.nutritionistNote || '');
+    setChallengeModalError('');
     setIsChallengeModalOpen(true);
   };
 
   const handleSaveChallenge = async (e) => {
     e.preventDefault();
-    if (isReadOnly || !formTitle.trim()) return;
+    if (isReadOnly) return;
+
+    if (!formTitle.trim()) {
+      setChallengeModalError('Tiêu đề thử thách không được để trống.');
+      return;
+    }
+
+    const parsedDays = Number(formDurationDays);
+    if (!Number.isInteger(parsedDays) || parsedDays < 3 || parsedDays > 90) {
+      setChallengeModalError('Thời lượng thử thách phải là số nguyên từ 3 đến 90 ngày.');
+      return;
+    }
+
+    if (!formBadgeName.trim()) {
+      setChallengeModalError('Tên huy hiệu hoàn thành không được để trống.');
+      return;
+    }
 
     try {
       setIsSubmitting(true);
-      setError('');
+      setChallengeModalError('');
       const payload = {
         title: formTitle.trim(),
         description: formDescription.trim(),
-        durationDays: parseInt(formDurationDays, 10) || 7,
+        durationDays: parsedDays,
         category: formCategory,
         difficulty: formDifficulty,
         badgeName: formBadgeName.trim(),
-        badgeIcon: formBadgeIcon.trim(),
+        badgeIcon: formBadgeIcon.trim() || 'military_tech',
         bannerUrl: formBannerUrl.trim() || null,
         status: formStatus,
         dailyTasks: formTasks,
-        nutritionistNote: formNutritionistNote.trim(),
+        nutritionistNote: formNutritionistNote.trim() || null,
       };
 
       if (editingChallenge) {
@@ -146,22 +249,33 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
 
       setIsChallengeModalOpen(false);
       await fetchData();
+      setToast({
+        message: editingChallenge
+          ? 'Đã cập nhật chiến dịch thử thách.'
+          : 'Đã tạo chiến dịch thử thách mới.',
+        tone: 'success',
+      });
     } catch (err) {
-      setError(err.message || 'Lỗi khi lưu chiến dịch thử thách.');
+      setChallengeModalError(err.message || 'Lỗi khi lưu chiến dịch thử thách.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleDeleteChallenge = async (challenge) => {
-    if (isReadOnly) return;
-    if (!window.confirm(`Xóa chiến dịch thử thách "${challenge.title}"?`)) return;
+  const handleConfirmDelete = async () => {
+    if (isReadOnly || !deleteTarget) return;
     try {
-      setError('');
-      await challengesApi.deleteChallenge(challenge.id);
+      setDeleting(true);
+      setDeleteError('');
+      await challengesApi.deleteChallenge(deleteTarget.id);
+      const title = deleteTarget.title;
+      setDeleteTarget(null);
       await fetchData();
+      setToast({ message: `Đã xóa thử thách "${title}".`, tone: 'success' });
     } catch (err) {
-      setError(err.message || 'Không thể xóa thử thách.');
+      setDeleteError(err.message || 'Không thể xóa thử thách.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -171,15 +285,19 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
 
     try {
       setIsSubmitting(true);
-      setError('');
+      setReviewError('');
       await challengesApi.reviewCheckin(selectedCheckin.id, {
         decision: reviewDecision,
-        nutritionistComment: reviewComment.trim(),
+        nutritionistComment: reviewComment.trim() || null,
       });
       setSelectedCheckin(null);
       await fetchData();
+      setToast({
+        message: `Đã thẩm định check-in ngày ${selectedCheckin.dayNumber} của ${selectedCheckin.userName}.`,
+        tone: 'success',
+      });
     } catch (err) {
-      setError(err.message || 'Lỗi khi thẩm định check-in.');
+      setReviewError(err.message || 'Lỗi khi thẩm định check-in.');
     } finally {
       setIsSubmitting(false);
     }
@@ -188,479 +306,650 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
   return (
     <div className="space-y-6">
       <SuperAdminReadOnlyBanner readOnly={isReadOnly} />
+
+      <AdminPageHeader
+        title="Thử thách"
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={fetchData}
+              disabled={loading}
+              className="h-9 px-3.5 rounded-xl border border-outline-variant bg-surface hover:bg-surface-container text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              <span>Làm mới</span>
+            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={handleOpenCreate}
+                className="h-9 px-4 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <PlusCircle className="w-4 h-4" aria-hidden="true" />
+                <span>Thiết lập Thử thách Mới</span>
+              </button>
+            )}
+          </>
+        }
+      />
+
+      {toast && (
+        <ToastBanner
+          message={toast.message}
+          tone={toast.tone}
+          onClose={() => setToast(null)}
+        />
+      )}
+
       <ApiErrorBanner error={error} onDismiss={() => setError('')} onRetry={fetchData} />
 
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-linear-to-r from-emerald-900/10 via-emerald-800/5 to-transparent p-6 rounded-2xl border border-emerald-500/20">
-        <div>
-          <h1 className="text-2xl font-bold text-on-surface tracking-tight">
-            Quản Lý Thử Thách Lối Sống Thuần Chay (Vegan Challenge)
-          </h1>
-          <p className="text-sm text-on-surface-variant mt-1 max-w-3xl">
-            Quản lý chiến dịch thử thách, tiến độ tham gia và duyệt check-in mâm cơm hàng ngày trên bảng VeganChallenge & ChallengeCheckin.
-          </p>
-        </div>
+      <SectionSwitch
+        label="Thử thách và bài check-in"
+        selected={mainTab}
+        onSelect={setMainTab}
+        items={[
+          { id: 'challenges', label: 'Thử thách' },
+          { id: 'checkins', label: 'Bài check-in', count: !loading && !error ? stats.pendingCheckins : null },
+        ]}
+      />
 
-        {!isReadOnly && (
-          <button
-            onClick={handleOpenCreate}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-on-primary font-semibold text-sm hover:opacity-90 cursor-pointer shrink-0"
-          >
-            <span className="material-symbols-outlined text-[20px]">add_circle</span>
-            <span>Thiết Lập Thử Thách Mới</span>
-          </button>
-        )}
-      </div>
-
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container-high/60 shadow-xs">
-          <div className="text-xs font-medium text-on-surface-variant uppercase">Đang hoạt động</div>
-          <div className="text-2xl font-bold text-on-surface mt-1 font-mono">
-            {stats.activeChallenges} / {stats.totalChallenges}
-          </div>
-        </div>
-        <div className="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container-high/60 shadow-xs">
-          <div className="text-xs font-medium text-on-surface-variant uppercase">Lượt tham gia</div>
-          <div className="text-2xl font-bold text-on-surface mt-1 font-mono">
-            {(stats.totalParticipants || 0).toLocaleString('vi-VN')}
-          </div>
-        </div>
-        <div className="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container-high/60 shadow-xs">
-          <div className="text-xs font-medium text-on-surface-variant uppercase">Check-in chờ duyệt</div>
-          <div className="text-2xl font-bold text-amber-600 mt-1 font-mono">
-            {stats.pendingCheckins || 0}
-          </div>
-        </div>
-        <div className="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container-high/60 shadow-xs">
-          <div className="text-xs font-medium text-on-surface-variant uppercase">Tỷ lệ hoàn thành</div>
-          <div className="text-2xl font-bold text-emerald-600 mt-1 font-mono">
-            {stats.avgCompletionRate || 0}%
-          </div>
-        </div>
-      </div>
-
-      <div className="flex border-b border-surface-container-high">
-        <button
-          onClick={() => setMainTab('challenges')}
-          className={`px-5 py-3 border-b-2 text-sm font-semibold cursor-pointer ${
-            mainTab === 'challenges'
-              ? 'border-primary text-primary'
-              : 'border-transparent text-on-surface-variant'
-          }`}
-        >
-          Danh Sách Thử Thách ({challenges.length})
-        </button>
-        <button
-          onClick={() => setMainTab('checkins')}
-          className={`px-5 py-3 border-b-2 text-sm font-semibold cursor-pointer ${
-            mainTab === 'checkins'
-              ? 'border-primary text-primary'
-              : 'border-transparent text-on-surface-variant'
-          }`}
-        >
-          Hàng Đợi Check-in ({checkins.length})
-        </button>
-      </div>
-
-      <div className="bg-surface-container-lowest p-4 rounded-xl border border-surface-container-high/60 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            fetchData();
-          }}
-          className="flex-1 min-w-[240px]"
-        >
-          <input
-            type="text"
-            placeholder="Tìm kiếm thử thách hoặc thành viên check-in..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full px-4 py-2 text-xs bg-surface rounded-lg border border-surface-container-high"
-          />
-        </form>
-
-        {mainTab === 'challenges' ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={challengeStatusFilter}
-              onChange={(e) => setChallengeStatusFilter(e.target.value)}
-              className="text-xs px-3 py-2 bg-surface rounded-lg border border-surface-container-high cursor-pointer"
-            >
-              <option value="all">Mọi trạng thái</option>
-              <option value="active">Đang diễn ra</option>
-              <option value="upcoming">Sắp mở</option>
-              <option value="completed">Đã kết thúc</option>
-              <option value="draft">Bản nháp</option>
-            </select>
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="text-xs px-3 py-2 bg-surface rounded-lg border border-surface-container-high cursor-pointer"
-            >
-              <option value="all">Mọi danh mục</option>
-              <option value="beginner">Khởi đầu Chay</option>
-              <option value="fitness">Đạm Cao & Thể Thao</option>
-              <option value="detox">Thanh lọc Xanh</option>
-              <option value="sugar_free">Giảm Đường</option>
-            </select>
-            <select
-              value={difficultyFilter}
-              onChange={(e) => setDifficultyFilter(e.target.value)}
-              className="text-xs px-3 py-2 bg-surface rounded-lg border border-surface-container-high cursor-pointer"
-            >
-              <option value="all">Mọi độ khó</option>
-              <option value="easy">Dễ</option>
-              <option value="medium">Trung bình</option>
-              <option value="hard">Nâng cao</option>
-            </select>
-          </div>
-        ) : (
-          <select
-            value={checkinStatusFilter}
-            onChange={(e) => setCheckinStatusFilter(e.target.value)}
-            className="text-xs px-3 py-2 bg-surface rounded-lg border border-surface-container-high cursor-pointer"
-          >
-            <option value="all">Tất cả</option>
-            <option value="pending">Chờ duyệt</option>
-            <option value="approved">Đã duyệt</option>
-            <option value="rejected">Từ chối</option>
-          </select>
-        )}
-      </div>
+      <FilterToolbar
+        search={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Tìm thử thách hoặc thành viên"
+        filters={
+          mainTab === 'challenges'
+            ? [
+                {
+                  key: 'status',
+                  label: 'Trạng thái',
+                  value: challengeStatusFilter,
+                  onChange: setChallengeStatusFilter,
+                  options: [
+                    { value: 'all', label: 'Mọi trạng thái' },
+                    { value: 'active', label: 'Đang diễn ra' },
+                    { value: 'upcoming', label: 'Sắp mở' },
+                    { value: 'completed', label: 'Đã kết thúc' },
+                    { value: 'draft', label: 'Bản nháp' },
+                  ],
+                },
+                {
+                  key: 'category',
+                  label: 'Danh mục',
+                  value: categoryFilter,
+                  onChange: setCategoryFilter,
+                  options: [
+                    { value: 'all', label: 'Mọi danh mục' },
+                    { value: 'beginner', label: 'Khởi đầu Chay' },
+                    { value: 'fitness', label: 'Đạm Cao & Thể Thao' },
+                    { value: 'detox', label: 'Thanh lọc Xanh' },
+                    { value: 'sugar_free', label: 'Giảm Đường' },
+                    { value: 'habit', label: 'Thói quen Sống khỏe' },
+                  ],
+                },
+                {
+                  key: 'difficulty',
+                  label: 'Độ khó',
+                  value: difficultyFilter,
+                  onChange: setDifficultyFilter,
+                  options: [
+                    { value: 'all', label: 'Mọi độ khó' },
+                    { value: 'easy', label: 'Dễ tiếp cận' },
+                    { value: 'medium', label: 'Trung bình' },
+                    { value: 'hard', label: 'Nâng cao' },
+                  ],
+                },
+              ]
+            : [
+                {
+                  key: 'checkinStatus',
+                  label: 'Trạng thái',
+                  value: checkinStatusFilter,
+                  onChange: setCheckinStatusFilter,
+                  options: [
+                    { value: 'all', label: 'Tất cả' },
+                    { value: 'pending', label: 'Chờ duyệt' },
+                    { value: 'approved', label: 'Đã duyệt' },
+                    { value: 'rejected', label: 'Từ chối' },
+                  ],
+                },
+              ]
+        }
+        resultCount={mainTab === 'challenges' ? visibleChallenges.length : visibleCheckins.length}
+        onReset={() => {
+          setSearchQuery('');
+          if (mainTab === 'challenges') {
+            setChallengeStatusFilter('all');
+            setCategoryFilter('all');
+            setDifficultyFilter('all');
+          } else {
+            setCheckinStatusFilter('pending');
+          }
+        }}
+      />
 
       {loading ? (
-        <div className="py-16 text-center text-xs text-outline">Đang tải dữ liệu thử thách...</div>
+        <LoadingSkeleton rows={4} variant={mainTab === 'challenges' ? 'cards' : 'table'} />
       ) : mainTab === 'challenges' ? (
-        challenges.length === 0 ? (
-          <div className="py-16 text-center bg-surface-container-lowest rounded-2xl border border-surface-container-high/60 p-8 text-xs text-outline">
-            Chưa có chiến dịch thử thách nào trong cơ sở dữ liệu.
+        visibleChallenges.length === 0 ? (
+          <div className="rounded-2xl bg-surface border border-outline-variant p-6">
+            <EmptyState
+              icon={<Award className="w-6 h-6 text-primary" />}
+              title="Chưa có chiến dịch thử thách phù hợp"
+              description="Thiết lập thử thách mới hoặc thay đổi bộ lọc."
+            />
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {challenges.map((challenge) => (
-              <div
-                key={challenge.id}
-                className="bg-surface-container-lowest rounded-2xl border border-surface-container-high/60 shadow-xs flex flex-col overflow-hidden"
-              >
-                <div className="h-36 relative bg-surface-container">
-                  {challenge.bannerUrl ? (
-                    <img
-                      src={challenge.bannerUrl}
-                      alt={challenge.title}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full bg-linear-to-r from-emerald-700 to-teal-800" />
-                  )}
-                  <div className="absolute inset-0 bg-linear-to-t from-black/80 via-black/30 to-transparent" />
-                  <div className="absolute top-3 left-3 right-3 flex justify-between text-xs font-bold text-white">
-                    <span className="px-2 py-0.5 rounded bg-black/60">
-                      {challenge.durationDays} ngày
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-emerald-600">{challenge.status}</span>
-                  </div>
-                  <div className="absolute bottom-3 left-3 right-3 text-white">
-                    <p className="text-xs text-emerald-300">{challenge.badgeName}</p>
-                    <h3 className="text-base font-bold line-clamp-1">{challenge.title}</h3>
-                  </div>
-                </div>
-
-                <div className="p-5 flex-1 flex flex-col justify-between space-y-3 text-xs">
-                  <div>
-                    <p className="text-on-surface-variant line-clamp-2">{challenge.description}</p>
-                    {challenge.dailyTasks?.length > 0 && (
-                      <ul className="mt-2 space-y-1 text-on-surface">
-                        {challenge.dailyTasks.slice(0, 3).map((t, i) => (
-                          <li key={i} className="truncate">
-                            • {t}
-                          </li>
-                        ))}
-                      </ul>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {visibleChallenges.map((challenge) => {
+              const bannerSrc = challenge.bannerUrl
+                ? recipeImageUrl(challenge.bannerUrl)
+                : '';
+              return (
+                <div
+                  key={challenge.id}
+                  className="bg-surface rounded-2xl border border-outline-variant flex flex-col overflow-hidden hover:border-primary/40 transition-colors"
+                >
+                  <div className="h-36 relative bg-surface-container">
+                    {bannerSrc ? (
+                      <img
+                        src={bannerSrc}
+                        alt={challenge.title}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-linear-to-br from-[#2b543c] to-[#1f412d]" />
                     )}
-                  </div>
-
-                  <div className="pt-3 border-t border-surface-container-high/60 flex items-center justify-between">
-                    <span className="font-mono text-outline">
-                      {challenge.participantsCount || 0} tham gia
-                    </span>
-                    {!isReadOnly && (
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => handleOpenEdit(challenge)}
-                          className="p-1.5 rounded-lg text-on-surface-variant hover:text-primary cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[18px]">edit</span>
-                        </button>
-                        <button
-                          onClick={() => handleDeleteChallenge(challenge)}
-                          className="p-1.5 rounded-lg text-on-surface-variant hover:text-error cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[18px]">delete</span>
-                        </button>
+                    <div className="absolute inset-0 bg-linear-to-t from-[#111a15]/85 via-[#111a15]/30 to-transparent" />
+                    <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#111a15]/70 text-white text-[11px] font-mono font-semibold">
+                        {challenge.durationDays} ngày · {DIFFICULTY_LABELS[challenge.difficulty] || challenge.difficulty}
+                      </span>
+                      <StatusPill
+                        status={challenge.status === 'completed' ? 'ended' : challenge.status}
+                        label={CHALLENGE_STATUS_LABELS[challenge.status] || challenge.status}
+                        size="xs"
+                      />
+                    </div>
+                    <div className="absolute bottom-3 left-3 right-3 text-white space-y-0.5">
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#d9ed94]">
+                        {renderIcon(challenge.badgeIcon || 'military_tech', { className: 'w-3.5 h-3.5' })}
+                        <span className="truncate">{challenge.badgeName}</span>
                       </div>
-                    )}
+                      <h3 className="text-base font-bold line-clamp-1">{challenge.title}</h3>
+                    </div>
+                  </div>
+
+                  <div className="p-4 flex-1 flex flex-col justify-between space-y-3 text-xs">
+                    <div className="space-y-2">
+                      <p className="text-on-surface-variant line-clamp-2 leading-relaxed">
+                        {challenge.description || 'Không có mô tả chi tiết.'}
+                      </p>
+                      {challenge.dailyTasks?.length > 0 && (
+                        <ul className="space-y-1 text-on-surface bg-surface-container-low/70 p-2.5 rounded-xl border border-outline-variant/60">
+                          {challenge.dailyTasks.slice(0, 3).map((t, i) => (
+                            <li key={i} className="truncate">
+                              · {t}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {challenge.nutritionistNote && (
+                        <p className="text-[11px] text-primary line-clamp-1">
+                          Ghi chú chuyên môn: {challenge.nutritionistNote}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="pt-3 border-t border-outline-variant flex items-center justify-between">
+                      <span className="font-mono text-on-surface-variant">
+                        <b className="text-on-surface">{formatVnNumber(challenge.participantsCount || 0)}</b> tham gia
+                      </span>
+                      {!isReadOnly && (
+                        <div className="flex items-center gap-1">
+                          <ActionIcon
+                            icon={<Edit3 className="w-4 h-4" />}
+                            label="Chỉnh sửa thử thách"
+                            tone="primary"
+                            onClick={() => handleOpenEdit(challenge)}
+                          />
+                          <ActionIcon
+                            icon={<Trash2 className="w-4 h-4" />}
+                            label="Xóa thử thách"
+                            tone="danger"
+                            onClick={() => {
+                              setDeleteError('');
+                              setDeleteTarget(challenge);
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )
-      ) : checkins.length === 0 ? (
-        <div className="py-16 text-center bg-surface-container-lowest rounded-2xl border border-surface-container-high/60 p-8 text-xs text-outline">
-          Không có lượt check-in nào trong danh sách này.
+      ) : visibleCheckins.length === 0 ? (
+        <div className="rounded-2xl bg-surface border border-outline-variant p-6">
+          <EmptyState
+            icon={<ClipboardCheck className="w-6 h-6 text-primary" />}
+            title="Không có lượt check-in nào phù hợp"
+            description="Thử chuyển bộ lọc trạng thái sang Tất cả hoặc kiểm tra lại từ khóa."
+          />
         </div>
       ) : (
         <div className="space-y-3">
-          {checkins.map((item) => (
-            <div
-              key={item.id}
-              className="bg-surface-container-lowest rounded-2xl border border-surface-container-high/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-            >
-              <div className="flex items-start gap-3">
-                {item.mediaUrl && (
-                  <img
-                    src={item.mediaUrl}
-                    alt={item.mealTitle}
-                    className="w-16 h-16 rounded-xl object-cover shrink-0"
+          {visibleCheckins.map((item) => {
+            const mediaSrc = item.mediaUrl ? recipeImageUrl(item.mediaUrl) : '';
+            return (
+              <div
+                key={item.id}
+                className="bg-surface rounded-2xl border border-outline-variant p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div className="flex items-start gap-3.5 min-w-0">
+                  {mediaSrc ? (
+                    <img
+                      src={mediaSrc}
+                      alt={item.mealTitle}
+                      className="w-16 h-16 rounded-xl object-cover border border-outline-variant shrink-0"
+                    />
+                  ) : (
+                    <AvatarBadge
+                      name={item.userName}
+                      src={item.userAvatar}
+                      hasCustomAvatar={false}
+                      size="lg"
+                    />
+                  )}
+                  <div className="text-xs space-y-1 min-w-0">
+                    <span className="font-semibold text-primary block truncate">
+                      {item.challengeTitle} · Ngày {item.dayNumber}
+                    </span>
+                    <h4 className="font-bold text-sm text-on-surface truncate">{item.mealTitle}</h4>
+                    <div className="flex items-center gap-2 text-on-surface-variant flex-wrap">
+                      <AvatarBadge
+                        name={item.userName}
+                        src={item.userAvatar}
+                        hasCustomAvatar={false}
+                        size="xs"
+                      />
+                      <span className="font-semibold text-on-surface">{item.userName}</span>
+                      <span>·</span>
+                      <span className="font-mono">{item.createdAt}</span>
+                    </div>
+                    {item.notes && (
+                      <p className="text-on-surface-variant line-clamp-1">{item.notes}</p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <StatusPill
+                    status={item.status}
+                    label={CHECKIN_STATUS_LABELS[item.status] || item.status}
                   />
-                )}
-                <div className="text-xs space-y-1">
-                  <span className="font-bold text-primary">
-                    {item.challengeTitle} • Ngày {item.dayNumber}
-                  </span>
-                  <h4 className="font-bold text-sm text-on-surface">{item.mealTitle}</h4>
-                  <p className="text-outline">
-                    Hội viên: <b>{item.userName}</b> • {item.createdAt}
-                  </p>
+                  {!isReadOnly && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCheckin(item);
+                        setReviewDecision('approved');
+                        setReviewComment(
+                          item.nutritionistComment || 'Mâm cơm đạt chuẩn dinh dưỡng thuần chay!'
+                        );
+                        setReviewError('');
+                      }}
+                      className="h-8 px-3.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold cursor-pointer"
+                    >
+                      Thẩm định
+                    </button>
+                  )}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-1 rounded-full bg-surface-container text-xs font-bold">
-                  {item.status}
-                </span>
-                {!isReadOnly && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedCheckin(item);
-                      setReviewDecision('approved');
-                      setReviewComment(item.nutritionistComment || 'Mâm cơm đạt chuẩn dinh dưỡng thuần chay!');
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer"
-                  >
-                    Thẩm định
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
-      {isChallengeModalOpen && !isReadOnly && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest w-full max-w-2xl rounded-2xl border border-surface-container-high shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="px-6 py-4 border-b border-surface-container-high flex items-center justify-between">
-              <h3 className="text-lg font-bold text-on-surface">
-                {editingChallenge ? 'Cập Nhật Thử Thách' : 'Tạo Chiến Dịch Thử Thách Mới'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsChallengeModalOpen(false)}
-                className="p-1 rounded-lg text-on-surface-variant cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
+      {/* Create / Edit Challenge Modal */}
+      <Modal
+        isOpen={isChallengeModalOpen && !isReadOnly}
+        onClose={() => setIsChallengeModalOpen(false)}
+        title={editingChallenge ? 'Cập nhật Thử thách' : 'Tạo Chiến dịch Thử thách Mới'}
+        subtitle="Thời lượng 3–90 ngày."
+        headerIcon={<Award className="w-5 h-5" />}
+        size="lg"
+        error={challengeModalError}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => setIsChallengeModalOpen(false)}
+              className="h-9 px-4 rounded-xl border border-outline-variant bg-surface text-xs font-semibold text-on-surface hover:bg-surface-container cursor-pointer disabled:opacity-50"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              form="challenge-form"
+              disabled={isSubmitting}
+              className="h-9 px-5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {isSubmitting ? 'Đang lưu...' : 'Lưu chiến dịch'}
+            </button>
+          </>
+        }
+      >
+        <form id="challenge-form" onSubmit={handleSaveChallenge} className="space-y-4 text-xs">
+          <div>
+            <label className="font-semibold text-on-surface block mb-1">
+              Tên thử thách <span className="text-error">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              value={formTitle}
+              onChange={(e) => setFormTitle(e.target.value)}
+              placeholder="VD: 21 Ngày Khởi Đầu Thuần Chay Cân Bằng"
+              className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary"
+            />
+          </div>
 
-            <form onSubmit={handleSaveChallenge} className="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
-              <div>
-                <label className="font-bold text-on-surface block mb-1">Tên thử thách *</label>
-                <input
-                  type="text"
-                  required
-                  value={formTitle}
-                  onChange={(e) => setFormTitle(e.target.value)}
-                  className="w-full px-3 py-2 bg-surface rounded-xl border border-surface-container-high"
-                />
-              </div>
+          <div>
+            <label className="font-semibold text-on-surface block mb-1">Mô tả mục tiêu</label>
+            <textarea
+              rows={2}
+              value={formDescription}
+              onChange={(e) => setFormDescription(e.target.value)}
+              className="w-full p-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary"
+            />
+          </div>
 
-              <div>
-                <label className="font-bold text-on-surface block mb-1">Mô tả mục tiêu</label>
-                <textarea
-                  rows={2}
-                  value={formDescription}
-                  onChange={(e) => setFormDescription(e.target.value)}
-                  className="w-full px-3 py-2 bg-surface rounded-xl border border-surface-container-high"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="font-bold block mb-1">Số ngày</label>
-                  <input
-                    type="number"
-                    min={3}
-                    max={90}
-                    value={formDurationDays}
-                    onChange={(e) => setFormDurationDays(e.target.value)}
-                    className="w-full px-3 py-2 bg-surface rounded-xl border border-surface-container-high"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold block mb-1">Danh mục</label>
-                  <select
-                    value={formCategory}
-                    onChange={(e) => setFormCategory(e.target.value)}
-                    className="w-full px-3 py-2 bg-surface rounded-xl border border-surface-container-high"
-                  >
-                    <option value="beginner">Khởi đầu Chay</option>
-                    <option value="fitness">Đạm Cao</option>
-                    <option value="detox">Thanh lọc</option>
-                    <option value="sugar_free">Giảm Đường</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="font-bold block mb-1">Trạng thái</label>
-                  <select
-                    value={formStatus}
-                    onChange={(e) => setFormStatus(e.target.value)}
-                    className="w-full px-3 py-2 bg-surface rounded-xl border border-surface-container-high"
-                  >
-                    <option value="active">active</option>
-                    <option value="upcoming">upcoming</option>
-                    <option value="completed">completed</option>
-                    <option value="draft">draft</option>
-                  </select>
-                </div>
-              </div>
-
-              <ImageUploadField
-                label="Ảnh Banner Chiến dịch (URL hoặc tải ảnh lên)"
-                value={formBannerUrl}
-                onChange={setFormBannerUrl}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className="font-semibold text-on-surface block mb-1">
+                Số ngày (3–90) <span className="text-error">*</span>
+              </label>
+              <input
+                type="number"
+                min={3}
+                max={90}
+                required
+                value={formDurationDays}
+                onChange={(e) => setFormDurationDays(e.target.value)}
+                className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm font-mono text-on-surface focus:outline-none focus:border-primary"
               />
+            </div>
+            <div>
+              <label className="font-semibold text-on-surface block mb-1">Danh mục</label>
+              <select
+                value={formCategory}
+                onChange={(e) => setFormCategory(e.target.value)}
+                className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary cursor-pointer"
+              >
+                <option value="beginner">Khởi đầu Chay</option>
+                <option value="fitness">Đạm Cao & Thể Thao</option>
+                <option value="detox">Thanh lọc Xanh</option>
+                <option value="sugar_free">Giảm Đường</option>
+                <option value="habit">Thói quen Sống khỏe</option>
+              </select>
+            </div>
+            <div>
+              <label className="font-semibold text-on-surface block mb-1">Độ khó</label>
+              <select
+                value={formDifficulty}
+                onChange={(e) => setFormDifficulty(e.target.value)}
+                className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary cursor-pointer"
+              >
+                <option value="easy">Dễ tiếp cận</option>
+                <option value="medium">Trung bình</option>
+                <option value="hard">Nâng cao</option>
+              </select>
+            </div>
+            <div>
+              <label className="font-semibold text-on-surface block mb-1">Trạng thái</label>
+              <select
+                value={formStatus}
+                onChange={(e) => setFormStatus(e.target.value)}
+                className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary cursor-pointer"
+              >
+                <option value="active">Đang diễn ra (active)</option>
+                <option value="upcoming">Sắp mở (upcoming)</option>
+                <option value="completed">Đã kết thúc (completed)</option>
+                <option value="draft">Bản nháp (draft)</option>
+              </select>
+            </div>
+          </div>
 
-              <div className="space-y-2">
-                <label className="font-bold block">Nhiệm vụ hàng ngày</label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={newTaskInput}
-                    onChange={(e) => setNewTaskInput(e.target.value)}
-                    placeholder="Nhập nhiệm vụ..."
-                    className="flex-1 px-3 py-2 bg-surface rounded-xl border border-surface-container-high"
-                  />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="font-semibold text-on-surface block mb-1">
+                Tên huy hiệu hoàn thành <span className="text-error">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={formBadgeName}
+                onChange={(e) => setFormBadgeName(e.target.value)}
+                placeholder="VD: Hiệp Sĩ Thực Dưỡng"
+                className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary"
+              />
+            </div>
+            <div>
+              <label className="font-semibold text-on-surface block mb-1">Biểu tượng huy hiệu</label>
+              <div className="grid grid-cols-4 gap-1.5">
+                {BADGE_ICON_OPTIONS.map((opt) => (
                   <button
+                    key={opt.key}
                     type="button"
-                    onClick={() => {
-                      if (!newTaskInput.trim()) return;
+                    title={opt.label}
+                    onClick={() => setFormBadgeIcon(opt.key)}
+                    className={cn(
+                      'h-9 rounded-xl border flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer transition-colors',
+                      formBadgeIcon === opt.key
+                        ? 'bg-secondary-container border-primary text-primary'
+                        : 'bg-surface-container-lowest border-outline-variant text-on-surface-variant hover:bg-surface-container-low'
+                    )}
+                  >
+                    {renderIcon(opt.key, { className: 'w-4 h-4' })}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <ImageUploadField
+            label="Ảnh Banner Chiến dịch (URL hoặc tải ảnh lên)"
+            value={formBannerUrl}
+            onChange={setFormBannerUrl}
+          />
+
+          <div className="space-y-2">
+            <label className="font-semibold text-on-surface block">Nhiệm vụ hàng ngày</label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={newTaskInput}
+                onChange={(e) => setNewTaskInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (newTaskInput.trim()) {
                       setFormTasks([...formTasks, newTaskInput.trim()]);
                       setNewTaskInput('');
-                    }}
-                    className="px-3 py-2 rounded-xl bg-surface-container-high font-bold cursor-pointer"
+                    }
+                  }
+                }}
+                placeholder="Nhập nhiệm vụ hàng ngày..."
+                className="flex-1 h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (!newTaskInput.trim()) return;
+                  setFormTasks([...formTasks, newTaskInput.trim()]);
+                  setNewTaskInput('');
+                }}
+                className="h-9 px-3.5 rounded-xl border border-outline-variant bg-surface-container-low hover:bg-surface-container font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Thêm</span>
+              </button>
+            </div>
+            {formTasks.length > 0 && (
+              <div className="space-y-1.5">
+                {formTasks.map((t, idx) => (
+                  <div
+                    key={idx}
+                    className="flex justify-between items-center px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant"
                   >
-                    + Thêm
-                  </button>
-                </div>
-                <div className="space-y-1">
-                  {formTasks.map((t, idx) => (
-                    <div
-                      key={idx}
-                      className="flex justify-between items-center p-2 rounded-lg bg-surface border border-surface-container-high/50"
+                    <span className="text-on-surface">{t}</span>
+                    <button
+                      type="button"
+                      onClick={() => setFormTasks(formTasks.filter((_, i) => i !== idx))}
+                      aria-label="Xóa nhiệm vụ"
+                      className="p-1 rounded text-error hover:bg-error-container cursor-pointer"
                     >
-                      <span>{t}</span>
-                      <button
-                        type="button"
-                        onClick={() => setFormTasks(formTasks.filter((_, i) => i !== idx))}
-                        className="text-error cursor-pointer"
-                      >
-                        Xóa
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
               </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsChallengeModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-surface-container font-semibold cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold disabled:opacity-50 cursor-pointer"
-                >
-                  {isSubmitting ? 'Đang lưu...' : 'Lưu chiến dịch'}
-                </button>
-              </div>
-            </form>
+            )}
           </div>
-        </div>
-      )}
 
-      {selectedCheckin && !isReadOnly && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <form
-            onSubmit={handleConfirmReview}
-            className="bg-surface-container-lowest w-full max-w-md rounded-2xl border border-surface-container-high shadow-2xl p-6 space-y-4 text-xs"
-          >
-            <h3 className="text-base font-bold text-on-surface">
-              Duyệt Check-in Ngày {selectedCheckin.dayNumber} - {selectedCheckin.userName}
-            </h3>
-            <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="font-semibold text-on-surface block mb-1">
+              Ghi chú chuyên môn của Chuyên gia dinh dưỡng
+            </label>
+            <textarea
+              rows={2}
+              value={formNutritionistNote}
+              onChange={(e) => setFormNutritionistNote(e.target.value)}
+              placeholder="Lưu ý về đạm, B12, sắt hoặc nhóm người nên cân nhắc..."
+              className="w-full p-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary"
+            />
+          </div>
+        </form>
+      </Modal>
+
+      {/* Check-in Review Modal */}
+      <Modal
+        isOpen={Boolean(selectedCheckin) && !isReadOnly}
+        onClose={() => setSelectedCheckin(null)}
+        title={
+          selectedCheckin
+            ? `Thẩm định Check-in Ngày ${selectedCheckin.dayNumber}`
+            : 'Thẩm định Check-in'
+        }
+        subtitle={
+          selectedCheckin
+            ? `${selectedCheckin.userName} · ${selectedCheckin.challengeTitle}`
+            : undefined
+        }
+        headerIcon={<ClipboardCheck className="w-5 h-5" />}
+        size="sm"
+        error={reviewError}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => setSelectedCheckin(null)}
+              className="h-9 px-4 rounded-xl border border-outline-variant bg-surface text-xs font-semibold text-on-surface hover:bg-surface-container cursor-pointer disabled:opacity-50"
+            >
+              Đóng
+            </button>
+            <button
+              type="submit"
+              form="review-checkin-form"
+              disabled={isSubmitting}
+              className="h-9 px-5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {isSubmitting ? 'Đang gửi...' : 'Xác nhận'}
+            </button>
+          </>
+        }
+      >
+        {selectedCheckin && (
+          <form id="review-checkin-form" onSubmit={handleConfirmReview} className="space-y-4 text-xs">
+            {selectedCheckin.mediaUrl && (
+              <img
+                src={recipeImageUrl(selectedCheckin.mediaUrl)}
+                alt={selectedCheckin.mealTitle}
+                className="w-full h-44 object-cover rounded-xl border border-outline-variant"
+              />
+            )}
+            <div className="p-3 rounded-xl bg-surface-container-low border border-outline-variant">
+              <p className="font-semibold text-on-surface">{selectedCheckin.mealTitle}</p>
+              {selectedCheckin.notes && (
+                <p className="text-on-surface-variant mt-1">{selectedCheckin.notes}</p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => setReviewDecision('approved')}
-                className={`p-2.5 rounded-xl border font-bold cursor-pointer ${
+                className={cn(
+                  'p-2.5 rounded-xl border font-semibold cursor-pointer transition-colors',
                   reviewDecision === 'approved'
-                    ? 'bg-emerald-50 border-emerald-500 text-emerald-800'
-                    : 'border-surface-container-high'
-                }`}
+                    ? 'bg-secondary-container border-primary text-on-secondary-container'
+                    : 'bg-surface-container-lowest border-outline-variant text-on-surface'
+                )}
               >
                 Phê duyệt
               </button>
               <button
                 type="button"
                 onClick={() => setReviewDecision('rejected')}
-                className={`p-2.5 rounded-xl border font-bold cursor-pointer ${
+                className={cn(
+                  'p-2.5 rounded-xl border font-semibold cursor-pointer transition-colors',
                   reviewDecision === 'rejected'
-                    ? 'bg-rose-50 border-rose-500 text-rose-800'
-                    : 'border-surface-container-high'
-                }`}
+                    ? 'bg-error-container border-error text-error'
+                    : 'bg-surface-container-lowest border-outline-variant text-on-surface'
+                )}
               >
                 Yêu cầu chụp lại
               </button>
             </div>
-            <textarea
-              rows={3}
-              value={reviewComment}
-              onChange={(e) => setReviewComment(e.target.value)}
-              placeholder="Nhận xét gửi người dùng..."
-              className="w-full p-3 rounded-xl bg-surface border border-surface-container-high"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setSelectedCheckin(null)}
-                className="px-4 py-2 rounded-xl bg-surface-container cursor-pointer"
-              >
-                Đóng
-              </button>
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold cursor-pointer"
-              >
-                Xác nhận
-              </button>
+
+            <div>
+              <label className="font-semibold text-on-surface block mb-1">Nhận xét gửi hội viên</label>
+              <textarea
+                rows={3}
+                value={reviewComment}
+                onChange={(e) => setReviewComment(e.target.value)}
+                placeholder="Nhận xét gửi người dùng..."
+                className="w-full p-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary"
+              />
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </Modal>
+
+      {/* Delete Challenge Confirm */}
+      <ConfirmDialog
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => {
+          setDeleteTarget(null);
+          setDeleteError('');
+        }}
+        onConfirm={handleConfirmDelete}
+        title="Xóa chiến dịch thử thách"
+        description={
+          deleteTarget
+            ? `Xóa thử thách "${deleteTarget.title}" khỏi hệ thống?`
+            : ''
+        }
+        confirmLabel="Xóa thử thách"
+        tone="danger"
+        loading={deleting}
+        error={deleteError}
+      />
     </div>
   );
 };

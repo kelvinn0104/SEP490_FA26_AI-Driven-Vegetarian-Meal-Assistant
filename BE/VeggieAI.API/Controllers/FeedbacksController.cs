@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using VeggieAI.API;
 using VeggieAI.Model.DTOs;
 using VeggieAI.Service.Services;
 
@@ -17,7 +18,7 @@ public class FeedbacksController : ApiControllerBase
     }
 
     [HttpGet]
-    [Authorize(Roles = AppRoles.Staff)]
+    [Authorize(Policy = ModerationPermission.QueuePolicy)]
     public async Task<ActionResult<ApiResponse<List<FeedbackReportDto>>>> GetFeedbacks(
         [FromQuery] string? type,
         [FromQuery] string? category,
@@ -29,7 +30,7 @@ public class FeedbacksController : ApiControllerBase
     }
 
     [HttpGet("stats")]
-    [Authorize(Roles = AppRoles.Staff)]
+    [Authorize(Policy = ModerationPermission.QueuePolicy)]
     public async Task<ActionResult<ApiResponse<FeedbackOverviewStatsDto>>> GetStats()
     {
         var stats = await _feedbackService.GetFeedbackStatsAsync();
@@ -37,7 +38,7 @@ public class FeedbacksController : ApiControllerBase
     }
 
     [HttpPost("{id}/resolve")]
-    [Authorize(Roles = AppRoles.Staff)]
+    [Authorize(Policy = ModerationPermission.QueuePolicy)]
     public async Task<ActionResult<ApiResponse<bool>>> ResolveFeedback(
         int id,
         [FromBody] ResolveFeedbackRequest request,

@@ -1,10 +1,75 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  BellPlus,
+  Edit3,
+  ExternalLink,
+  Megaphone,
+  RefreshCw,
+  Send,
+  Trash2,
+} from 'lucide-react';
 import { broadcastsApi } from '../api';
 import { useAuth } from '../context/AuthContext';
 import {
-  SuperAdminReadOnlyBanner,
+  AdminPageHeader,
   ApiErrorBanner,
-} from '../components/ui/OperationalHelpers';
+  ConfirmDialog,
+  EmptyState,
+  FilterToolbar,
+  LoadingSkeleton,
+  SectionSwitch,
+  Modal,
+  StatusPill,
+  SuperAdminReadOnlyBanner,
+  ToastBanner,
+  ActionIcon,
+} from '../components/admin/AdminPrimitives';
+import { cn } from '../utils/adminHelpers';
+
+/**
+ * BE BroadcastNotificationService.MapToDto returns `scheduledAt` as UTC "dd/MM/yyyy HH:mm".
+ * Convert UTC string -> browser local "yyyy-MM-ddTHH:mm" for <input type="datetime-local">,
+ * matching `new Date(formScheduleDate).toISOString()` on save with zero timezone drift.
+ */
+function utcVnStringToLocalInput(raw) {
+  if (!raw) return '';
+  const trimmed = String(raw).trim();
+  const vnMatch = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})(?::(\d{2}))?$/);
+  let dateObj = null;
+  if (vnMatch) {
+    const [, dd, mm, yyyy, hh, min, sec] = vnMatch;
+    dateObj = new Date(
+      Date.UTC(Number(yyyy), Number(mm) - 1, Number(dd), Number(hh), Number(min), Number(sec || 0))
+    );
+  } else {
+    const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+    const isoCandidate = /^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}/.test(trimmed) && !hasTz
+      ? `${trimmed.replace(' ', 'T')}Z`
+      : trimmed;
+    dateObj = new Date(isoCandidate);
+  }
+  if (!dateObj || Number.isNaN(dateObj.getTime())) return '';
+  const yyyy = dateObj.getFullYear();
+  const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const dd = String(dateObj.getDate()).padStart(2, '0');
+  const hh = String(dateObj.getHours()).padStart(2, '0');
+  const min = String(dateObj.getMinutes()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+}
+
+const BROADCAST_TYPE_LABELS = {
+  tip: 'Mẹo Dinh dưỡng',
+  challenge: 'Thử thách',
+  urgent: 'Cảnh báo',
+  recipe: 'Công thức mới',
+  event: 'Sự kiện & Workshop',
+};
+
+const BROADCAST_STATUS_LABELS = {
+  sent: 'Đã phát sóng',
+  scheduled: 'Đang hẹn giờ',
+  draft: 'Bản nháp',
+};
 
 export const BroadcastNotificationScreen = ({ readOnly = false }) => {
   const { isSuperAdmin } = useAuth();
@@ -19,23 +84,33 @@ export const BroadcastNotificationScreen = ({ readOnly = false }) => {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [toast, setToast] = useState(null);
 
   const [statusFilter, setStatusFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
+  // Compose / Edit Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
   const [formTitle, setFormTitle] = useState('');
   const [formMessage, setFormMessage] = useState('');
   const [formType, setFormType] = useState('tip');
   const [formAudience, setFormAudience] = useState('all');
-  const [formSendMode, setFormSendMode] = useState('now');
+  const [formSendMode, setFormSendMode] = useState('draft');
   const [formScheduleDate, setFormScheduleDate] = useState('');
   const [formActionUrl, setFormActionUrl] = useState('');
+  const [modalError, setModalError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const fetchBroadcasts = async () => {
+  // Confirm Dialogs
+  const [sendNowTarget, setSendNowTarget] = useState(null);
+  const [sendNowError, setSendNowError] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [actionLoading, setActionLoading] = useState(false);
+
+  const fetchBroadcasts = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
@@ -43,23 +118,33 @@ export const BroadcastNotificationScreen = ({ readOnly = false }) => {
         broadcastsApi.getBroadcasts({
           status: statusFilter !== 'all' ? statusFilter : undefined,
           type: typeFilter !== 'all' ? typeFilter : undefined,
-          search: searchQuery || undefined,
         }),
         broadcastsApi.getStats(),
       ]);
 
-      setBroadcasts(listRes || []);
+      setBroadcasts(Array.isArray(listRes) ? listRes : []);
       if (statsRes) setStats(statsRes);
     } catch (err) {
       setError(err.message || 'Không thể tải danh sách thông báo phát sóng.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [statusFilter, typeFilter]);
 
   useEffect(() => {
     fetchBroadcasts();
-  }, [statusFilter, typeFilter]);
+  }, [fetchBroadcasts]);
+
+  const visibleBroadcasts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return broadcasts;
+    return broadcasts.filter(
+      (b) =>
+        (b.title || '').toLowerCase().includes(q) ||
+        (b.message || '').toLowerCase().includes(q) ||
+        (b.typeLabel || '').toLowerCase().includes(q)
+    );
+  }, [broadcasts, searchQuery]);
 
   const handleOpenCompose = () => {
     if (isReadOnly) return;
@@ -68,34 +153,55 @@ export const BroadcastNotificationScreen = ({ readOnly = false }) => {
     setFormMessage('');
     setFormType('tip');
     setFormAudience('all');
-    setFormSendMode('now');
+    setFormSendMode('draft');
     setFormScheduleDate('');
     setFormActionUrl('');
+    setModalError('');
     setIsModalOpen(true);
   };
 
   const handleOpenEdit = (item) => {
     if (isReadOnly) return;
     setEditingItem(item);
-    setFormTitle(item.title);
-    setFormMessage(item.message);
+    setFormTitle(item.title || '');
+    setFormMessage(item.message || '');
     setFormType(item.type || 'tip');
     setFormAudience(item.targetAudience || 'all');
     setFormSendMode(
       item.status === 'scheduled' ? 'schedule' : item.status === 'draft' ? 'draft' : 'now'
     );
-    setFormScheduleDate('');
+    setFormScheduleDate(utcVnStringToLocalInput(item.scheduledAt));
     setFormActionUrl(item.actionUrl || '');
+    setModalError('');
     setIsModalOpen(true);
   };
 
   const handleSaveBroadcast = async (e) => {
     e.preventDefault();
-    if (isReadOnly || !formTitle.trim() || !formMessage.trim()) return;
+    if (isReadOnly) return;
+    if (!formTitle.trim()) {
+      setModalError('Tiêu đề thông báo không được để trống.');
+      return;
+    }
+    if (!formMessage.trim()) {
+      setModalError('Nội dung thông báo không được để trống.');
+      return;
+    }
+    if (formSendMode === 'schedule') {
+      if (!formScheduleDate) {
+        setModalError('Vui lòng chọn thời điểm hẹn giờ gửi thông báo.');
+        return;
+      }
+      const parsedDate = new Date(formScheduleDate);
+      if (Number.isNaN(parsedDate.getTime())) {
+        setModalError('Thời điểm hẹn gửi không hợp lệ.');
+        return;
+      }
+    }
 
     try {
       setIsSubmitting(true);
-      setError('');
+      setModalError('');
       const statusValue =
         formSendMode === 'schedule' ? 'scheduled' : formSendMode === 'draft' ? 'draft' : 'sent';
       const payload = {
@@ -105,9 +211,7 @@ export const BroadcastNotificationScreen = ({ readOnly = false }) => {
         targetAudience: formAudience,
         status: statusValue,
         scheduledAt:
-          formSendMode === 'schedule'
-            ? new Date(formScheduleDate || Date.now() + 86400000).toISOString()
-            : null,
+          formSendMode === 'schedule' ? new Date(formScheduleDate).toISOString() : null,
         actionUrl: formActionUrl.trim() || null,
       };
 
@@ -119,182 +223,219 @@ export const BroadcastNotificationScreen = ({ readOnly = false }) => {
 
       setIsModalOpen(false);
       await fetchBroadcasts();
+      setToast({
+        message: editingItem ? 'Đã cập nhật thông báo phát sóng.' : 'Đã lưu thông báo phát sóng mới.',
+        tone: 'success',
+      });
     } catch (err) {
-      setError(err.message || 'Lỗi khi lưu hoặc phát sóng thông báo.');
+      setModalError(err.message || 'Lỗi khi lưu hoặc phát sóng thông báo.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleSendNow = async (item) => {
-    if (isReadOnly) return;
-    if (!window.confirm(`Phát sóng thông báo "${item.title}" ngay bây giờ?`)) return;
-
+  const handleConfirmSendNow = async () => {
+    if (isReadOnly || !sendNowTarget) return;
     try {
-      setError('');
-      await broadcastsApi.sendNow(item.id);
+      setActionLoading(true);
+      setSendNowError('');
+      await broadcastsApi.sendNow(sendNowTarget.id);
+      const title = sendNowTarget.title;
+      setSendNowTarget(null);
       await fetchBroadcasts();
+      setToast({ message: `Đã phát sóng ngay thông báo "${title}".`, tone: 'success' });
     } catch (err) {
-      setError(err.message || 'Lỗi khi phát sóng thông báo.');
+      setSendNowError(err.message || 'Lỗi khi phát sóng thông báo.');
+    } finally {
+      setActionLoading(false);
     }
   };
 
-  const handleDelete = async (item) => {
-    if (isReadOnly) return;
-    if (!window.confirm(`Xóa thông báo "${item.title}"?`)) return;
-
+  const handleConfirmDelete = async () => {
+    if (isReadOnly || !deleteTarget) return;
     try {
-      setError('');
-      await broadcastsApi.deleteBroadcast(item.id);
+      setActionLoading(true);
+      setDeleteError('');
+      await broadcastsApi.deleteBroadcast(deleteTarget.id);
+      const title = deleteTarget.title;
+      setDeleteTarget(null);
       await fetchBroadcasts();
+      setToast({ message: `Đã xóa thông báo "${title}".`, tone: 'success' });
     } catch (err) {
-      setError(err.message || 'Không thể xóa thông báo.');
+      setDeleteError(err.message || 'Không thể xóa thông báo.');
+    } finally {
+      setActionLoading(false);
     }
   };
 
   return (
     <div className="space-y-6">
       <SuperAdminReadOnlyBanner readOnly={isReadOnly} />
+
+      <AdminPageHeader
+        title="Thông báo"
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={fetchBroadcasts}
+              disabled={loading}
+              className="h-9 px-3.5 rounded-xl border border-outline-variant bg-surface hover:bg-surface-container text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              <span>Làm mới</span>
+            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={handleOpenCompose}
+                className="h-9 px-4 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <BellPlus className="w-4 h-4" aria-hidden="true" />
+                <span>Soạn Thông Báo Mới</span>
+              </button>
+            )}
+          </>
+        }
+      />
+
+      {toast && (
+        <ToastBanner
+          message={toast.message}
+          tone={toast.tone}
+          onClose={() => setToast(null)}
+        />
+      )}
+
       <ApiErrorBanner error={error} onDismiss={() => setError('')} onRetry={fetchBroadcasts} />
 
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-linear-to-r from-sky-950/20 via-sky-900/10 to-transparent p-6 rounded-2xl border border-sky-500/20">
-        <div>
-          <h1 className="text-2xl font-bold text-on-surface tracking-tight">
-            Quản Lý Phát Sóng & Mẹo Dinh Dưỡng Khoa Học
-          </h1>
-          <p className="text-sm text-on-surface-variant mt-1 max-w-3xl">
-            Gửi thông báo đẩy tức thì hoặc hẹn giờ lưu vào bảng BroadcastNotification và phân phối trực tiếp vào hộp thư Notifications của người dùng.
-          </p>
-        </div>
+      <SectionSwitch
+        label="Trạng thái thông báo"
+        selected={statusFilter}
+        onSelect={setStatusFilter}
+        items={[
+          { id: 'all', label: 'Tất cả' },
+          { id: 'scheduled', label: 'Đã lên lịch', count: !loading && !error ? stats.scheduledCount : null },
+          { id: 'draft', label: 'Bản nháp' },
+          { id: 'sent', label: 'Đã gửi' },
+        ]}
+      />
 
-        {!isReadOnly && (
-          <button
-            onClick={handleOpenCompose}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-on-primary font-semibold text-sm hover:opacity-90 cursor-pointer shrink-0"
-          >
-            <span className="material-symbols-outlined text-[20px]">add_alert</span>
-            <span>Soạn Thông Báo Mới</span>
-          </button>
-        )}
-      </div>
-
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container-high/60 shadow-xs">
-          <div className="text-xs font-medium text-on-surface-variant uppercase">Đã phát sóng</div>
-          <div className="text-2xl font-bold text-on-surface mt-1 font-mono">{stats.totalSent}</div>
-        </div>
-        <div className="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container-high/60 shadow-xs">
-          <div className="text-xs font-medium text-on-surface-variant uppercase">Đang hẹn giờ</div>
-          <div className="text-2xl font-bold text-sky-600 mt-1 font-mono">{stats.scheduledCount}</div>
-        </div>
-        <div className="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container-high/60 shadow-xs">
-          <div className="text-xs font-medium text-on-surface-variant uppercase">Tỷ lệ đọc TB</div>
-          <div className="text-2xl font-bold text-emerald-600 mt-1 font-mono">{stats.avgOpenRate}%</div>
-        </div>
-        <div className="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container-high/60 shadow-xs">
-          <div className="text-xs font-medium text-on-surface-variant uppercase">Tổng lượt đọc/click</div>
-          <div className="text-2xl font-bold text-on-surface mt-1 font-mono">
-            {(stats.totalClicks || 0).toLocaleString('vi-VN')}
-          </div>
-        </div>
-      </div>
-
-      <div className="bg-surface-container-lowest p-4 rounded-xl border border-surface-container-high/60 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            fetchBroadcasts();
-          }}
-          className="flex-1 min-w-[240px]"
-        >
-          <input
-            type="text"
-            placeholder="Tìm kiếm thông báo..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full px-4 py-2 text-xs bg-surface rounded-lg border border-surface-container-high"
-          />
-        </form>
-
-        <div className="flex items-center gap-2">
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="text-xs px-3 py-2 bg-surface rounded-lg border border-surface-container-high cursor-pointer"
-          >
-            <option value="all">Mọi trạng thái</option>
-            <option value="sent">Đã phát sóng</option>
-            <option value="scheduled">Hẹn giờ</option>
-            <option value="draft">Bản nháp</option>
-          </select>
-
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="text-xs px-3 py-2 bg-surface rounded-lg border border-surface-container-high cursor-pointer"
-          >
-            <option value="all">Mọi loại</option>
-            <option value="tip">Mẹo Dinh dưỡng</option>
-            <option value="challenge">Thử thách</option>
-            <option value="urgent">Cảnh báo</option>
-            <option value="recipe">Công thức mới</option>
-          </select>
-        </div>
-      </div>
+      <FilterToolbar
+        search={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Tìm trong thông báo"
+        filters={[
+          {
+            key: 'type',
+            label: 'Phân loại',
+            value: typeFilter,
+            onChange: setTypeFilter,
+            options: [
+              { value: 'all', label: 'Mọi loại' },
+              { value: 'tip', label: 'Mẹo Dinh dưỡng' },
+              { value: 'challenge', label: 'Thử thách' },
+              { value: 'urgent', label: 'Cảnh báo' },
+              { value: 'recipe', label: 'Công thức mới' },
+              { value: 'event', label: 'Sự kiện & Workshop' },
+            ],
+          },
+        ]}
+        resultCount={visibleBroadcasts.length}
+        onReset={() => {
+          setSearchQuery('');
+          setStatusFilter('all');
+          setTypeFilter('all');
+        }}
+      />
 
       {loading ? (
-        <div className="py-16 text-center text-xs text-outline">Đang tải danh sách thông báo...</div>
-      ) : broadcasts.length === 0 ? (
-        <div className="py-16 text-center bg-surface-container-lowest rounded-2xl border border-surface-container-high/60 p-8 text-xs text-outline">
-          Chưa có bản tin thông báo nào trong cơ sở dữ liệu.
+        <LoadingSkeleton rows={4} variant="table" />
+      ) : visibleBroadcasts.length === 0 ? (
+        <div className="rounded-2xl bg-surface border border-outline-variant p-6">
+          <EmptyState
+            icon={<Megaphone className="w-6 h-6 text-primary" />}
+            title="Chưa có bản tin thông báo phù hợp"
+            description="Soạn thông báo mới hoặc điều chỉnh bộ lọc trạng thái/phân loại."
+          />
         </div>
       ) : (
-        <div className="space-y-4">
-          {broadcasts.map((item) => (
+        <div className="space-y-3">
+          {visibleBroadcasts.map((item) => (
             <div
               key={item.id}
-              className="bg-surface-container-lowest rounded-2xl border border-surface-container-high/60 shadow-xs p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
+              className="bg-surface rounded-2xl border border-outline-variant p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-primary/40 transition-colors"
             >
-              <div className="space-y-1.5 flex-1">
+              <div className="space-y-2 flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap text-xs">
-                  <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-bold">
-                    {item.type}
+                  <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-semibold">
+                    {item.typeLabel || BROADCAST_TYPE_LABELS[item.type] || item.type}
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-surface-container font-bold">
-                    {item.status}
+                  <StatusPill
+                    status={item.status}
+                    label={BROADCAST_STATUS_LABELS[item.status] || item.status}
+                  />
+                  <span className="text-on-surface-variant font-mono text-[11px]">
+                    {item.createdAt}
                   </span>
-                  <span className="text-outline font-mono">• {item.createdAt}</span>
                 </div>
+
                 <h3 className="text-base font-bold text-on-surface">{item.title}</h3>
-                <p className="text-xs text-on-surface-variant">{item.message}</p>
-                <div className="text-xs text-outline pt-1">
-                  Nhóm nhận: <b className="text-on-surface">{item.targetAudienceLabel}</b>
-                  {item.scheduledAt && ` • Lịch gửi: ${item.scheduledAt}`}
+                <p className="text-xs text-on-surface-variant leading-relaxed">{item.message}</p>
+
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-on-surface-variant pt-1">
+                  <span>
+                    Nhóm nhận: <b className="text-on-surface">{item.targetAudienceLabel}</b>
+                  </span>
+                  {item.scheduledAt && (
+                    <span className="font-mono">
+                      Lịch gửi: <b className="text-on-surface">{item.scheduledAt}</b>
+                    </span>
+                  )}
+                  {item.sentAt && (
+                    <span className="font-mono">
+                      Đã gửi: <b className="text-on-surface">{item.sentAt}</b>
+                    </span>
+                  )}
+                  {item.actionUrl && (
+                    <span className="inline-flex items-center gap-1 font-mono text-primary">
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      <span>{item.actionUrl}</span>
+                    </span>
+                  )}
                 </div>
               </div>
 
               {!isReadOnly && (
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {item.status !== 'sent' && (
                     <button
-                      onClick={() => handleSendNow(item)}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-xs cursor-pointer"
+                      type="button"
+                      onClick={() => {
+                        setSendNowError('');
+                        setSendNowTarget(item);
+                      }}
+                      className="h-8 px-3 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      Phát sóng ngay
+                      <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Phát sóng ngay</span>
                     </button>
                   )}
-                  <button
+                  <ActionIcon
+                    icon={<Edit3 className="w-4 h-4" />}
+                    label="Chỉnh sửa thông báo"
+                    tone="primary"
                     onClick={() => handleOpenEdit(item)}
-                    className="p-2 rounded-xl text-on-surface-variant hover:text-primary cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">edit</span>
-                  </button>
-                  <button
-                    onClick={() => handleDelete(item)}
-                    className="p-2 rounded-xl text-on-surface-variant hover:text-error cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">delete</span>
-                  </button>
+                  />
+                  <ActionIcon
+                    icon={<Trash2 className="w-4 h-4" />}
+                    label="Xóa thông báo"
+                    tone="danger"
+                    onClick={() => {
+                      setDeleteError('');
+                      setDeleteTarget(item);
+                    }}
+                  />
                 </div>
               )}
             </div>
@@ -302,129 +443,216 @@ export const BroadcastNotificationScreen = ({ readOnly = false }) => {
         </div>
       )}
 
-      {isModalOpen && !isReadOnly && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest w-full max-w-xl rounded-2xl border border-surface-container-high shadow-2xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-surface-container-high flex items-center justify-between">
-              <h3 className="text-base font-bold text-on-surface">
-                {editingItem ? 'Chỉnh Sửa Thông Báo' : 'Soạn Thông Báo Phát Sóng'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="p-1 rounded-lg text-on-surface-variant cursor-pointer"
+      {/* Compose / Edit Modal */}
+      <Modal
+        isOpen={isModalOpen && !isReadOnly}
+        onClose={() => setIsModalOpen(false)}
+        title={editingItem ? 'Sửa thông báo' : 'Soạn thông báo'}
+        subtitle="Chọn người nhận và thời gian gửi."
+        headerIcon={<Megaphone className="w-5 h-5" />}
+        size="md"
+        error={modalError}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => setIsModalOpen(false)}
+              className="h-9 px-4 rounded-xl border border-outline-variant bg-surface text-xs font-semibold text-on-surface hover:bg-surface-container cursor-pointer disabled:opacity-50"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              form="broadcast-form"
+              disabled={isSubmitting}
+              className="h-9 px-5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {isSubmitting
+                ? 'Đang xử lý...'
+                : formSendMode === 'now'
+                ? 'Gửi ngay'
+                : formSendMode === 'schedule'
+                ? 'Lưu lịch gửi'
+                : 'Lưu bản nháp'}
+            </button>
+          </>
+        }
+      >
+        <form id="broadcast-form" onSubmit={handleSaveBroadcast} className="space-y-4 text-xs">
+          <div>
+            <label htmlFor="broadcast-title" className="font-semibold text-on-surface block mb-1">
+              Tiêu đề <span className="text-error">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              id="broadcast-title"
+              value={formTitle}
+              onChange={(e) => setFormTitle(e.target.value)}
+              placeholder="VD: Thực đơn thuần chay bổ sung B12 tuần mới"
+              className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="broadcast-message" className="font-semibold text-on-surface block mb-1">
+              Nội dung ({formMessage.length}/300) <span className="text-error">*</span>
+            </label>
+            <textarea
+              rows={3}
+              required
+              maxLength={300}
+              id="broadcast-message"
+              value={formMessage}
+              onChange={(e) => setFormMessage(e.target.value)}
+              placeholder="Nội dung hiển thị trong hộp thư"
+              className="w-full p-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="broadcast-type" className="font-semibold text-on-surface block mb-1">Phân loại</label>
+              <select
+                id="broadcast-type"
+                value={formType}
+                onChange={(e) => setFormType(e.target.value)}
+                className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
+                <option value="tip">Mẹo Dinh dưỡng</option>
+                <option value="challenge">Thử thách</option>
+                <option value="urgent">Cảnh báo</option>
+                <option value="recipe">Công thức mới</option>
+                <option value="event">Sự kiện & Workshop</option>
+              </select>
             </div>
 
-            <form onSubmit={handleSaveBroadcast} className="p-6 space-y-4 text-xs">
-              <div>
-                <label className="font-bold block mb-1">Tiêu đề *</label>
-                <input
-                  type="text"
-                  required
-                  value={formTitle}
-                  onChange={(e) => setFormTitle(e.target.value)}
-                  className="w-full px-3 py-2 bg-surface rounded-xl border border-surface-container-high"
-                />
-              </div>
+            <div>
+              <label htmlFor="broadcast-audience" className="font-semibold text-on-surface block mb-1">Đối tượng nhận</label>
+              <select
+                id="broadcast-audience"
+                value={formAudience}
+                onChange={(e) => setFormAudience(e.target.value)}
+                className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary cursor-pointer"
+              >
+                <option value="all">Toàn bộ người dùng đang hoạt động</option>
+                <option value="challenge_participants">Hội viên đang tham gia Thử thách</option>
+                <option value="beginners">Người dùng mới đăng ký (30 ngày)</option>
+                <option value="fitness">Nhóm mục tiêu Thể thao / Tăng cơ</option>
+              </select>
+            </div>
+          </div>
 
-              <div>
-                <label className="font-bold block mb-1">Nội dung ({formMessage.length}/300) *</label>
-                <textarea
-                  rows={3}
-                  required
-                  maxLength={300}
-                  value={formMessage}
-                  onChange={(e) => setFormMessage(e.target.value)}
-                  className="w-full px-3 py-2 bg-surface rounded-xl border border-surface-container-high"
-                />
-              </div>
+          <div>
+            <label htmlFor="broadcast-url" className="font-semibold text-on-surface block mb-1">
+              Liên kết đính kèm (tùy chọn)
+            </label>
+            <input
+              type="text"
+              maxLength={500}
+              id="broadcast-url"
+              value={formActionUrl}
+              onChange={(e) => setFormActionUrl(e.target.value)}
+              placeholder="VD: /challenges hoặc https://veggieai.vn/recipes/12"
+              className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm font-mono text-on-surface focus:outline-none focus:border-primary"
+            />
+          </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold block mb-1">Phân loại</label>
-                  <select
-                    value={formType}
-                    onChange={(e) => setFormType(e.target.value)}
-                    className="w-full px-3 py-2 bg-surface rounded-xl border border-surface-container-high"
-                  >
-                    <option value="tip">Mẹo Dinh dưỡng</option>
-                    <option value="challenge">Thử thách</option>
-                    <option value="urgent">Cảnh báo</option>
-                    <option value="recipe">Công thức mới</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="font-bold block mb-1">Đối tượng nhận thực tế</label>
-                  <select
-                    value={formAudience}
-                    onChange={(e) => setFormAudience(e.target.value)}
-                    className="w-full px-3 py-2 bg-surface rounded-xl border border-surface-container-high"
-                  >
-                    <option value="all">Toàn bộ người dùng đang hoạt động</option>
-                    <option value="challenge_participants">Hội viên đang tham gia Thử thách</option>
-                    <option value="beginners">Người dùng mới đăng ký (30 ngày)</option>
-                    <option value="fitness">Nhóm mục tiêu Thể thao / Tăng cơ</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                {[
-                  { id: 'now', label: 'Gửi Ngay' },
-                  { id: 'schedule', label: 'Hẹn Giờ' },
-                  { id: 'draft', label: 'Lưu Nháp' },
-                ].map((m) => (
+          <div className="space-y-1.5">
+            <label className="font-semibold text-on-surface block">Chế độ phát hành</label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'now', label: 'Gửi ngay' },
+                { id: 'schedule', label: 'Hẹn giờ' },
+                { id: 'draft', label: 'Lưu nháp' },
+              ].map((m) => {
+                const disabledBecauseSent = editingItem?.status === 'sent' && m.id !== 'now';
+                return (
                   <button
                     key={m.id}
                     type="button"
+                    disabled={disabledBecauseSent}
+                    aria-pressed={formSendMode === m.id}
                     onClick={() => setFormSendMode(m.id)}
-                    className={`py-2 rounded-xl border font-bold cursor-pointer ${
+                    className={cn(
+                      'py-2 rounded-xl border font-semibold cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
                       formSendMode === m.id
-                        ? 'bg-primary-fixed text-on-primary-fixed-variant border-primary'
-                        : 'border-surface-container-high'
-                    }`}
+                        ? 'bg-secondary-container text-on-secondary-container border-primary'
+                        : 'bg-surface-container-lowest border-outline-variant text-on-surface hover:bg-surface-container-low'
+                    )}
                   >
                     {m.label}
                   </button>
-                ))}
-              </div>
-
-              {formSendMode === 'schedule' && (
-                <div>
-                  <label className="font-bold block mb-1">Thời điểm hẹn gửi</label>
-                  <input
-                    type="datetime-local"
-                    value={formScheduleDate}
-                    onChange={(e) => setFormScheduleDate(e.target.value)}
-                    className="w-full px-3 py-2 bg-surface rounded-xl border border-surface-container-high font-mono"
-                  />
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-surface-container cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold disabled:opacity-50 cursor-pointer"
-                >
-                  {isSubmitting ? 'Đang xử lý...' : formSendMode === 'now' ? 'Phát sóng ngay' : 'Lưu lại'}
-                </button>
-              </div>
-            </form>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+
+          {formSendMode === 'schedule' && (
+            <div>
+              <label htmlFor="broadcast-date" className="font-semibold text-on-surface block mb-1">
+                Thời điểm hẹn gửi <span className="text-error">*</span>
+              </label>
+              <input
+                type="datetime-local"
+                required
+                id="broadcast-date"
+                value={formScheduleDate}
+                onChange={(e) => setFormScheduleDate(e.target.value)}
+                className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm font-mono text-on-surface focus:outline-none focus:border-primary"
+              />
+            </div>
+          )}
+          {(formTitle.trim() || formMessage.trim()) && (
+            <section aria-label="Xem trước thông báo" className="va-surface bg-surface-container-low p-3">
+              <h3 className="text-xs font-medium text-on-surface-variant">Xem trước trong hộp thư</h3>
+              <p className="mt-2 break-words text-sm font-semibold">{formTitle.trim() || 'Chưa có tiêu đề'}</p>
+              {formMessage.trim() && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-on-surface-variant">{formMessage.trim()}</p>}
+            </section>
+          )}
+        </form>
+      </Modal>
+
+      {/* Send Now Confirm */}
+      <ConfirmDialog
+        isOpen={Boolean(sendNowTarget)}
+        onClose={() => {
+          setSendNowTarget(null);
+          setSendNowError('');
+        }}
+        onConfirm={handleConfirmSendNow}
+        title="Xác nhận phát sóng ngay"
+        description={
+          sendNowTarget
+            ? `Phát sóng thông báo "${sendNowTarget.title}" ngay lập tức tới ${sendNowTarget.targetAudienceLabel}?`
+            : ''
+        }
+        confirmLabel="Phát sóng ngay"
+        tone="primary"
+        loading={actionLoading}
+        error={sendNowError}
+      />
+
+      {/* Delete Confirm */}
+      <ConfirmDialog
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => {
+          setDeleteTarget(null);
+          setDeleteError('');
+        }}
+        onConfirm={handleConfirmDelete}
+        title="Xóa thông báo phát sóng"
+        description={
+          deleteTarget
+            ? `Xóa bản tin "${deleteTarget.title}" khỏi hệ thống?`
+            : ''
+        }
+        confirmLabel="Xóa thông báo"
+        tone="danger"
+        loading={actionLoading}
+        error={deleteError}
+      />
     </div>
   );
 };

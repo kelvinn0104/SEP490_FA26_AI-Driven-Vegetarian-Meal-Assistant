@@ -1,14 +1,50 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import {
+  Bell,
+  ChevronDown,
+  ChevronRight,
+  LogOut,
+  Menu,
+  Moon,
+  RefreshCw,
+  ScrollText,
+  Search,
+  SlidersHorizontal,
+  Sun,
+} from 'lucide-react';
 import { dashboardApi, getRoleDisplayLabel } from '../../api';
 import { useAuth } from '../../context/AuthContext';
+import { AvatarBadge } from '../admin/AdminPrimitives';
+import { cn } from '../../utils/adminHelpers';
+
+const SCREEN_NAMES = {
+  dashboard: { admin: 'Tổng quan hệ thống', mod: 'Tổng quan công việc' },
+  'user-management': { admin: 'Tài khoản', mod: 'Tài khoản' },
+  'mod-management': { admin: 'Moderator', mod: 'Moderator' },
+  'role-management': { admin: 'Vai trò và quyền', mod: 'Vai trò và quyền' },
+  'system-settings': { admin: 'Cấu hình hệ thống', mod: 'Cấu hình hệ thống' },
+  'system-logs': { admin: 'Nhật ký hệ thống', mod: 'Nhật ký hệ thống' },
+  'ai-model-monitoring': { admin: 'Giám sát AI', mod: 'Giám sát AI' },
+  'category-management': { admin: 'Danh mục', mod: 'Danh mục' },
+  'ingredient-management': { admin: 'Nguyên liệu', mod: 'Nguyên liệu' },
+  'content-moderation': { admin: 'Kiểm duyệt', mod: 'Kiểm duyệt' },
+  'recipe-management': { admin: 'Kho công thức', mod: 'Kho công thức' },
+  'challenge-management': { admin: 'Thử thách', mod: 'Thử thách' },
+  'product-scanner': { admin: 'Thẩm định nhãn', mod: 'Thẩm định nhãn' },
+  'feedback-management': { admin: 'Phản hồi và báo cáo', mod: 'Phản hồi và báo cáo' },
+  'nutrition-analytics': { admin: 'Thống kê dinh dưỡng', mod: 'Thống kê dinh dưỡng' },
+  'broadcast-notification': { admin: 'Thông báo', mod: 'Thông báo' },
+  'reward-management': { admin: 'Phần thưởng', mod: 'Phần thưởng' },
+};
 
 export const Header = ({
   currentScreen = 'dashboard',
   onNavigate,
   onOpenSearch,
-  onOpenAgentModal,
   onOpenMobileSidebar,
   onLogout,
+  theme = 'light',
+  onToggleTheme,
 }) => {
   const { currentUser, userRole, isSuperAdmin } = useAuth();
   const [showNotifications, setShowNotifications] = useState(false);
@@ -19,177 +55,187 @@ export const Header = ({
   const profileRef = useRef(null);
 
   useEffect(() => {
-    function handleClickOutside(event) {
+    const handleClickOutside = (event) => {
       if (notifRef.current && !notifRef.current.contains(event.target)) {
         setShowNotifications(false);
       }
       if (profileRef.current && !profileRef.current.contains(event.target)) {
         setShowProfileMenu(false);
       }
-    }
+    };
+    const handleGlobalShortcut = (e) => {
+      if (e.key === 'Escape') {
+        setShowNotifications(false);
+        setShowProfileMenu(false);
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (onOpenSearch) onOpenSearch();
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleGlobalShortcut);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleGlobalShortcut);
+    };
+  }, [onOpenSearch]);
+
+  const fetchActivities = useCallback(async () => {
+    try {
+      setLoadingNotifs(true);
+      const data = await dashboardApi.getActivities();
+      setActivities(Array.isArray(data) ? data.slice(0, 6) : []);
+    } catch {
+      setActivities([]);
+    } finally {
+      setLoadingNotifs(false);
+    }
   }, []);
 
-  const handleToggleNotifications = async () => {
+  const handleToggleNotifications = () => {
     const next = !showNotifications;
     setShowNotifications(next);
     if (next) {
-      try {
-        setLoadingNotifs(true);
-        const data = await dashboardApi.getActivities();
-        setActivities(Array.isArray(data) ? data.slice(0, 5) : []);
-      } catch {
-        setActivities([]);
-      } finally {
-        setLoadingNotifs(false);
-      }
+      fetchActivities();
     }
   };
 
-  const screenNames = {
-    dashboard: isSuperAdmin ? 'Tổng quan Hệ thống' : 'Tổng quan Vận hành',
-    'user-management': 'Quản lý Tài khoản Người dùng',
-    'mod-management': 'Quản lý Điều phối viên (Mod)',
-    'role-management': 'Quản lý Role & Phân quyền',
-    'system-settings': 'Cấu hình Hệ thống (System Settings)',
-    'system-logs': 'Nhật ký Kiểm toán Hệ thống (System Logs)',
-    'ai-model-monitoring': isSuperAdmin ? 'Giám sát Hệ thống AI' : 'Theo dõi Vận hành AI',
-    'category-management': 'Danh mục & Nguồn Dinh dưỡng',
-    'ingredient-management': 'Thư viện Nguyên liệu & Vi chất',
-    'content-moderation': 'Kiểm duyệt Nội dung & Công thức',
-    'recipe-management': 'Quản lý Công thức & Bài viết',
-    'challenge-management': 'Thử thách Lối sống Thuần Chay',
-    'product-scanner': 'Thẩm định Nhãn & Quét Thuần Chay',
-    'feedback-management': 'Phản hồi & Báo cáo Vi phạm',
-    'nutrition-analytics': 'Phân tích Dịch tễ & Dinh dưỡng',
-    'broadcast-notification': 'Phát sóng Thông báo & Mẹo Dinh dưỡng',
-    'reward-management': 'Kho Quà Đổi Thưởng Mầm Xanh',
-  };
-
-  const displayName = currentUser?.name || currentUser?.displayName || 'Tài khoản Quản trị';
+  const displayName =
+    currentUser?.name || currentUser?.displayName || 'Tài khoản Quản trị';
   const displayEmail = currentUser?.email || '';
-  const avatarSrc =
-    currentUser?.avatar ||
-    `https://api.dicebear.com/7.x/notionists/svg?seed=${encodeURIComponent(displayName)}`;
+  const screenMeta = SCREEN_NAMES[currentScreen];
+  const screenTitle = screenMeta
+    ? isSuperAdmin
+      ? screenMeta.admin
+      : screenMeta.mod
+    : 'Bảng điều khiển';
 
   return (
-    <header className="fixed top-0 left-0 lg:left-[260px] right-0 h-16 bg-surface/85 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] border-b border-surface-container-high/40 z-30 flex items-center justify-between px-space-md lg:px-space-lg transition-all">
-      {/* Left: Mobile hamburger & Breadcrumb & Search */}
-      <div className="flex items-center gap-space-sm sm:gap-space-md min-w-0">
+    <header
+      className="va-header fixed top-0 left-0 right-0 bg-surface border-b border-outline-variant z-30 flex items-center justify-between gap-2 px-3 sm:px-5"
+    >
+      {/* Left: Mobile hamburger, Breadcrumb & Command Search */}
+      <div className="flex items-center gap-2 min-w-0">
         <button
           type="button"
           onClick={onOpenMobileSidebar}
-          className="lg:hidden p-2 rounded-lg text-on-surface-variant hover:bg-surface-container cursor-pointer"
+          className="lg:hidden grid size-10 shrink-0 place-items-center rounded-md text-on-surface-variant hover:bg-surface-container cursor-pointer"
           aria-label="Mở menu"
         >
-          <span className="material-symbols-outlined text-[22px]">menu</span>
+          <Menu className="w-5 h-5" aria-hidden="true" />
         </button>
 
-        <div className="hidden sm:flex items-center gap-1.5 text-on-surface-variant text-xs md:text-sm min-w-0">
-          <span
+        <nav
+          aria-label="Vị trí hiện tại"
+          className="flex items-center gap-1.5 text-on-surface-variant text-xs sm:text-sm min-w-0"
+        >
+          <button
+            type="button"
             onClick={() => onNavigate && onNavigate('dashboard')}
-            className="hover:text-on-surface cursor-pointer transition-colors font-medium shrink-0"
+            className="hidden md:block hover:text-on-surface cursor-pointer transition-colors font-medium shrink-0"
           >
             {isSuperAdmin ? 'Hệ thống' : 'Vận hành'}
+          </button>
+          <ChevronRight className="hidden md:block w-3.5 h-3.5 text-outline shrink-0" aria-hidden="true" />
+          <span aria-current="page" className="text-on-surface font-semibold truncate">
+            {screenTitle}
           </span>
-          <span className="material-symbols-outlined text-[16px] text-outline shrink-0">
-            chevron_right
-          </span>
-          <span className="text-on-surface font-semibold truncate max-w-[160px] md:max-w-[280px]">
-            {screenNames[currentScreen] || 'Bảng điều khiển'}
-          </span>
-        </div>
+        </nav>
 
-        {/* Global Search Bar */}
-        <div
-          onClick={onOpenSearch}
-          className="relative flex items-center cursor-pointer group"
-        >
-          <span className="material-symbols-outlined absolute left-3 text-outline text-[18px] group-hover:text-primary transition-colors">
-            search
-          </span>
-          <input
-            readOnly
-            className="w-40 sm:w-56 md:w-68 h-[38px] pl-9 pr-12 rounded-lg bg-surface-container-lowest text-on-surface placeholder:text-outline text-xs sm:text-sm focus:outline-none focus:ring-1 focus:ring-primary shadow-xs border border-surface-container-high/60 cursor-pointer"
-            placeholder="Tìm kiếm nhanh..."
-            type="text"
-          />
-          <kbd className="hidden sm:inline-block absolute right-2 px-1.5 py-0.5 rounded bg-surface-container-high font-mono text-[10px] text-on-surface-variant font-semibold shadow-2xs">
-            ⌘K
-          </kbd>
-        </div>
       </div>
 
-      {/* Right: Role badge (non-switching), AI status, notifications, profile */}
-      <div className="flex items-center gap-2 sm:gap-space-md shrink-0">
-        <span
-          className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold ${
-            isSuperAdmin
-              ? 'bg-primary-container text-on-primary-container ring-1 ring-primary/25'
-              : 'bg-secondary-container text-on-secondary-container ring-1 ring-secondary/25'
-          }`}
+      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+        <button type="button" onClick={onOpenSearch} aria-label="Tìm nhanh"
+          className="inline-flex size-9 lg:w-44 items-center justify-center lg:justify-start gap-2 lg:px-2.5 rounded-md text-sm text-on-surface-variant lg:border lg:border-outline-variant hover:bg-surface-container-low cursor-pointer"
         >
-          <span className="material-symbols-outlined text-[15px]">
-            {isSuperAdmin ? 'admin_panel_settings' : 'verified_user'}
-          </span>
-          <span>{getRoleDisplayLabel(userRole)}</span>
-        </span>
-
-        <button
-          type="button"
-          onClick={onOpenAgentModal}
-          className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant text-xs font-semibold hover:opacity-90 transition-opacity shadow-2xs cursor-pointer"
-          title="Kiểm tra trạng thái dịch vụ AI"
-        >
-          <span className="material-symbols-outlined text-[15px]">smart_toy</span>
-          <span>AI Engine</span>
+          <Search className="size-4 shrink-0" aria-hidden="true" />
+          <span className="hidden lg:inline">Tìm nhanh</span>
+          <kbd className="hidden lg:inline ml-auto text-[11px] text-on-surface-variant">Ctrl K</kbd>
         </button>
 
-        {/* Notification Bell */}
+        {onToggleTheme && (
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            title={theme === 'dark' ? 'Chuyển giao diện Sáng' : 'Chuyển giao diện Tối'}
+            aria-label={theme === 'dark' ? 'Chuyển giao diện Sáng' : 'Chuyển giao diện Tối'}
+            className="size-9 rounded-md hover:bg-surface-container-low text-on-surface inline-grid place-items-center cursor-pointer"
+          >
+            {theme === 'dark' ? (
+              <Sun className="w-4 h-4 text-tertiary" aria-hidden="true" />
+            ) : (
+              <Moon className="w-4 h-4 text-primary" aria-hidden="true" />
+            )}
+          </button>
+        )}
+
+        {/* Live Activity Bell */}
         <div className="relative" ref={notifRef}>
           <button
             onClick={handleToggleNotifications}
-            className="relative p-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors cursor-pointer"
+            className="h-9 w-9 rounded-xl border border-outline-variant bg-surface-container-lowest hover:bg-surface-container text-on-surface-variant hover:text-on-surface inline-flex items-center justify-center transition-colors cursor-pointer"
             type="button"
             aria-label="Hoạt động gần đây"
           >
-            <span className="material-symbols-outlined text-[20px]">notifications</span>
+            <Bell className="w-4 h-4" aria-hidden="true" />
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-surface-container-lowest shadow-xl border border-surface-container-high z-50 p-3 flex flex-col gap-2">
-              <div className="flex items-center justify-between pb-2 border-b border-surface-container-high/40">
-                <span className="font-bold text-sm text-on-surface">Hoạt động hệ thống mới nhất</span>
-                <span className="font-mono text-[11px] text-primary font-semibold">Live DB</span>
+            <div className="fixed inset-x-3 top-14 w-auto sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 rounded-2xl bg-surface shadow-xl border border-outline-variant z-50 p-3.5 flex flex-col gap-2.5">
+              <div className="flex items-center justify-between pb-2 border-b border-outline-variant">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-sm text-on-surface">
+                    Hoạt động mới nhất
+                  </span>
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container font-bold">
+                    Live DB
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={fetchActivities}
+                  disabled={loadingNotifs}
+                  aria-label="Làm mới hoạt động"
+                  className="p-1 rounded-lg text-on-surface-variant hover:bg-surface-container cursor-pointer disabled:opacity-40"
+                >
+                  <RefreshCw
+                    className={cn('w-3.5 h-3.5', loadingNotifs && 'animate-spin')}
+                    aria-hidden="true"
+                  />
+                </button>
               </div>
+
               {loadingNotifs ? (
-                <div className="py-6 text-center text-xs text-outline">Đang tải hoạt động...</div>
+                <div className="py-6 text-center text-xs text-on-surface-variant">
+                  Đang tải hoạt động...
+                </div>
               ) : activities.length === 0 ? (
-                <div className="py-6 text-center text-xs text-outline">
+                <div className="py-6 text-center text-xs text-on-surface-variant">
                   Chưa có sự kiện mới trong hệ thống.
                 </div>
               ) : (
-                <div className="flex flex-col divide-y divide-surface-container-high/30 max-h-72 overflow-y-auto">
-                  {activities.map((n) => (
+                <div className="flex flex-col divide-y divide-outline-variant/60 max-h-72 overflow-y-auto">
+                  {activities.map((n, idx) => (
                     <div
-                      key={n.id}
-                      className="py-2 flex flex-col gap-0.5 hover:bg-surface-container-low/40 p-2 rounded-lg transition-colors"
+                      key={n.id || idx}
+                      className="py-2 px-1.5 flex flex-col gap-0.5 hover:bg-surface-container-low rounded-lg transition-colors"
                     >
                       <span className="text-xs font-semibold text-on-surface">
                         {n.action} {n.target ? `• ${n.target}` : ''}
                       </span>
-                      <span className="text-[11px] text-outline font-mono">
+                      <span className="text-[11px] text-on-surface-variant font-mono">
                         {n.user} • {n.time}
                       </span>
                     </div>
                   ))}
                 </div>
               )}
+
               <button
                 type="button"
                 onClick={() => setShowNotifications(false)}
-                className="w-full text-center py-1.5 text-xs font-semibold text-primary hover:bg-surface-container rounded-lg cursor-pointer"
+                className="w-full text-center py-1.5 text-xs font-semibold text-primary hover:bg-surface-container-low rounded-xl cursor-pointer"
               >
                 Đóng
               </button>
@@ -200,35 +246,48 @@ export const Header = ({
         {/* Profile Pill & Dropdown */}
         <div className="relative" ref={profileRef}>
           <button
-            onClick={() => setShowProfileMenu(!showProfileMenu)}
-            className="flex items-center gap-2 pl-1 py-1 rounded-xl hover:bg-surface-container/60 transition-colors cursor-pointer"
+            onClick={() => setShowProfileMenu((v) => !v)}
+            className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-xl border border-transparent hover:border-outline-variant hover:bg-surface-container-low transition-colors cursor-pointer"
             type="button"
           >
-            <img
-              alt={displayName}
-              className="w-8 h-8 rounded-full object-cover shadow-sm ring-1 ring-primary/20"
-              src={avatarSrc}
+            <AvatarBadge
+              name={displayName}
+              src={currentUser?.avatar}
+              hasCustomAvatar={currentUser?.hasCustomAvatar}
+              size="md"
             />
             <div className="hidden sm:flex flex-col text-left">
-              <span className="text-xs font-bold text-on-surface leading-tight max-w-[130px] truncate">
+              <span className="text-xs font-semibold text-on-surface leading-tight max-w-[140px] truncate">
                 {displayName}
               </span>
-              <span className="text-[11px] text-outline leading-tight font-medium">
+              <span className="text-[11px] text-on-surface-variant leading-tight">
                 {getRoleDisplayLabel(userRole)}
               </span>
             </div>
-            <span className="material-symbols-outlined text-[18px] text-on-surface-variant">
-              expand_more
-            </span>
+            <ChevronDown className="w-3.5 h-3.5 text-on-surface-variant" aria-hidden="true" />
           </button>
 
           {showProfileMenu && (
-            <div className="absolute right-0 mt-2 w-60 rounded-2xl bg-surface-container-lowest shadow-xl border border-surface-container-high z-50 p-2 flex flex-col gap-1">
-              <div className="p-2.5 border-b border-surface-container-high/40">
-                <p className="font-bold text-xs text-on-surface truncate">{displayName}</p>
-                <p className="text-[11px] text-outline truncate">{displayEmail}</p>
-                <span className="inline-block mt-1.5 px-2 py-0.5 rounded bg-primary-fixed text-on-primary-fixed-variant text-[10px] font-bold">
-                  Vai trò: {userRole}
+            <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-surface shadow-xl border border-outline-variant z-50 p-2 flex flex-col gap-1">
+              <div className="p-2.5 border-b border-outline-variant">
+                <div className="flex items-center gap-2.5">
+                  <AvatarBadge
+                    name={displayName}
+                    src={currentUser?.avatar}
+                    hasCustomAvatar={currentUser?.hasCustomAvatar}
+                    size="md"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-semibold text-xs text-on-surface truncate">
+                      {displayName}
+                    </p>
+                    <p className="text-[11px] text-on-surface-variant truncate">
+                      {displayEmail}
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-block mt-2 px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-bold">
+                  Vai trò: {getRoleDisplayLabel(userRole)}
                 </span>
               </div>
 
@@ -240,9 +299,9 @@ export const Header = ({
                       setShowProfileMenu(false);
                       if (onNavigate) onNavigate('system-settings');
                     }}
-                    className="flex items-center gap-2 px-2.5 py-2 text-xs font-medium text-on-surface hover:bg-surface-container-low rounded-lg transition-colors text-left cursor-pointer"
+                    className="flex items-center gap-2 px-2.5 py-2 text-xs font-medium text-on-surface hover:bg-surface-container-low rounded-xl transition-colors text-left cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-[16px]">tune</span>
+                    <SlidersHorizontal className="w-4 h-4 text-primary" aria-hidden="true" />
                     <span>Cấu hình hệ thống</span>
                   </button>
                   <button
@@ -251,24 +310,24 @@ export const Header = ({
                       setShowProfileMenu(false);
                       if (onNavigate) onNavigate('system-logs');
                     }}
-                    className="flex items-center gap-2 px-2.5 py-2 text-xs font-medium text-on-surface hover:bg-surface-container-low rounded-lg transition-colors text-left cursor-pointer"
+                    className="flex items-center gap-2 px-2.5 py-2 text-xs font-medium text-on-surface hover:bg-surface-container-low rounded-xl transition-colors text-left cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-[16px]">receipt_long</span>
+                    <ScrollText className="w-4 h-4 text-primary" aria-hidden="true" />
                     <span>Nhật ký kiểm toán</span>
                   </button>
                 </>
               )}
 
-              <div className={isSuperAdmin ? 'border-t border-surface-container-high/40 pt-1' : ''}>
+              <div className={cn(isSuperAdmin && 'border-t border-outline-variant pt-1')}>
                 <button
                   type="button"
                   onClick={() => {
                     setShowProfileMenu(false);
                     if (onLogout) onLogout();
                   }}
-                  className="flex items-center gap-2 w-full px-2.5 py-2 text-xs font-medium text-error hover:bg-error-container/20 rounded-lg transition-colors text-left cursor-pointer"
+                  className="flex items-center gap-2 w-full px-2.5 py-2 text-xs font-semibold text-error hover:bg-error-container/50 rounded-xl transition-colors text-left cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-[16px]">logout</span>
+                  <LogOut className="w-4 h-4" aria-hidden="true" />
                   <span>Đăng xuất phiên</span>
                 </button>
               </div>

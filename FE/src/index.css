@@ -1,72 +1,86 @@
 @import "tailwindcss";
-@import "./styles/user-pages.css";
 
 @theme {
-  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  --font-sans: 'Be Vietnam Pro', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-editorial: 'Lora', 'Be Vietnam Pro', Georgia, serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-metric: 'JetBrains Mono', ui-monospace, monospace;
 
-  --color-surface: #faf8ff;
-  --color-surface-dim: #d2d9f4;
-  --color-surface-bright: #faf8ff;
+  /* Botanical Operational Palette — Light Mode (Synced 1:1 with Web User) */
+  --color-background: #f6f4ed;
+  --color-on-background: #203b2c;
+
+  --color-surface: #fffefa;
+  --color-surface-dim: #ece9df;
+  --color-surface-bright: #fffefa;
   --color-surface-container-lowest: #ffffff;
-  --color-surface-container-low: #f2f3ff;
-  --color-surface-container: #eaedff;
-  --color-surface-container-high: #e2e7ff;
-  --color-surface-container-highest: #dae2fd;
-  --color-surface-variant: #dae2fd;
-  --color-on-surface: #131b2e;
-  --color-on-surface-variant: #3d4a42;
-  --color-inverse-surface: #283044;
-  --color-inverse-on-surface: #eef0ff;
-  --color-outline: #6d7a72;
-  --color-outline-variant: #bccac0;
-  --color-surface-tint: #006c4a;
-  --color-primary: #006948;
-  --color-on-primary: #ffffff;
-  --color-primary-container: #00855d;
-  --color-on-primary-container: #f5fff7;
-  --color-inverse-primary: #68dba9;
-  --color-secondary: #006c49;
-  --color-on-secondary: #ffffff;
-  --color-secondary-container: #6cf8bb;
-  --color-on-secondary-container: #00714d;
-  --color-tertiary: #4648d4;
-  --color-on-tertiary: #ffffff;
-  --color-tertiary-container: #6063ee;
-  --color-on-tertiary-container: #fffbff;
-  --color-error: #ba1a1a;
+  --color-surface-container-low: #eff3e8;
+  --color-surface-container: #e8efdf;
+  --color-surface-container-high: #dde4d5;
+  --color-surface-container-highest: #d0dac5;
+  --color-surface-variant: #e8efdf;
+
+  --color-on-surface: #203b2c;
+  --color-on-surface-variant: #616d5e;
+  --color-inverse-surface: #15241b;
+  --color-inverse-on-surface: #f0f3e7;
+
+  --color-outline: #616d5e;
+  --color-outline-variant: #dde4d5;
+  --color-surface-tint: #2b543c;
+
+  --color-primary: #2b543c;
+  --color-on-primary: #fffefa;
+  --color-primary-container: #1f412d;
+  --color-on-primary-container: #f0f3e7;
+  --color-inverse-primary: #b9d899;
+
+  --color-secondary: #3b512e;
+  --color-on-secondary: #fffefa;
+  --color-secondary-container: #d9ed94;
+  --color-on-secondary-container: #203b2c;
+
+  --color-tertiary: #984a31;
+  --color-on-tertiary: #fffefa;
+  --color-tertiary-container: #f4e7d9;
+  --color-on-tertiary-container: #6b301d;
+
+  --color-accent: #984a31;
+
+  --color-error: #b42318;
   --color-on-error: #ffffff;
-  --color-error-container: #ffdad6;
-  --color-on-error-container: #93000a;
-  --color-primary-fixed: #85f8c4;
-  --color-primary-fixed-dim: #68dba9;
-  --color-on-primary-fixed: #002114;
-  --color-on-primary-fixed-variant: #005137;
-  --color-secondary-fixed: #6ffbbe;
-  --color-secondary-fixed-dim: #4edea3;
-  --color-on-secondary-fixed: #002113;
-  --color-on-secondary-fixed-variant: #005236;
-  --color-tertiary-fixed: #e1e0ff;
-  --color-tertiary-fixed-dim: #c0c1ff;
-  --color-on-tertiary-fixed: #07006c;
-  --color-on-tertiary-fixed-variant: #2f2ebe;
-  --color-background: #faf8ff;
-  --color-on-background: #131b2e;
+  --color-error-container: #fde8e4;
+  --color-on-error-container: #8f1d14;
 
-  /* Botanical Editorial Design Tokens */
-  --color-alabaster: #FAF9F5;
-  --color-sage: #F1EFEA;
-  --color-forest: #12261A;
-  --color-forestDark: #0D1F14;
-  --color-olive: #526356;
-  --color-terracotta: #E15B36;
-  --color-terracottaDark: #C84827;
-  --color-emeraldBotanic: #246B48;
-  --color-hairline: #E6E4DD;
-  --color-mint: #EAF2EC;
+  --color-primary-fixed: #e8efdf;
+  --color-primary-fixed-dim: #d0dac5;
+  --color-on-primary-fixed: #203b2c;
+  --color-on-primary-fixed-variant: #2b543c;
 
-  --font-editorial: 'Be Vietnam Pro', 'Plus Jakarta Sans', system-ui, sans-serif;
-  --font-metric: 'JetBrains Mono', monospace;
+  --color-secondary-fixed: #d9ed94;
+  --color-secondary-fixed-dim: #c6df74;
+  --color-on-secondary-fixed: #203b2c;
+  --color-on-secondary-fixed-variant: #3b512e;
+
+  --color-tertiary-fixed: #f4e7d9;
+  --color-tertiary-fixed-dim: #e8cdb4;
+  --color-on-tertiary-fixed: #4e2213;
+  --color-on-tertiary-fixed-variant: #984a31;
+
+  /* Semantic Botanical Named Aliases */
+  --color-paper: #f6f4ed;
+  --color-alabaster: #fffefa;
+  --color-sage: #eff3e8;
+  --color-forest: #203b2c;
+  --color-forestDark: #15241b;
+  --color-olive: #616d5e;
+  --color-terracotta: #984a31;
+  --color-terracottaDark: #7c3b26;
+  --color-emeraldBotanic: #2b543c;
+  --color-hairline: #dde4d5;
+  --color-mint: #e8efdf;
+  --color-lime: #d9ed94;
+  --color-peach: #f4e7d9;
 
   --spacing-space-2xs: 0.125rem;
   --spacing-space-xs: 0.25rem;
@@ -77,6 +91,313 @@
   --spacing-space-2xl: 3rem;
 }
 
+/* Staff workspace tokens. Public and member pages keep their own palette. */
+.va-shell {
+  --va-paper: #f6f7f8;
+  --va-surface: #ffffff;
+  --va-tint: #f1f3f4;
+  --va-mint: #e8eced;
+  --va-ink: #1b2226;
+  --va-muted: #566168;
+  --va-line: #dfe4e6;
+  --va-green: #14634b;
+  --va-lime: #e6f2ec;
+  --va-accent: #86521f;
+  --va-peach: #f8efe4;
+  --va-warm: #f8efe4;
+  --va-ok: #116148;
+  --va-ok-bg: #e4f2eb;
+  --va-warn: #92400e;
+  --va-warn-bg: #fef3c7;
+  --va-danger: #b42318;
+  --va-danger-bg: #fde8e4;
+  --va-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --va-sidebar: #fbfcfc;
+  --va-sidebar-width: 228px;
+  --va-header-height: 56px;
+  --color-background: var(--va-paper);
+  --color-surface: var(--va-surface);
+  --color-surface-bright: var(--va-surface);
+  --color-surface-dim: var(--va-tint);
+  --color-surface-container-lowest: var(--va-surface);
+  --color-surface-container-low: var(--va-tint);
+  --color-surface-container: var(--va-mint);
+  --color-surface-container-high: var(--va-line);
+  --color-surface-container-highest: #cfd7da;
+  --color-surface-variant: var(--va-mint);
+  --color-on-background: var(--va-ink);
+  --color-on-surface: var(--va-ink);
+  --color-on-surface-variant: var(--va-muted);
+  --color-outline: #667178;
+  --color-outline-variant: var(--va-line);
+  --color-primary: var(--va-green);
+  --color-on-primary: #ffffff;
+  --color-primary-container: #104e3d;
+  --color-on-primary-container: #ffffff;
+  --color-secondary-container: var(--va-lime);
+  --color-on-secondary-container: #164a38;
+  --color-tertiary: var(--va-accent);
+  --color-tertiary-container: var(--va-peach);
+  --color-on-tertiary-container: #744117;
+  --color-error: var(--va-danger);
+  --color-error-container: var(--va-danger-bg);
+  color-scheme: light;
+}
+
+.va-shell[data-theme="dark"] {
+  color-scheme: dark;
+  --va-sidebar: #171c20;
+  --va-paper: #121619;
+  --va-surface: #1a2024;
+  --va-tint: #20282d;
+  --va-mint: #293239;
+  --va-ink: #f0f4f5;
+  --va-muted: #b2bec4;
+  --va-line: #344049;
+  --va-green: #87d4b4;
+  --va-lime: #233d34;
+  --va-accent: #efab88;
+  --va-peach: #3a2d25;
+  --va-warm: #3a2d25;
+  --va-ok: #86efac;
+  --va-ok-bg: #1f3a29;
+  --va-warn: #fcd34d;
+  --va-warn-bg: #3a2e18;
+  --va-danger: #fca5a5;
+  --va-danger-bg: #462c25;
+  --va-shadow: 0 2px 6px rgba(0, 0, 0, 0.25), 0 12px 28px rgba(0, 0, 0, 0.28);
+
+  --color-inverse-surface: #0b120e;
+  --color-inverse-on-surface: #f0f3e7;
+
+  --color-surface-tint: #b9d899;
+
+  --color-inverse-primary: #2b543c;
+
+  --color-secondary: #a5c488;
+  --color-on-secondary: #111a15;
+
+  --color-tertiary: #efab88;
+  --color-on-tertiary: #1c120d;
+  --color-tertiary-container: #3a2d25;
+  --color-on-tertiary-container: #f4c9ab;
+
+  --color-accent: #efab88;
+
+  --color-error: #fca5a5;
+  --color-on-error: #2a1210;
+  --color-error-container: #462c25;
+  --color-on-error-container: #fca5a5;
+
+  --color-primary-fixed: #25382b;
+  --color-primary-fixed-dim: #35493b;
+  --color-on-primary-fixed: #f0f3e7;
+  --color-on-primary-fixed-variant: #b9d899;
+
+  --color-secondary-fixed: #2c4128;
+  --color-secondary-fixed-dim: #3b512e;
+  --color-on-secondary-fixed: #f0f3e7;
+  --color-on-secondary-fixed-variant: #d9ed94;
+
+  --color-tertiary-fixed: #3a2d25;
+  --color-tertiary-fixed-dim: #493428;
+  --color-on-tertiary-fixed: #f4c9ab;
+  --color-on-tertiary-fixed-variant: #efab88;
+
+  --color-background: var(--va-paper);
+  --color-on-background: var(--va-ink);
+  --color-surface: var(--va-surface);
+  --color-surface-dim: var(--va-paper);
+  --color-surface-bright: var(--va-surface);
+  --color-surface-container-lowest: var(--va-paper);
+  --color-surface-container-low: var(--va-tint);
+  --color-surface-container: var(--va-mint);
+  --color-surface-container-high: var(--va-line);
+  --color-surface-container-highest: #46545d;
+  --color-surface-variant: var(--va-mint);
+  --color-on-surface: var(--va-ink);
+  --color-on-surface-variant: var(--va-muted);
+  --color-outline: #a1adb4;
+  --color-outline-variant: var(--va-line);
+  --color-primary: var(--va-green);
+  --color-on-primary: #102c22;
+  --color-primary-container: #a6e1c8;
+  --color-on-primary-container: #102c22;
+  --color-secondary-container: var(--va-lime);
+  --color-on-secondary-container: #b2e5d0;
+}
+
+.va-shell .font-editorial {
+  font-family: var(--font-sans);
+  letter-spacing: -0.025em;
+}
+
+.va-shell .va-surface {
+  border: 1px solid var(--va-line);
+  border-radius: 12px;
+  background: var(--va-surface);
+  box-shadow: var(--va-shadow);
+}
+
+.va-tabs {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--va-line);
+}
+
+.va-tabs button {
+  display: inline-flex;
+  min-height: 44px;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 2px;
+  border-bottom: 2px solid transparent;
+  color: var(--va-muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.va-tabs button[aria-pressed="true"] {
+  border-bottom-color: var(--va-green);
+  color: var(--va-ink);
+  font-weight: 600;
+}
+
+.va-tabs button span {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--va-tint);
+  color: var(--va-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.va-tabs button:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (max-width: 639px) {
+  .va-account-tabs { gap: 10px; }
+
+  .va-account-tabs button:not([aria-pressed="true"]) span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.va-button {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--va-line);
+  border-radius: 7px;
+  background: var(--va-surface);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.va-button:hover:not(:disabled) {
+  background: var(--va-tint);
+}
+
+.va-shell .va-nav-item[aria-current="page"] {
+  background: var(--va-lime);
+  color: var(--color-on-secondary-container);
+  box-shadow: inset 2px 0 var(--va-green);
+}
+
+.va-shell .va-dialog::backdrop {
+  background: rgb(15 20 24 / 46%);
+}
+
+.va-shell .va-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  border: 1px solid var(--va-line);
+  overflow: hidden;
+  background: var(--va-surface);
+  color: var(--va-ink);
+  box-shadow: 0 16px 48px rgb(15 20 24 / 18%);
+}
+
+.va-shell .va-dialog[open] {
+  display: flex;
+}
+
+.va-shell .va-dialog.va-dialog-side {
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(100vw, 44rem);
+  max-height: 100dvh;
+  height: 100dvh;
+  border-block: 0;
+  border-right: 0;
+  border-radius: 0;
+}
+
+html:has(.va-dialog[open]) {
+  overflow: hidden;
+}
+
+.va-shell .va-main {
+  padding-top: calc(var(--va-header-height) + 28px);
+}
+
+.va-shell .va-sidebar {
+  width: var(--va-sidebar-width);
+  background: var(--va-sidebar);
+}
+
+.va-shell .va-header,
+.va-shell .va-sidebar-brand {
+  height: var(--va-header-height);
+}
+
+.va-skip-link {
+  position: fixed;
+  z-index: 70;
+  top: 8px;
+  left: 8px;
+  transform: translateY(-150%);
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.va-skip-link:focus {
+  transform: none;
+}
+
+@media (min-width: 1024px) {
+  .va-shell.va-shell-collapsed {
+    --va-sidebar-width: 64px;
+  }
+
+  .va-shell .va-workspace {
+    padding-left: var(--va-sidebar-width);
+  }
+
+  .va-shell .va-header {
+    left: var(--va-sidebar-width);
+  }
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -85,59 +406,68 @@
   scrollbar-width: none;
 }
 
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-editorial {
+  font-family: var(--font-editorial);
+}
+
 @keyframes fadeUp {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
     transform: none;
   }
 }
+
 .animate-fade-up {
-  animation: fadeUp 0.3s ease-out forwards;
+  animation: fadeUp 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up {
+    animation: none;
+  }
 }
 
 @layer base {
-  body {
+  .va-shell {
     font-family: var(--font-sans);
-    background-color: var(--color-background);
-    color: var(--color-on-surface);
+    background-color: var(--va-paper);
+    color: var(--va-ink);
+    -webkit-font-smoothing: antialiased;
   }
 
-  .material-symbols-outlined {
-    font-family: 'Material Symbols Outlined';
-    font-weight: normal;
-    font-style: normal;
-    font-size: 20px;
-    line-height: 1;
-    letter-spacing: normal;
-    text-transform: none;
-    display: inline-block;
-    white-space: nowrap;
-    word-wrap: normal;
-    direction: ltr;
-    -webkit-font-smoothing: antialiased;
-    font-feature-settings: 'liga';
+  .va-shell :focus-visible {
+    outline: 2px solid var(--va-green);
+    outline-offset: 2px;
   }
 }
 
-/* Custom scrollbar for modern dashboards */
+/* Custom scrollbar for operational workspaces */
+.va-shell ::-webkit-scrollbar,
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
+.va-shell ::-webkit-scrollbar-track,
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 
+.va-shell ::-webkit-scrollbar-thumb,
 ::-webkit-scrollbar-thumb {
-  background: #bccac0;
+  background: var(--color-outline-variant, #dde4d5);
   border-radius: 9999px;
 }
 
+.va-shell ::-webkit-scrollbar-thumb:hover,
 ::-webkit-scrollbar-thumb:hover {
-  background: #6d7a72;
+  background: var(--color-outline, #616d5e);
 }
