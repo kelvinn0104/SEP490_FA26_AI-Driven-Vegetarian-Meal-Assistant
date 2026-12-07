@@ -339,7 +339,7 @@ function Planner({ user, route, navigation }) {
     setSelectedMeal(null);
     navigation.navigate('ChatTab', { planId: plan.id, planDate: day.date, mealType: meal?.mealType });
   };
-  const openRecipe = recipeId => navigation.navigate('RecipeDetail', { recipeId });
+  const openRecipe = recipeId => navigation.navigate('RecipePreview', { recipeId });
   const details = generation?.id === plan?.id ? generation : null;
   const generationPending = busy && mutation.variables?.type === 'generate';
   const checkHistory =
@@ -797,17 +797,32 @@ function Planner({ user, route, navigation }) {
                 </View>
               )}
               {selectedMeal ? (
-                <Sheet visible title={selectedMeal.recipeTitle} close={() => setSelectedMeal(null)}>
-                  <Button title="Hỏi Veggie về bữa này" icon={MessageCircle} onPress={() => askAbout(selectedMeal)} />
+                <Sheet visible title="Tùy chọn bữa" close={() => setSelectedMeal(null)}>
+                  <View style={ui.between}>
+                    <FoodImage uri={selectedMeal.recipeImageUrl || selectedMeal.imageUrl} title={selectedMeal.recipeTitle}
+                      style={s.mealThumbnail} />
+                    <View style={[ui.fill, ui.group]}>
+                      <Text style={ui.small}>{mealNames[selectedMeal.mealType] || 'Bữa ăn'}</Text>
+                      <Text style={ui.h3} numberOfLines={2}>{selectedMeal.recipeTitle}</Text>
+                    </View>
+                  </View>
+                  {selectedMeal.recipeId ? <Button title="Xem công thức" icon={Utensils} onPress={() => {
+                    setSelectedMeal(null);
+                    navigation.navigate('RecipeDetail', { recipeId: selectedMeal.recipeId });
+                  }} /> : null}
+                  <Button title="Hỏi Veggie" icon={MessageCircle} variant="secondary"
+                    onPress={() => askAbout(selectedMeal)} />
                   {logged.has(String(selectedMeal.id)) ? <Text style={ui.small}>Đã ghi bữa. Chỉnh trong Nhật ký.</Text>
                     : canEditPlan && (!canLogDay || (diary.data?.date === day.date && !diary.isError)) ? (
                       <>
                         <View style={ui.between}>
                           <Text style={ui.label}>Khẩu phần</Text>
                           <View style={ui.row}>
-                            <Button title="−" variant="outline" disabled={servings <= 0.25} onPress={() => setServings(n => n - 0.25)} />
+                            <Button title="−" accessibilityLabel="Giảm khẩu phần" size="sm" variant="outline"
+                              disabled={servings <= 0.25} onPress={() => setServings(n => n - 0.25)} />
                             <Text style={ui.label}>{number(servings)}</Text>
-                            <Button title="+" variant="outline" disabled={servings >= 5} onPress={() => setServings(n => n + 0.25)} />
+                            <Button title="+" accessibilityLabel="Tăng khẩu phần" size="sm" variant="outline"
+                              disabled={servings >= 5} onPress={() => setServings(n => n + 0.25)} />
                           </View>
                         </View>
                         {servings !== selectedMeal.servings ? <Button title="Lưu khẩu phần" variant="ink" onPress={() => {

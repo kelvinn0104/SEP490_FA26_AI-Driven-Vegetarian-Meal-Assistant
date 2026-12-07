@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
-import { imgUrl } from '../../api/client';
+import { useRecipeImage } from '../../api/recipeImages';
 import { c, categoryTones, font, r, type } from '../../styles/theme';
 import { categoryName, number } from '../../styles/content.mjs';
 import { ui } from '../ui/Kit';
@@ -13,23 +13,25 @@ function toneForCategory(category, categoryId) {
 }
 
 // Typographic monogram plate instead of clip-art pot/sun icons
-export function FoodImage({ uri, title, category, categoryId, style }) {
+export function FoodImage({ uri, title, category, categoryId, style, hideFallback = false, accessibilityLabel }) {
   const [failed, setFailed] = useState(null);
-  const source = imgUrl(uri);
+  const source = useRecipeImage(uri);
   const tone = toneForCategory(category, categoryId);
 
-  if (source && failed !== source) {
+  if (source && failed !== source.uri) {
     return (
       <Image
-        accessible={false}
-        source={{ uri: source }}
+        accessible={!!accessibilityLabel}
+        accessibilityLabel={accessibilityLabel}
+        source={source}
         style={[s.photo, style]}
         resizeMode="cover"
         resizeMethod="resize"
-        onError={() => setFailed(source)}
+        onError={() => setFailed(source.uri)}
       />
     );
   }
+  if (hideFallback) return null;
   return (
     <View importantForAccessibility="no-hide-descendants" style={[s.photo, s.monogramBox, { backgroundColor: tone.bg, borderColor: tone.rule }, style]}>
       <Text style={[s.monogramChar, { color: tone.accent }]}>

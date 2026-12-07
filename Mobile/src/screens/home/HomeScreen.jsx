@@ -146,7 +146,7 @@ function MamComHomNay({ user, navigation }) {
           meals={meals}
           logged={logged}
           busyId={logMeal.isPending ? logMeal.variables : null}
-          onOpenRecipe={recipeId => navigation.navigate('RecipeDetail', { recipeId })}
+          onOpenRecipe={recipeId => navigation.navigate('RecipePreview', { recipeId })}
           onToggleLog={diaryReady && plan.data?.status === 'active' ? meal => {
             if (logging.current || logged.has(String(meal.id))) return;
             logging.current = true;
@@ -251,7 +251,7 @@ export function HomeScreen({ navigation }) {
           <RecipeCard
             recipe={item}
             suppressPhoto={Boolean(item.imageUrl && dupes.has(String(item.imageUrl).trim()))}
-            onPress={recipe => navigation.navigate('RecipeDetail', { recipeId: recipe.id })}
+            onPress={recipe => navigation.navigate('RecipePreview', { recipeId: recipe.id })}
           />
         )}
         ListHeaderComponent={
@@ -282,7 +282,7 @@ export function HomeScreen({ navigation }) {
                   </View>
                 </View>
               )}
-              <RecipeRoll recipes={recipes} query={query} open={recipeId => navigation.navigate('RecipeDetail', { recipeId })} />
+              <RecipeRoll recipes={recipes} query={query} open={recipeId => navigation.navigate('RecipePreview', { recipeId })} />
             </>}
 
             <View style={s.catalogueHeader}>

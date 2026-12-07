@@ -183,7 +183,7 @@ export function ProfileScreen({ navigation }) {
                             border={idx < arr.length - 1}
                             label={recipe.title}
                             detail={meta || undefined}
-                            onPress={() => navigation.navigate('RecipeDetail', { recipeId: recipe.id })}
+                            onPress={() => navigation.navigate('RecipePreview', { recipeId: recipe.id })}
                           />
                         );
                       })}

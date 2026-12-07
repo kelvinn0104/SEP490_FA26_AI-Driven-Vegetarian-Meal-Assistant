@@ -53,7 +53,7 @@ export function SavedRecipesScreen({ navigation }) {
                 key={recipe.id}
                 recipe={recipe}
                 suppressPhoto={dupes.has(String(recipe.imageUrl ?? '').trim())}
-                onPress={() => navigation.navigate('RecipeDetail', { recipeId: recipe.id })}
+                onPress={() => navigation.navigate('RecipePreview', { recipeId: recipe.id })}
               />
             ))}
           </View>

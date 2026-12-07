@@ -279,7 +279,7 @@ export function PostDetailScreen({ route, navigation }) {
               {post.recipeId && post.recipeTitle ? (
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => navigation.navigate('RecipeDetail', { recipeId: post.recipeId })}
+                  onPress={() => navigation.navigate('RecipePreview', { recipeId: post.recipeId })}
                   style={({ pressed }) => [s.recipeAttach, pressed && { opacity: 0.82 }]}
                 >
                   <BookOpen size={19} color={c.terracotta} strokeWidth={1.9} />

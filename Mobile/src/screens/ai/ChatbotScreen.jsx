@@ -555,7 +555,7 @@ function Message({ item, navigation }) {
           <Text style={ui.eyebrow}>Nguồn trong VeggieAI</Text>
           {cites.map(source => {
             const route = source.type === 'recipe' && Number.isSafeInteger(source.id) && source.id > 0
-              ? ['RecipeDetail', { recipeId: source.id }, BookOpen]
+              ? ['RecipePreview', { recipeId: source.id }, BookOpen]
               : source.type === 'nutrition' && validDate(source.date)
                 ? ['Nutrition', { date: source.date }, CalendarDays]
                 : source.type === 'profile' ? ['HealthProfile', undefined, HeartPulse]

@@ -11,6 +11,7 @@ import { Frame, Pending } from '../components/ui/Kit';
 import { Veggie } from '../components/ui/Veggie';
 import { HomeScreen } from '../screens/home/HomeScreen';
 import { RecipeDetailScreen } from '../screens/home/RecipeDetailScreen';
+import { RecipePreviewScreen } from '../screens/home/RecipePreviewScreen';
 import { VisionScanScreen } from '../screens/ai/VisionScanScreen';
 import { ChatbotScreen } from '../screens/ai/ChatbotScreen';
 import { PlannerScreen } from '../screens/planner/PlannerScreen';
@@ -114,6 +115,11 @@ export function AppNavigator({ fontsReady = true }) {
       >
         <Stack.Screen name="MainTabs" component={MainTabs} />
         <Stack.Screen name="RecipeDetail" component={RecipeDetailScreen} />
+        <Stack.Screen name="RecipePreview" component={RecipePreviewScreen} options={{
+          presentation: 'transparentModal',
+          animation: 'fade',
+          contentStyle: { backgroundColor: 'transparent' },
+        }} />
         <Stack.Screen name="PostDetail" component={PostDetailScreen} />
         {signedIn ? (
           <>

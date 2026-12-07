@@ -447,7 +447,7 @@ export function VisionScanScreen({ navigation }) {
                           recipe={{ ...recipe, id: recipe.recipeId }}
                           suppressPhoto={dupes.has(String(recipe.imageUrl ?? '').trim())}
                           reason={recipe.reason}
-                          onPress={() => navigation.navigate('RecipeDetail', { recipeId: recipe.recipeId })}
+                          onPress={() => navigation.navigate('RecipePreview', { recipeId: recipe.recipeId })}
                         />
                       ))}
                     </View>
@@ -465,7 +465,7 @@ export function VisionScanScreen({ navigation }) {
                           border={idx < menu.length - 1}
                           label={meal.recipeTitle}
                           detail={`${mealNames[meal.mealType] || 'Bữa ăn'} · ${number(meal.nutrition?.kcal, 'kcal')}`}
-                          onPress={() => navigation.navigate('RecipeDetail', { recipeId: meal.recipeId })}
+                          onPress={() => navigation.navigate('RecipePreview', { recipeId: meal.recipeId })}
                         />
                       ))}
                     </View>

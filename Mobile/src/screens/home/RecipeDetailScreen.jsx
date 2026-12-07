@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { BackHandler, Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   Bookmark,
@@ -20,7 +20,7 @@ import { Empty, Notice, Page, QueryState, SectionHeader, ui } from '../../compon
 import { StepProgress } from '../../components/ui/Gauges';
 import { Readable } from '../../components/ui/Readable';
 import { recipeService } from '../../api/services/recipeService';
-import { imgUrl } from '../../api/client';
+import { FoodImage } from '../../components/recipe/RecipeCard';
 import { useAuthStore } from '../../store/useAuthStore';
 import { c, font, r, sh, type } from '../../styles/theme';
 import {
@@ -69,7 +69,6 @@ export function RecipeDetailScreen({ route, navigation }) {
   const [checkedIngredients, setCheckedIngredients] = useState([]);
   const [doneSteps, setDoneSteps] = useState([]);
   const [micros, setMicros] = useState(false);
-  const [imgFailed, setImgFailed] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -89,8 +88,7 @@ export function RecipeDetailScreen({ route, navigation }) {
   const ingredients = recipe?.ingredients || [];
   const steps = useMemo(() => parseSteps(recipe?.instructions), [recipe?.instructions]);
   const rawPhoto = recipe?.imageUrl ? String(recipe.imageUrl).trim() : '';
-  const photoUri = rawPhoto && !dupes.has(rawPhoto) ? imgUrl(rawPhoto) : undefined;
-  const hasPhoto = !!photoUri && !imgFailed;
+  const photoUri = rawPhoto && !dupes.has(rawPhoto) ? rawPhoto : undefined;
 
   const favorite = useMutation({
     mutationFn: next => recipeService.favorite(id, next),
@@ -175,16 +173,8 @@ export function RecipeDetailScreen({ route, navigation }) {
                 />
               ) : null}
 
-              {!cooking && hasPhoto ? (
-                <View style={s.photoFrame}>
-                  <Image
-                    source={{ uri: photoUri }}
-                    style={s.photo}
-                    resizeMode="cover"
-                    onError={() => setImgFailed(true)}
-                  />
-                </View>
-              ) : null}
+              {!cooking && <FoodImage uri={photoUri} title={recipe.title} hideFallback
+                accessibilityLabel={'Ảnh ' + recipe.title} style={s.photoFrame} />}
 
               <Notice error>{favorite.error?.message}</Notice>
 
@@ -383,7 +373,6 @@ const s = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: c.surfaceMuted,
   },
-  photo: { width: '100%', height: '100%' },
   portionRow: {
     flexDirection: 'row',
     alignItems: 'center',

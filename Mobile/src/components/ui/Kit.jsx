@@ -65,21 +65,27 @@ export function FormScroll({ ref, ...props }) {
 export function Sheet({ title, visible, close, onShow, children }) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={close} onShow={onShow} statusBarTranslucent navigationBarTranslucent>
-      <View style={ui.modalBackdrop}>
-        <Pressable accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill} onPress={close} />
-        <SafeAreaView edges={['bottom', 'left', 'right']} style={[ui.modalSheet, { maxHeight: '84%', paddingBottom: 16 }]}
-          accessibilityViewIsModal>
-          <View style={ui.between}>
-            <Text accessibilityRole="header" style={[ui.h2, ui.fill]}>{title}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={close}
-              style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
-              <X size={21} color={c.ink} />
-            </Pressable>
-          </View>
-          {children}
-        </SafeAreaView>
-      </View>
+      <SheetPanel title={title} close={close}>{children}</SheetPanel>
     </Modal>
+  );
+}
+
+export function SheetPanel({ title, close, children }) {
+  return (
+    <View style={ui.modalBackdrop}>
+      <Pressable accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill} onPress={close} />
+      <SafeAreaView edges={['bottom', 'left', 'right']} style={[ui.modalSheet, { maxHeight: '84%', paddingBottom: 16 }]}
+        accessibilityViewIsModal>
+        <View style={ui.between}>
+          <Text accessibilityRole="header" style={[ui.h2, ui.fill]}>{title}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={close}
+            style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
+            <X size={21} color={c.ink} />
+          </Pressable>
+        </View>
+        {children}
+      </SafeAreaView>
+    </View>
   );
 }
 

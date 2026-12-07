@@ -4,6 +4,7 @@ import Svg, { Circle, ClipPath, Defs, G, Line, Path, Rect } from 'react-native-s
 import { Check, ChevronRight } from 'lucide-react-native';
 import { c, font, mealTones, r } from '../../styles/theme';
 import { mealNames, number, nutrientRatio } from '../../styles/content.mjs';
+import { FoodImage } from '../recipe/RecipeCard';
 
 // Bespoke VeggieAI icon: Ceramic Bowl & Chopsticks (replaces generic AI Sparkles everywhere)
 export function BowlChopsticksIcon({ size = 20, color = c.ink, strokeWidth = 1.8 }) {
@@ -226,9 +227,13 @@ export function MealTrayAxis({ meals, logged, onOpenRecipe, onToggleLog, onOpenP
         const energy = number(meal.nutrition?.kcal, 'kcal');
         return (
           <View key={meal.id} style={s.trayCell}>
-            <View style={[s.mealIcon, { backgroundColor: tone.bg }]}>
-              <BowlChopsticksIcon size={21} color={tone.text} />
-            </View>
+            {meal.recipeImageUrl || meal.imageUrl ? (
+              <FoodImage uri={meal.recipeImageUrl || meal.imageUrl} title={meal.recipeTitle} style={s.mealIcon} />
+            ) : (
+              <View style={[s.mealIcon, { backgroundColor: tone.bg }]}>
+                <BowlChopsticksIcon size={21} color={tone.text} />
+              </View>
+            )}
             <Pressable accessibilityRole="button"
               onPress={() => meal.recipeId ? onOpenRecipe(meal.recipeId) : onOpenPlanner()}
               style={{ flex: 1, minWidth: 0, paddingVertical: 4 }}>

@@ -77,7 +77,7 @@ function FeedCard({ post, mine, navigation, signedIn }) {
       {post.mediaUrl ? <PostMedia key={post.mediaUrl} value={post.mediaUrl} video={post.postType === 'video'} /> : null}
       {post.recipeId && post.recipeTitle ? (
         <Pressable accessibilityRole="button" style={s.recipeAttach}
-          onPress={() => navigation.navigate('RecipeDetail', { recipeId: post.recipeId })}>
+          onPress={() => navigation.navigate('RecipePreview', { recipeId: post.recipeId })}>
           <BookOpen size={18} color={c.primary} />
           <View style={ui.fill}>
             <Text style={ui.small}>Công thức đính kèm</Text>

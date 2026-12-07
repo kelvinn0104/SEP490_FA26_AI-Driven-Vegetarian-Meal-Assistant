@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronRight, Shuffle } from 'lucide-react-native';
-import { imgUrl } from '../../api/client';
+import { useRecipeImage } from '../../api/recipeImages';
 import { Button } from '../../components/ui/Button';
 import { ui } from '../../components/ui/Kit';
 import { Veggie } from '../../components/ui/Veggie';
@@ -15,7 +15,7 @@ export function RecipeRoll({ recipes, query, open }) {
   const [recipe, setRecipe] = useState(null);
   const [rolling, setRolling] = useState(false);
   const [imageError, setImageError] = useState(false);
-  const photo = recipe && imgUrl(recipe.imageUrl);
+  const photo = useRecipeImage(recipe?.imageUrl);
   const failed = query.isError && !recipes.length;
   useEffect(() => {
     mounted.current = true;
@@ -74,7 +74,7 @@ export function RecipeRoll({ recipes, query, open }) {
     <View style={s.result}>
       <View style={s.resultTop}>
         {photo && !imageError
-          ? <Image source={{ uri: photo }} onError={() => setImageError(true)} style={s.photo} resizeMode="cover" />
+          ? <Image source={photo} onError={() => setImageError(true)} style={s.photo} resizeMode="cover" />
           : <Veggie size={62} greeting working={rolling} />}
         <View style={[ui.fill, s.copy]} accessibilityLiveRegion="polite">
           <Text style={ui.small}>{rolling ? 'Veggie đang chọn…' : 'Món Veggie chọn'}</Text>
