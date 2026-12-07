@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { uploadsApi } from '../../api';
+import { uploadsApi, imgUrl } from '../../api';
 
 export const SuperAdminReadOnlyBanner = ({ readOnly }) => {
   if (!readOnly) return null;
@@ -59,16 +59,23 @@ export const ImageUploadField = ({
   const fileInputRef = useRef(null);
   const [uploading, setUploading] = useState(false);
   const [uploadErr, setUploadErr] = useState('');
+  const [uploadNote, setUploadNote] = useState('');
 
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
     setUploadErr('');
+    setUploadNote('');
     try {
       const data = await uploadsApi.uploadImage(file);
       if (data?.url) {
         onChange(data.url);
+        if (data.provider === 'appwrite' || String(data.url).includes('/storage/buckets/')) {
+          setUploadNote('Đã tải ảnh lên Appwrite Storage.');
+        } else if (data.durable) {
+          setUploadNote('Đã lưu ảnh lên Cloud Storage.');
+        }
       }
     } catch (err) {
       setUploadErr(err.message || 'Tải ảnh thất bại.');
@@ -78,8 +85,10 @@ export const ImageUploadField = ({
     }
   };
 
+  const previewSrc = value ? imgUrl(String(value).trim()) : '';
+
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       {label && (
         <label className="block text-xs font-bold text-on-surface">{label}</label>
       )}
@@ -87,7 +96,10 @@ export const ImageUploadField = ({
         <input
           type="text"
           value={value || ''}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => {
+            setUploadNote('');
+            onChange(e.target.value);
+          }}
           placeholder={placeholder}
           className="flex-1 h-9 px-3 rounded-xl bg-surface-container-low border border-surface-container-high text-xs text-on-surface font-mono focus:outline-none focus:border-primary"
         />
@@ -108,6 +120,32 @@ export const ImageUploadField = ({
           <span>{uploading ? 'Đang tải...' : 'Tải ảnh'}</span>
         </button>
       </div>
+      {previewSrc && (
+        <div className="flex items-center gap-2.5 p-2 rounded-xl bg-surface-container-low/70 border border-surface-container-high/50">
+          <img
+            src={previewSrc}
+            alt="Preview"
+            className="w-12 h-12 rounded-lg object-cover border border-surface-container-high shrink-0 bg-surface"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-semibold text-primary truncate">
+              {uploadNote || 'Xem trước ảnh đã gắn'}
+            </p>
+            <p className="text-[10px] font-mono text-outline truncate">{value}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setUploadNote('');
+              onChange('');
+            }}
+            title="Xóa ảnh"
+            className="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[16px]">close</span>
+          </button>
+        </div>
+      )}
       {uploadErr && <p className="text-[11px] text-error font-medium">{uploadErr}</p>}
     </div>
   );

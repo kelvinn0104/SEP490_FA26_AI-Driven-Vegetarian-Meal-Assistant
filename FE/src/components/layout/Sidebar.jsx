@@ -36,7 +36,6 @@ export const Sidebar = ({
     { id: 'challenge-management', label: 'Thử thách Lối sống Chay', icon: 'military_tech' },
     { id: 'product-scanner', label: 'Thẩm định Nhãn & Quét Chay', icon: 'document_scanner' },
     { id: 'broadcast-notification', label: 'Thông báo & Mẹo Dinh dưỡng', icon: 'campaign' },
-    { id: 'reward-management', label: 'Đổi Thưởng Mầm Xanh', icon: 'redeem' },
   ];
 
   const modPrimaryItems = [
@@ -44,14 +43,10 @@ export const Sidebar = ({
     ...(hasPermission('usr_read')
       ? [{ id: 'user-management', label: 'Quản lý Tài khoản', icon: 'group' }]
       : []),
-    { id: 'ai-model-monitoring', label: 'Theo dõi vận hành AI', icon: 'neurology' },
   ];
 
   const sections = isSuperAdmin
-    ? [
-        { title: 'Quản trị Hệ thống', items: superAdminSystemItems },
-        { title: 'Giám sát Vận hành (Chỉ xem)', items: operationalItems, readOnlyBadge: true },
-      ]
+    ? [{ title: 'Quản trị Hệ thống', items: superAdminSystemItems }]
     : [
         { title: 'Điều hành chung', items: modPrimaryItems },
         { title: 'Nghiệp vụ Nội dung & Dữ liệu', items: operationalItems },

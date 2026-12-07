@@ -28,7 +28,7 @@ export const DocModal = ({ isOpen, onClose }) => {
               Kiến trúc Phân quyền & Tái sử dụng Mobile
             </h4>
             <p className="text-on-surface-variant leading-relaxed">
-              VeggieAI vận hành trên ASP.NET Core (.NET 10) + Entity Framework Core + PostgreSQL (43 bảng đồng bộ 1-1). Hệ thống tách biệt 2 vai trò quản trị (<b>SuperAdmin</b> quản trị hệ thống & xem giám sát, <b>Mod</b> điều phối toàn bộ nội dung vận hành) và tài khoản ứng dụng (<b>User</b> cho Mobile sau này).
+              VeggieAI vận hành trên ASP.NET Core (.NET 10) + Entity Framework Core + PostgreSQL (43 bảng đồng bộ 1-1). Hệ thống phân tách rõ: <b>SuperAdmin</b> (quản trị tài khoản, phân quyền, System Settings, System Logs và Giám sát AI), <b>Mod</b> (điều phối toàn bộ nội dung, kiểm duyệt, thử thách, quét nhãn & thông báo), và <b>User</b> dùng chung cho cả Web User & Mobile Android.
             </p>
           </div>
 

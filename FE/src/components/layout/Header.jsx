@@ -6,7 +6,6 @@ export const Header = ({
   currentScreen = 'dashboard',
   onNavigate,
   onOpenSearch,
-  onOpenAgentModal,
   onOpenMobileSidebar,
   onLogout,
 }) => {
@@ -54,7 +53,7 @@ export const Header = ({
     'role-management': 'Quản lý Role & Phân quyền',
     'system-settings': 'Cấu hình Hệ thống (System Settings)',
     'system-logs': 'Nhật ký Kiểm toán Hệ thống (System Logs)',
-    'ai-model-monitoring': isSuperAdmin ? 'Giám sát Hệ thống AI' : 'Theo dõi Vận hành AI',
+    'ai-model-monitoring': 'Giám sát Hệ thống AI',
     'category-management': 'Danh mục & Nguồn Dinh dưỡng',
     'ingredient-management': 'Thư viện Nguyên liệu & Vi chất',
     'content-moderation': 'Kiểm duyệt Nội dung & Công thức',
@@ -64,7 +63,6 @@ export const Header = ({
     'feedback-management': 'Phản hồi & Báo cáo Vi phạm',
     'nutrition-analytics': 'Phân tích Dịch tễ & Dinh dưỡng',
     'broadcast-notification': 'Phát sóng Thông báo & Mẹo Dinh dưỡng',
-    'reward-management': 'Kho Quà Đổi Thưởng Mầm Xanh',
   };
 
   const displayName = currentUser?.name || currentUser?.displayName || 'Tài khoản Quản trị';
@@ -135,16 +133,6 @@ export const Header = ({
           </span>
           <span>{getRoleDisplayLabel(userRole)}</span>
         </span>
-
-        <button
-          type="button"
-          onClick={onOpenAgentModal}
-          className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant text-xs font-semibold hover:opacity-90 transition-opacity shadow-2xs cursor-pointer"
-          title="Kiểm tra trạng thái dịch vụ AI"
-        >
-          <span className="material-symbols-outlined text-[15px]">smart_toy</span>
-          <span>AI Engine</span>
-        </button>
 
         {/* Notification Bell */}
         <div className="relative" ref={notifRef}>
