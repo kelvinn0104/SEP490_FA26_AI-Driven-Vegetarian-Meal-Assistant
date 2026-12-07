@@ -52,8 +52,6 @@ public class VeggieAIDbContext : DbContext
     public DbSet<VeganChallenge> VeganChallenges => Set<VeganChallenge>();
     public DbSet<ChallengeCheckin> ChallengeCheckins => Set<ChallengeCheckin>();
     public DbSet<BroadcastNotification> BroadcastNotifications => Set<BroadcastNotification>();
-    public DbSet<EcoReward> EcoRewards => Set<EcoReward>();
-    public DbSet<RewardClaim> RewardClaims => Set<RewardClaim>();
     public DbSet<VeganProductScan> VeganProductScans => Set<VeganProductScan>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<EmailOtp> EmailOtps => Set<EmailOtp>();
@@ -263,24 +261,6 @@ public class VeggieAIDbContext : DbContext
             .HasOne(bn => bn.CreatedBy)
             .WithMany()
             .HasForeignKey(bn => bn.CreatedById)
-            .OnDelete(DeleteBehavior.SetNull);
-
-        modelBuilder.Entity<RewardClaim>()
-            .HasOne(rc => rc.Reward)
-            .WithMany(er => er.Claims)
-            .HasForeignKey(rc => rc.RewardId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        modelBuilder.Entity<RewardClaim>()
-            .HasOne(rc => rc.User)
-            .WithMany()
-            .HasForeignKey(rc => rc.UserId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        modelBuilder.Entity<RewardClaim>()
-            .HasOne(rc => rc.Handler)
-            .WithMany()
-            .HasForeignKey(rc => rc.HandledById)
             .OnDelete(DeleteBehavior.SetNull);
 
         modelBuilder.Entity<VeganProductScan>()

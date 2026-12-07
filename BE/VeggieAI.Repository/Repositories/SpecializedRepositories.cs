@@ -20,6 +20,7 @@ public class UserRepository : Repository<User>, IUserRepository
     public async Task<User?> GetByEmailAsync(string email)
     {
         return await _context.Users
+            .AsSplitQuery()
             .Include(u => u.HealthProfile)
             .Include(u => u.UserAllergies)
                 .ThenInclude(ua => ua.Allergy)
@@ -209,8 +210,11 @@ public class AiModelRepository : Repository<AiModel>, IAiModelRepository
     public async Task<List<AiModelLog>> GetRecentLogsAsync(int limit = 20)
     {
         return await _context.AiModelLogs
+            .AsNoTracking()
             .Include(l => l.Model)
+            .Include(l => l.User)
             .OrderByDescending(l => l.CreatedAt)
+            .ThenByDescending(l => l.Id)
             .Take(limit)
             .ToListAsync();
     }

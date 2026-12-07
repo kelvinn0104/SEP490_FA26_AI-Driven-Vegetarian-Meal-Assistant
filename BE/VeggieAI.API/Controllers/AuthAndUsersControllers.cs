@@ -196,6 +196,16 @@ public class UsersController : ControllerBase
         return CreatedAtAction(nameof(GetUserById), new { id = created.Id }, ApiResponse<UserDto>.Ok(created, "Tạo tài khoản thành công"));
     }
 
+    [HttpPut("{id}")]
+    public async Task<ActionResult<ApiResponse<UserDto>>> UpdateUser(string id, [FromBody] UpdateUserRequest request)
+    {
+        int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId);
+        var actorRole = User.FindFirstValue(ClaimTypes.Role) ?? RoleConstants.SuperAdmin;
+        var updated = await _userService.UpdateUserAsync(id, request, actorId, actorRole);
+        if (updated == null) return NotFound(ApiResponse<UserDto>.Fail("Không tìm thấy người dùng"));
+        return Ok(ApiResponse<UserDto>.Ok(updated, "Cập nhật thông tin tài khoản thành công"));
+    }
+
     [HttpPut("{id}/lock")]
     public async Task<ActionResult<ApiResponse<bool>>> LockUser(string id, [FromBody] LockUserRequest? body = null, [FromQuery] string? reason = null)
     {

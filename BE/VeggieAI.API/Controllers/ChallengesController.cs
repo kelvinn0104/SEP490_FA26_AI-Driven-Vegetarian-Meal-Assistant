@@ -83,6 +83,15 @@ public class ChallengesController : ApiControllerBase
         return Ok(ApiResponse<ChallengeCheckinDto>.Ok(item, "Điểm danh thử thách thành công, đang chờ chuyên gia duyệt"));
     }
 
+    [HttpGet("my-checkins")]
+    [Authorize(Policy = RoleConstants.AuthenticatedUserPolicy)]
+    public async Task<ActionResult<ApiResponse<List<ChallengeCheckinDto>>>> GetMyCheckins([FromQuery] int? challengeId)
+    {
+        var userId = GetRequiredUserId();
+        var list = await _challengeService.GetMyCheckinsAsync(userId, challengeId);
+        return Ok(ApiResponse<List<ChallengeCheckinDto>>.Ok(list));
+    }
+
     [HttpGet("checkins")]
     [Authorize(Policy = RoleConstants.ManagementAccessPolicy)]
     public async Task<ActionResult<ApiResponse<List<ChallengeCheckinDto>>>> GetCheckins(

@@ -59,6 +59,12 @@ public class AiModelLog
     public string? ErrorMessage { get; set; }
 
     [MaxLength(50)]
+    public string? Feature { get; set; }
+
+    [MaxLength(500)]
+    public string? QuerySummary { get; set; }
+
+    [MaxLength(50)]
     public string? MetricName { get; set; }
 
     [Column(TypeName = "numeric(10,4)")]

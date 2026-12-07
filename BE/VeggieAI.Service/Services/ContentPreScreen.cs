@@ -24,7 +24,12 @@ public static class ContentPreScreen
         "thịt bò", "thịt heo", "thịt gà", "cá hồi", "tôm", "mực", "trứng", "sữa tươi", "nước mắm",
     };
 
-    public static PreScreenResult Score(string title, string? content, string? mediaUrl)
+    public static PreScreenResult Score(
+        string title,
+        string? content,
+        string? mediaUrl,
+        decimal mediumThreshold = 0.50m,
+        decimal highThreshold = 0.80m)
     {
         var text = $"{title}\n{content}".ToLowerInvariant();
         var notes = new List<string>();
@@ -51,12 +56,21 @@ public static class ContentPreScreen
             notes.Add("liên kết media không dùng HTTPS");
         }
 
-        var (risk, label, confidence) = points switch
+        var effectiveHigh = Math.Max(mediumThreshold, highThreshold);
+        var riskScore = points switch
         {
-            0 => ("low", "ok", 0.90m),
-            1 => ("medium", "review", 0.70m),
-            _ => ("high", "suspicious", 0.85m),
+            0 => 0.10m,
+            1 => 0.60m,
+            2 => 0.85m,
+            _ => 0.95m,
         };
+
+        var (risk, label, confidence) = riskScore >= effectiveHigh
+            ? ("high", "suspicious", riskScore)
+            : riskScore >= mediumThreshold
+                ? ("medium", "review", riskScore)
+                : ("low", "ok", Math.Round(1.00m - riskScore, 2));
+
         return new PreScreenResult(label, confidence, risk,
             notes.Count == 0 ? "Sàng lọc tự động: chưa thấy dấu hiệu bất thường." : "Sàng lọc tự động: " + string.Join("; ", notes) + ".");
     }

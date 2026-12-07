@@ -32,7 +32,10 @@ public class HealthProfileService : IHealthProfileService
     public async Task<HealthProfileDto?> GetAsync(int userId, CancellationToken ct = default)
     {
         var p = await _db.HealthProfiles.AsNoTracking().FirstOrDefaultAsync(h => h.UserId == userId, ct);
-        return p is null ? null : ToDto(p, await GetUserAllergiesAsync(userId, ct));
+        if (p is null) return null;
+        var reminderDays = await SystemSettingReader.GetIntAsync(
+            _db, SystemSettingKeys.ProfileReminderDays, UpdateReminderDays, 1, 365, ct);
+        return ToDto(p, await GetUserAllergiesAsync(userId, ct), reminderDays);
     }
 
     public async Task<HealthProfileDto> UpsertAsync(int userId, HealthProfileRequest req, CancellationToken ct = default)
@@ -72,7 +75,9 @@ public class HealthProfileService : IHealthProfileService
         if (req.AllergyIds is not null) await ReplaceAllergiesAsync(userId, req.AllergyIds, ct);
 
         await _db.SaveChangesAsync(ct);
-        return ToDto(p, await GetUserAllergiesAsync(userId, ct));
+        var reminderDays = await SystemSettingReader.GetIntAsync(
+            _db, SystemSettingKeys.ProfileReminderDays, UpdateReminderDays, 1, 365, ct);
+        return ToDto(p, await GetUserAllergiesAsync(userId, ct), reminderDays);
     }
 
     public async Task<HealthProfilePreviewDto> PreviewAsync(HealthProfileRequest req, CancellationToken ct = default)
@@ -123,7 +128,7 @@ public class HealthProfileService : IHealthProfileService
         if (age is < 10 or > 120) throw new AppException("Tuổi phải trong khoảng 10–120.");
     }
 
-    private static HealthProfileDto ToDto(HealthProfile p, IReadOnlyList<AllergyDto> allergies)
+    private static HealthProfileDto ToDto(HealthProfile p, IReadOnlyList<AllergyDto> allergies, int reminderDays = UpdateReminderDays)
     {
         var age = NutritionCalculator.AgeAt(p.DateOfBirth, AiMappers.TodayVn());
         var bmi = p.Bmi ?? 0;
@@ -132,7 +137,7 @@ public class HealthProfileService : IHealthProfileService
             p.HeightCm, p.WeightKg, p.ActivityLevel, p.HealthGoal,
             bmi, NutritionTargetsResolver.BmiCategory(bmi), p.Bmr ?? 0, p.Tdee ?? 0,
             p.Targets().Rounded(), p.UpdatedAt,
-            DateTime.UtcNow - p.UpdatedAt > TimeSpan.FromDays(UpdateReminderDays),
+            DateTime.UtcNow - p.UpdatedAt > TimeSpan.FromDays(reminderDays),
             allergies);
     }
 }

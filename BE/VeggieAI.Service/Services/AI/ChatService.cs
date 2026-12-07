@@ -145,17 +145,35 @@ public class ChatService : IChatService
     private async Task<ChatReplyDto> SendCoreAsync(int userId, int sessionId, string content,
         Reporter report, CancellationToken ct)
     {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         var text = content.Trim();
         if (text.Length == 0) throw new AppException("Nội dung tin nhắn không được để trống.");
 
         // Kiểm tra quyền trước bước đầu tiên → lỗi 404/403 vẫn trả JSON bình thường thay vì sự kiện SSE.
         var session = await EnsureOwnedAsync(userId, sessionId, ct);
+
+        var dailyLimit = await SystemSettingReader.GetIntAsync(
+            _db, SystemSettingKeys.ChatbotDailyLimit, 0, 0, 10000, ct);
+        if (dailyLimit > 0)
+        {
+            var todayVn = AiMappers.TodayVn();
+            var todayStartUtc = new DateTime(todayVn.Year, todayVn.Month, todayVn.Day, 0, 0, 0, DateTimeKind.Utc).AddHours(-7);
+            var usedToday = await _db.ChatMessages
+                .AsNoTracking()
+                .CountAsync(m => m.Sender == "user" && m.Session != null && m.Session.UserId == userId && m.CreatedAt >= todayStartUtc, ct);
+            if (usedToday >= dailyLimit)
+                throw new AppException($"Bạn đã đạt giới hạn {dailyLimit} câu hỏi AI trong ngày hôm nay.", 429, "CHAT_DAILY_LIMIT");
+        }
+
+        var historyTake = await SystemSettingReader.GetIntAsync(
+            _db, SystemSettingKeys.ChatbotHistoryMessages, HistoryMessages, 2, 40, ct);
+
         await report(StepContext, "running", null);
         var history = await _db.ChatMessages.AsNoTracking()
             .Where(m => m.SessionId == sessionId)
             .OrderByDescending(m => m.CreatedAt)
             .ThenByDescending(m => m.Id)
-            .Take(HistoryMessages)
+            .Take(historyTake)
             .ToListAsync(ct);
         history.Reverse();
         await report(StepContext, "done", (history.Count == 0 ? "Cuộc trò chuyện mới" : $"{history.Count} tin nhắn trước")
@@ -245,6 +263,18 @@ public class ChatService : IChatService
         var citations = contextAnswer?.Citations ?? ChatKnowledge.ToCitations(selected);
         await report(StepCompose, "done", contextAnswer is not null ? "Đã đối chiếu với dữ liệu đã lưu"
             : selected.Count == 0 ? "Chưa có nguồn phù hợp để trích" : $"Dựa trên {selected.Count} nguồn trong kho");
+
+        if (contextAnswer is not null || hits.Count == 0 || !_llm.IsConfigured)
+        {
+            await _llm.RecordEventAsync(new AiTelemetryEvent(
+                AiModelTypes.Chatbot,
+                contextAnswer is not null ? "chat_db" : "chatbot",
+                userId,
+                (int)sw.ElapsedMilliseconds,
+                true,
+                "VeggieAI Knowledge/DB",
+                text));
+        }
 
         return await SaveReplyAsync(sessionId, text, answer, citations, report, ct);
     }
@@ -525,6 +555,8 @@ public class ChatService : IChatService
         var request = new LlmRequest
         {
             Task = AiModelTypes.Chatbot,
+            Feature = "chatbot",
+            QuerySummary = $"Phân loại câu hỏi: {text}",
             UserId = userId,
             Temperature = 0,
             MaxOutputTokens = 128,
@@ -836,6 +868,8 @@ public class ChatService : IChatService
             var request = new LlmRequest
             {
                 Task = AiModelTypes.Chatbot,
+                Feature = "chatbot",
+                QuerySummary = text,
                 UserId = userId,
                 Temperature = 0.1,
                 MaxOutputTokens = 300,

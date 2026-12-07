@@ -1,9 +1,62 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using VeggieAI.Model.DTOs;
 using VeggieAI.Model.Entities;
+using VeggieAI.Repository.Data;
 using VeggieAI.Repository.Repositories;
 
 namespace VeggieAI.Service.Services;
+
+public static class SystemSettingKeys
+{
+    public const string ModerationMediumRiskThreshold = "moderation.medium_risk_threshold";
+    public const string ModerationHighRiskThreshold = "moderation.high_risk_threshold";
+    public const string ProfileReminderDays = "profile.reminder_days";
+    public const string ChatbotDailyLimit = "chatbot.daily_limit_per_user";
+    public const string ChatbotHistoryMessages = "chatbot.history_messages";
+}
+
+public static class SystemSettingReader
+{
+    public static async Task<int> GetIntAsync(
+        VeggieAIDbContext db,
+        string key,
+        int defaultValue,
+        int min,
+        int max,
+        CancellationToken ct = default)
+    {
+        var raw = await db.SystemSettings
+            .AsNoTracking()
+            .Where(x => x.Key == key)
+            .Select(x => x.Value)
+            .FirstOrDefaultAsync(ct);
+
+        return int.TryParse(raw?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+            ? Math.Clamp(parsed, min, max)
+            : defaultValue;
+    }
+
+    public static async Task<decimal> GetDecimalAsync(
+        VeggieAIDbContext db,
+        string key,
+        decimal defaultValue,
+        decimal min,
+        decimal max,
+        CancellationToken ct = default)
+    {
+        var raw = await db.SystemSettings
+            .AsNoTracking()
+            .Where(x => x.Key == key)
+            .Select(x => x.Value)
+            .FirstOrDefaultAsync(ct);
+
+        var normalized = raw?.Trim().Replace(',', '.');
+        return decimal.TryParse(normalized, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed)
+            ? Math.Clamp(parsed, min, max)
+            : defaultValue;
+    }
+}
 
 public interface ISystemSettingService
 {

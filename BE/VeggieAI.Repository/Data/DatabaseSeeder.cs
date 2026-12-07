@@ -593,45 +593,31 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
             }
         }
 
-        // 8. AI Models
+        // 8. AI Models (mô hình thực tế của VeggieAI; không seed log giả)
         if (!await context.AiModels.AnyAsync())
         {
             var aiModels = new List<AiModel>
             {
-                new() { Name = "Meal Planner LLM", Type = "meal_planner", Provider = "OpenAI", Version = "gpt-4o-mini", Status = "active" },
-                new() { Name = "Nutrition Chatbot", Type = "chatbot", Provider = "OpenAI", Version = "gpt-4o-mini", Status = "active" },
-                new() { Name = "Content Moderation", Type = "moderation", Provider = "OpenAI", Version = "omni-moderation", Status = "active" },
-                new() { Name = "Ingredient Recognition", Type = "vision", Provider = "Google", Version = "gemini-flash", Status = "active" },
-                new() { Name = "Freshness Classifier", Type = "vision", Provider = "Self-hosted", Version = "mobilenetv3-v1", Status = "inactive" }
+                new() { Name = "Meal Planner LLM", Type = "meal_planner", Provider = "Google Gemini", Version = "gemini-2.0-flash", Status = "active" },
+                new() { Name = "Nutrition Chatbot", Type = "chatbot", Provider = "Google Gemini", Version = "gemini-2.0-flash", Status = "active" },
+                new() { Name = "Ingredient Vision Scanner", Type = "vision", Provider = "Google Gemini", Version = "gemini-2.0-flash", Status = "active" },
+                new() { Name = "Content Moderation Guard", Type = "moderation", Provider = "VeggieAI Engine", Version = "rule-hybrid-v2", Status = "active" },
+                new() { Name = "Nutrition Macro Parser", Type = "nutrition_parse", Provider = "VeggieAI + Gemini", Version = "hybrid-v2", Status = "active" }
             };
             await context.AiModels.AddRangeAsync(aiModels);
             await context.SaveChangesAsync();
-
-            var firstUser = await context.Users.FirstOrDefaultAsync();
-            var sampleLog = new AiModelLog
-            {
-                ModelId = aiModels[0].Id,
-                UserId = firstUser?.Id,
-                LatencyMs = 24,
-                TokensUsed = 120,
-                IsSuccess = true,
-                MetricName = "Accuracy",
-                MetricValue = 0.95m,
-                CreatedAt = DateTime.UtcNow
-            };
-            await context.AiModelLogs.AddAsync(sampleLog);
-            await context.SaveChangesAsync();
         }
 
-        // 9. System Settings
+        // 9. System Settings (các tham số đang gắn trực tiếp vào runtime BE)
         if (!await context.SystemSettings.AnyAsync())
         {
             var settings = new List<SystemSetting>
             {
-                new() { Key = "moderation.medium_risk_threshold", Value = "0.50", Description = "AI confidence from which a post goes to the review queue" },
-                new() { Key = "moderation.high_risk_threshold", Value = "0.80", Description = "AI confidence from which a post is hidden immediately" },
-                new() { Key = "chatbot.guest_trial_limit", Value = "5", Description = "Number of free chatbot questions for guests" },
-                new() { Key = "profile.reminder_days", Value = "30", Description = "Days before reminding users to update their profile" }
+                new() { Key = "moderation.medium_risk_threshold", Value = "0.50", Description = "Ngưỡng điểm rủi ro (0-1) để gắn cờ review cho bài viết cộng đồng" },
+                new() { Key = "moderation.high_risk_threshold", Value = "0.80", Description = "Ngưỡng điểm rủi ro cao (0-1) ưu tiên cảnh báo kiểm duyệt bài viết" },
+                new() { Key = "profile.reminder_days", Value = "30", Description = "Số ngày định kỳ nhắc người dùng cập nhật hồ sơ sức khỏe" },
+                new() { Key = "chatbot.daily_limit_per_user", Value = "100", Description = "Số câu hỏi Chatbot AI tối đa mỗi tài khoản/ngày (0 = không giới hạn)" },
+                new() { Key = "chatbot.history_messages", Value = "12", Description = "Số tin nhắn gần nhất gửi kèm ngữ cảnh cho Chatbot AI" }
             };
             await context.SystemSettings.AddRangeAsync(settings);
             await context.SaveChangesAsync();
@@ -673,8 +659,8 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
             {
                 context.RolePermissions.Add(new RolePermission { RoleId = "role-1", PermissionId = p.Id });
             }
-            // Role 2
-            var modPermIds = new[] { "usr_read", "nutri_read", "nutri_write", "content_approve", "content_delete" };
+            // Role 2 (Mod mặc định có usr_read + usr_write để xem/khóa/mở khóa/xóa tài khoản User)
+            var modPermIds = new[] { "usr_read", "usr_write", "nutri_read", "nutri_write", "content_approve", "content_delete" };
             foreach (var pid in modPermIds)
             {
                 context.RolePermissions.Add(new RolePermission { RoleId = "role-2", PermissionId = pid });

@@ -71,10 +71,44 @@ public class AiTelemetryLogDto
 {
     public string Id { get; set; } = string.Empty;
     public string Timestamp { get; set; } = string.Empty;
+    public string CreatedAt { get; set; } = string.Empty;
     public string Tag { get; set; } = string.Empty;
+    public string Feature { get; set; } = string.Empty;
+    public string FeatureLabel { get; set; } = string.Empty;
+    public string ModelName { get; set; } = string.Empty;
+    public string Provider { get; set; } = string.Empty;
+    public string UserName { get; set; } = string.Empty;
+    public string? UserEmail { get; set; }
+    public string QuerySummary { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
+    public int TokensUsed { get; set; }
     public int LatencyMs { get; set; }
     public string Type { get; set; } = "info";
+}
+
+public class AiModuleUsageDto
+{
+    public string Feature { get; set; } = string.Empty;
+    public string Label { get; set; } = string.Empty;
+    public int TotalCalls { get; set; }
+    public int SuccessCalls { get; set; }
+    public int FailedCalls { get; set; }
+    public int AvgLatencyMs { get; set; }
+    public int TotalTokens { get; set; }
+    public string? LastUsedAt { get; set; }
+}
+
+public class AiMonitoringSummaryDto
+{
+    public string Provider { get; set; } = string.Empty;
+    public string PrimaryModel { get; set; } = string.Empty;
+    public bool ProviderConfigured { get; set; }
+    public int TotalCalls { get; set; }
+    public int SuccessCalls { get; set; }
+    public int FailedCalls { get; set; }
+    public int AvgLatencyMs { get; set; }
+    public int TotalTokens { get; set; }
+    public List<AiModuleUsageDto> Modules { get; set; } = new();
 }
 
 public class NutritionAnalysisRequest

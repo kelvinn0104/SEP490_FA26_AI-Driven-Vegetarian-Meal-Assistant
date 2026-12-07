@@ -125,6 +125,8 @@ public class CommunityRecipeExtractor : ICommunityRecipeExtractor
         var request = new LlmRequest
         {
             Task = AiModelTypes.Chatbot,
+            Feature = "community_recipe",
+            QuerySummary = $"Trích xuất công thức bài viết ({(text.Length > 80 ? text[..80] + "…" : text)})",
             UserId = userId,
             Temperature = 0.1,
             MaxOutputTokens = 2048,

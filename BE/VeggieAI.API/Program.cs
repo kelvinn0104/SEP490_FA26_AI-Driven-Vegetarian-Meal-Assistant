@@ -119,7 +119,6 @@ builder.Services.AddScoped<IVeganChallengeService, VeganChallengeService>();
 builder.Services.AddScoped<INutritionAnalyticsService, NutritionAnalyticsService>();
 builder.Services.AddScoped<IBroadcastNotificationService, BroadcastNotificationService>();
 builder.Services.AddHostedService<VeggieAI.API.BackgroundJobs.ScheduledBroadcastWorker>();
-builder.Services.AddScoped<IRewardService, RewardService>();
 builder.Services.AddScoped<IVeganProductService, VeganProductService>();
 builder.Services.AddScoped<IHealthProfileService, HealthProfileService>();
 builder.Services.AddScoped<IMealPlanService, MealPlanService>();
@@ -138,10 +137,14 @@ builder.Services.Configure<VeggieAI.Model.DTOs.AiOptions>(
 builder.Services.AddHttpClient<VeggieAI.Service.Services.AI.GeminiProvider>();
 builder.Services.AddHttpClient<VeggieAI.Service.Services.AI.OpenAiProvider>();
 builder.Services.AddScoped<VeggieAI.Service.Services.AI.ILlmClient, VeggieAI.Service.Services.AI.LlmClient>();
-// Lưu file: Storage:Provider = r2 (Cloudflare R2) | cloudinary — bền qua redeploy, nên dùng trên Render
+// Lưu file: Storage:Provider = appwrite | r2 (Cloudflare R2) | cloudinary — bền qua redeploy, nên dùng trên Render
 //           | local (mặc định, ổ đĩa server — mất file khi Render redeploy/restart)
 var storageProvider = (builder.Configuration["Storage:Provider"] ?? "local").Trim().ToLowerInvariant();
-if (storageProvider == "r2" && VeggieAI.Service.Services.AI.R2FileStorage.IsConfigured(builder.Configuration))
+if (storageProvider == "appwrite" && VeggieAI.Service.Services.AI.AppwriteFileStorage.IsConfigured(builder.Configuration))
+{
+    builder.Services.AddSingleton<VeggieAI.Service.Services.AI.IFileStorage, VeggieAI.Service.Services.AI.AppwriteFileStorage>();
+}
+else if (storageProvider == "r2" && VeggieAI.Service.Services.AI.R2FileStorage.IsConfigured(builder.Configuration))
 {
     builder.Services.AddSingleton<VeggieAI.Service.Services.AI.IFileStorage, VeggieAI.Service.Services.AI.R2FileStorage>();
 }
@@ -151,6 +154,8 @@ else if (storageProvider == "cloudinary" && VeggieAI.Service.Services.AI.Cloudin
 }
 else
 {
+    if (storageProvider == "appwrite")
+        Console.WriteLine("[Storage CẢNH BÁO] Storage:Provider=appwrite nhưng thiếu Endpoint/ProjectId/BucketId/ApiKey → dùng ổ đĩa local.");
     if (storageProvider == "r2")
         Console.WriteLine("[Storage CẢNH BÁO] Storage:Provider=r2 nhưng thiếu AccountId/AccessKeyId/SecretAccessKey/Bucket/PublicBaseUrl (https) → dùng ổ đĩa local.");
     if (storageProvider == "cloudinary")
