@@ -5,9 +5,11 @@ import {
   SuperAdminReadOnlyBanner,
   ApiErrorBanner,
 } from '../../components/ui/OperationalHelpers';
+import { useDialog } from '../../components/ui/DialogProvider';
 
 export const ContentModerationScreen = ({ readOnly = false, onUpdatePendingCount }) => {
   const { isSuperAdmin } = useAuth();
+  const { prompt } = useDialog();
   const isReadOnly = readOnly || isSuperAdmin;
 
   const [viewMode, setViewMode] = useState('pending'); // 'pending' | 'history'
@@ -56,14 +58,29 @@ export const ContentModerationScreen = ({ readOnly = false, onUpdatePendingCount
       if (newStatus === 'approved') {
         await moderationApi.approve(id, 'Nội dung đạt chuẩn thuần chay và dinh dưỡng.');
       } else if (newStatus === 'rejected') {
-        const reason = window.prompt('Nhập lý do từ chối:', 'Nội dung vi phạm tiêu chuẩn cộng đồng.');
+        const reason = await prompt({
+          title: 'Từ chối nội dung',
+          message: 'Nhập lý do từ chối để thông báo tới tác giả:',
+          defaultValue: 'Nội dung vi phạm tiêu chuẩn cộng đồng.',
+          placeholder: 'Nhập lý do từ chối...',
+          confirmText: 'Từ chối bài',
+          tone: 'danger',
+          icon: 'gpp_bad',
+          required: true,
+        });
         if (reason === null) return;
         await moderationApi.reject(id, reason || 'Nội dung vi phạm tiêu chuẩn.');
       } else if (newStatus === 'revision') {
-        const reason = window.prompt(
-          'Nhập yêu cầu cần tác giả chỉnh sửa:',
-          'Vui lòng bổ sung đầy đủ thông tin định lượng.'
-        );
+        const reason = await prompt({
+          title: 'Yêu cầu chỉnh sửa',
+          message: 'Nhập nội dung cần tác giả bổ sung hoặc chỉnh sửa:',
+          defaultValue: 'Vui lòng bổ sung đầy đủ thông tin định lượng.',
+          placeholder: 'Nhập ghi chú chỉnh sửa...',
+          confirmText: 'Gửi yêu cầu',
+          tone: 'warning',
+          icon: 'edit_note',
+          required: true,
+        });
         if (reason === null) return;
         await moderationApi.requestRevision(id, reason || 'Yêu cầu bổ sung thông tin.');
       }

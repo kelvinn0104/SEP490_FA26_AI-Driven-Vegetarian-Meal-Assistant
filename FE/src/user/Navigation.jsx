@@ -18,7 +18,6 @@ import {
   ScanLine,
   Compass,
   Award,
-  Gift,
   MapPin,
   PackageCheck,
 } from "lucide-react";
@@ -47,7 +46,6 @@ export function activeTab(screen) {
       "create-video",
       "user-posts",
       "challenges",
-      "rewards",
     ].includes(screen)
   )
     return "community";
@@ -106,7 +104,6 @@ const groups = [
       ["user-product-scans", "Kiểm định nhãn chay", PackageCheck],
       ["vegan-shops", "Quán chay gần bạn", MapPin],
       ["challenges", "Thử thách sống chay", Award],
-      ["rewards", "Đổi quà Mầm Xanh", Gift],
       ["chatbot", "Hỏi trợ lý", MessageCircle],
       ["community", "Cộng đồng", Users],
     ],

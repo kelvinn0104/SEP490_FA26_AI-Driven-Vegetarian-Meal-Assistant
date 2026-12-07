@@ -1,8 +1,38 @@
 import React, { useState, useEffect } from 'react';
 import { settingsApi } from '../../api';
 import { exportToJson } from '../../utils/exportUtils';
+import { useDialog } from '../../components/ui/DialogProvider';
+
+const ACTIVE_SETTING_META = {
+  'moderation.medium_risk_threshold': {
+    module: 'Kiểm duyệt Cộng đồng',
+    defaultValue: '0.50',
+    description: 'Ngưỡng điểm rủi ro (0–1) gắn cờ cần Mod kiểm duyệt kỹ.',
+  },
+  'moderation.high_risk_threshold': {
+    module: 'Kiểm duyệt Cộng đồng',
+    defaultValue: '0.80',
+    description: 'Ngưỡng điểm rủi ro cao (0–1) ưu tiên cảnh báo giữ ẩn bài viết.',
+  },
+  'profile.reminder_days': {
+    module: 'Hồ sơ Sức khỏe',
+    defaultValue: '30',
+    description: 'Số ngày quá hạn để nhắc người dùng cập nhật lại hồ sơ.',
+  },
+  'chatbot.daily_limit_per_user': {
+    module: 'Chatbot AI',
+    defaultValue: '100',
+    description: 'Giới hạn số câu hỏi AI mỗi tài khoản/ngày (0 = không giới hạn).',
+  },
+  'chatbot.history_messages': {
+    module: 'Chatbot AI',
+    defaultValue: '12',
+    description: 'Số tin nhắn lịch sử gần nhất gửi kèm ngữ cảnh cho AI (2–40).',
+  },
+};
 
 export const SystemSettingsScreen = () => {
+  const { confirm } = useDialog();
   const [settings, setSettings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -69,7 +99,14 @@ export const SystemSettingsScreen = () => {
   };
 
   const handleDelete = async (key) => {
-    if (!window.confirm(`Xóa tham số cấu hình "${key}" khỏi hệ thống?`)) return;
+    const ok = await confirm({
+      title: 'Xóa tham số cấu hình',
+      message: `Xóa tham số cấu hình "${key}" khỏi hệ thống?`,
+      confirmText: 'Xóa cấu hình',
+      tone: 'danger',
+      icon: 'delete_forever',
+    });
+    if (!ok) return;
     try {
       setError('');
       await settingsApi.deleteSetting(key);
@@ -172,6 +209,7 @@ export const SystemSettingsScreen = () => {
                 <tr className="bg-surface-container-low/60 text-outline uppercase font-semibold border-b border-surface-container-high/40">
                   <th className="py-3 px-4">Khóa (Key)</th>
                   <th className="py-3 px-4">Giá trị (Value)</th>
+                  <th className="py-3 px-4">Áp dụng tại</th>
                   <th className="py-3 px-4">Mô tả</th>
                   <th className="py-3 px-4">Cập nhật bởi</th>
                   <th className="py-3 px-4">Thời gian</th>
@@ -179,11 +217,25 @@ export const SystemSettingsScreen = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-container-high/30">
-                {settings.map((item) => (
+                {settings.map((item) => {
+                  const meta = ACTIVE_SETTING_META[item.key];
+                  return (
                   <tr key={item.key} className="hover:bg-surface-container-low/40">
                     <td className="py-3.5 px-4 font-mono font-bold text-primary">{item.key}</td>
                     <td className="py-3.5 px-4 font-mono text-on-surface max-w-xs truncate">
                       {item.value}
+                    </td>
+                    <td className="py-3.5 px-4 whitespace-nowrap">
+                      {meta ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-bold">
+                          <span className="w-1.5 h-1.5 rounded-full bg-primary"></span>
+                          {meta.module}
+                        </span>
+                      ) : (
+                        <span className="inline-flex px-2 py-0.5 rounded-full bg-surface-container text-outline text-[11px] font-medium">
+                          Tham số tùy chỉnh
+                        </span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 text-on-surface-variant max-w-sm">
                       {item.description || '—'}
@@ -213,7 +265,8 @@ export const SystemSettingsScreen = () => {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -240,6 +293,29 @@ export const SystemSettingsScreen = () => {
             </div>
 
             <div className="space-y-3 text-xs">
+              {!editingKey && (
+                <div>
+                  <span className="block font-bold text-outline uppercase text-[10px] mb-1.5">
+                    Chọn nhanh tham số hệ thống đang áp dụng
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.entries(ACTIVE_SETTING_META).map(([k, m]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => {
+                          setFormKey(k);
+                          setFormValue(m.defaultValue);
+                          setFormDesc(m.description);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-surface-container hover:bg-primary-container text-[11px] font-mono text-on-surface cursor-pointer"
+                      >
+                        {k}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div>
                 <label className="block font-bold text-on-surface mb-1">Khóa cấu hình (Key)</label>
                 <input

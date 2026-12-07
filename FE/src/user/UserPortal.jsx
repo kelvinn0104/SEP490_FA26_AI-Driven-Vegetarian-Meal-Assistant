@@ -78,9 +78,6 @@ const ChallengesHub = lazy(() =>
 const ProductScansHub = lazy(() =>
   import("./CommunityHub").then((module) => ({ default: module.ProductScansHub })),
 );
-const RewardsHub = lazy(() =>
-  import("./CommunityHub").then((module) => ({ default: module.RewardsHub })),
-);
 const VeganShopsHub = lazy(() =>
   import("./CommunityHub").then((module) => ({ default: module.VeganShopsHub })),
 );
@@ -109,7 +106,6 @@ const titles = {
   "create-post": "Chia sẻ bài viết",
   challenges: "Thử thách Lối sống Chay",
   "user-product-scans": "Kiểm định sản phẩm chay",
-  rewards: "Đổi quà Mầm Xanh",
   "vegan-shops": "Quán chay gần bạn",
 };
 const protectedScreens = [
@@ -122,7 +118,6 @@ const protectedScreens = [
   "scan",
   "challenges",
   "user-product-scans",
-  "rewards",
   "user-collection",
   "user-profile",
   "user-settings",
@@ -153,10 +148,6 @@ const guestCopy = {
     "Kiểm tra nhãn sản phẩm đóng gói minh bạch.",
     "Đăng nhập để tra cứu kết quả kiểm định và gửi nhãn thực phẩm cho chuyên gia.",
   ],
-  rewards: [
-    "Tích điểm Mầm Xanh, nhận quà sống xanh.",
-    "Đăng nhập để xem phần thưởng đang mở và gửi yêu cầu quy đổi.",
-  ],
   "user-collection": [
     "Món đã lưu",
     "Đăng nhập để lưu công thức và mở lại trên các thiết bị của bạn.",
@@ -171,7 +162,6 @@ const mobileParents = {
   "user-product-scans": ["discover", "Khám phá"],
   "vegan-shops": ["discover", "Khám phá"],
   challenges: ["community", "Cộng đồng"],
-  rewards: ["me", "Cá nhân"],
   "create-plan": ["planner", "Thực đơn"],
   "create-mealplan": ["planner", "Thực đơn"],
   "meal-history": ["planner", "Thực đơn"],
@@ -367,8 +357,6 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
     content = <ChallengesHub user={user} go={go} flash={flash} />;
   else if (screen === "user-product-scans")
     content = <ProductScansHub user={user} go={go} flash={flash} />;
-  else if (screen === "rewards")
-    content = <RewardsHub user={user} go={go} flash={flash} />;
   else if (screen === "vegan-shops")
     content = <VeganShopsHub flash={flash} />;
   else if (screen === "user-profile")

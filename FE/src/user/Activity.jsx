@@ -270,6 +270,7 @@ export function Nutrition({ initialDate, go, flash }) {
   const [error, setError] = useState("");
   const [activity, setActivity] = useState({ steps: "", kcalBurned: "" });
   const [logEditor, setLogEditor] = useState(null);
+  const [confirmDeleteLog, setConfirmDeleteLog] = useState(false);
   const [portion, setPortion] = useState("");
   const portionValue = Number(portion.trim().replace(",", "."));
   const validPortion = /^\d+(?:[.,]\d+)?$/.test(portion.trim()) && portionValue >= 0.25 && portionValue <= 10;
@@ -387,6 +388,7 @@ export function Nutrition({ initialDate, go, flash }) {
                         onClick={() => {
                           setPortion(String(log.servings ?? ""));
                           setLogEditor(log);
+                          setConfirmDeleteLog(false);
                           setError("");
                         }}>
                         Sửa khẩu phần
@@ -461,13 +463,14 @@ export function Nutrition({ initialDate, go, flash }) {
         )}
       </State>
       {logEditor && (
-        <Dialog title="Sửa bữa đã ghi" busy={busy} close={() => { setLogEditor(null); setError(""); }}>
+        <Dialog title="Sửa bữa đã ghi" busy={busy} close={() => { setLogEditor(null); setConfirmDeleteLog(false); setError(""); }}>
           <form className="vp-log-editor" onSubmit={(event) => {
             event.preventDefault();
             if (!validPortion) return;
             act(async () => {
               await request(`/nutrition/logs/${logEditor.id}`, { servings: portionValue }, "PATCH");
               setLogEditor(null);
+              setConfirmDeleteLog(false);
             }, "Đã lưu khẩu phần.");
           }}>
             <p>{logEditor.recipeTitle}</p>
@@ -477,16 +480,31 @@ export function Nutrition({ initialDate, go, flash }) {
             </label>
             <small id="vp-log-editor-hint">Từ 0,25 đến 10 phần</small>
             {error && <Notice error>{error}</Notice>}
-            <div className="vp-actions">
-              <Button disabled={busy || !validPortion || portionValue === Number(logEditor.servings)}>Lưu khẩu phần</Button>
-              <button type="button" className="vp-text-button" disabled={busy} onClick={() => {
-                if (!window.confirm("Bỏ ghi nhận bữa ăn này?")) return;
-                act(async () => {
-                  await request(`/nutrition/logs/${logEditor.id}`, undefined, "DELETE");
-                  setLogEditor(null);
-                }, "Đã bỏ ghi nhận.");
-              }}>Bỏ ghi nhận</button>
-            </div>
+            {confirmDeleteLog ? (
+              <div className="vp-actions">
+                <Button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    act(async () => {
+                      await request(`/nutrition/logs/${logEditor.id}`, undefined, "DELETE");
+                      setLogEditor(null);
+                      setConfirmDeleteLog(false);
+                    }, "Đã bỏ ghi nhận.");
+                  }}
+                >
+                  Xác nhận bỏ ghi nhận
+                </Button>
+                <button type="button" className="vp-text-button" disabled={busy} onClick={() => setConfirmDeleteLog(false)}>
+                  Giữ lại
+                </button>
+              </div>
+            ) : (
+              <div className="vp-actions">
+                <Button disabled={busy || !validPortion || portionValue === Number(logEditor.servings)}>Lưu khẩu phần</Button>
+                <button type="button" className="vp-text-button" disabled={busy} onClick={() => setConfirmDeleteLog(true)}>Bỏ ghi nhận</button>
+              </div>
+            )}
           </form>
         </Dialog>
       )}

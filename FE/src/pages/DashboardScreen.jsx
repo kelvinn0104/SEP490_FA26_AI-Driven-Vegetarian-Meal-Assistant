@@ -3,7 +3,7 @@ import { dashboardApi, aiApi } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { exportToCsv, exportToHtmlReport } from '../utils/exportUtils';
 
-export const DashboardScreen = ({ onNavigate, onOpenAgentModal }) => {
+export const DashboardScreen = ({ onNavigate }) => {
   const { isSuperAdmin } = useAuth();
   const [chartDays, setChartDays] = useState(7);
   const [isExportOpen, setIsExportOpen] = useState(false);
@@ -281,8 +281,10 @@ export const DashboardScreen = ({ onNavigate, onOpenAgentModal }) => {
               </div>
 
               <div
-                onClick={() => onNavigate('ai-model-monitoring')}
-                className="rounded-xl bg-surface-container-lowest p-5 lg:p-6 shadow-xs border border-surface-container-high/40 flex flex-col justify-between hover:shadow-md cursor-pointer"
+                onClick={() => isSuperAdmin && onNavigate('ai-model-monitoring')}
+                className={`rounded-xl bg-surface-container-lowest p-5 lg:p-6 shadow-xs border border-surface-container-high/40 flex flex-col justify-between ${
+                  isSuperAdmin ? 'hover:shadow-md cursor-pointer' : ''
+                }`}
               >
                 <div className="flex items-start justify-between">
                   <div>
@@ -662,13 +664,6 @@ export const DashboardScreen = ({ onNavigate, onOpenAgentModal }) => {
             <span className="text-xs text-surface-dim font-mono">
               Độ chính xác TB: {stats?.aiAccuracy || '0%'}
             </span>
-            <button
-              onClick={onOpenAgentModal}
-              className="px-3.5 py-1.5 rounded-lg bg-secondary-fixed text-on-secondary-fixed text-xs font-bold hover:opacity-90 cursor-pointer"
-              type="button"
-            >
-              Mở AI Engine
-            </button>
           </div>
         </div>
       </div>

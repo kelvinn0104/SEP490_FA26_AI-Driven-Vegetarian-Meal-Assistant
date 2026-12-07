@@ -30,8 +30,8 @@ export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
     const loadRealData = async () => {
       const [usersRes, catsRes, modRes] = await Promise.allSettled([
         canReadUsers ? usersApi.getUsers() : Promise.resolve([]),
-        categoriesApi.getCategories(),
-        moderationApi.getPending(),
+        !isSuperAdmin ? categoriesApi.getCategories() : Promise.resolve([]),
+        !isSuperAdmin ? moderationApi.getPending() : Promise.resolve([]),
       ]);
 
       if (usersRes.status === 'fulfilled' && Array.isArray(usersRes.value)) {
@@ -46,7 +46,7 @@ export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
     };
 
     loadRealData();
-  }, [isOpen, canReadUsers]);
+  }, [isOpen, canReadUsers, isSuperAdmin]);
 
   if (!isOpen) return null;
 
@@ -171,33 +171,37 @@ export const SearchModal = ({ isOpen, onClose, onNavigate }) => {
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    onNavigate('content-moderation');
-                    onClose();
-                  }}
-                  className="flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-surface-container-low text-left transition-colors cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-error text-[20px]">fact_check</span>
-                  <span className="text-xs font-semibold text-on-surface">
-                    Kiểm duyệt nội dung ({moderation.length})
-                  </span>
-                </button>
+                {!isSuperAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onNavigate('content-moderation');
+                        onClose();
+                      }}
+                      className="flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-surface-container-low text-left transition-colors cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-error text-[20px]">fact_check</span>
+                      <span className="text-xs font-semibold text-on-surface">
+                        Kiểm duyệt nội dung ({moderation.length})
+                      </span>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    onNavigate('category-management');
-                    onClose();
-                  }}
-                  className="flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-surface-container-low text-left transition-colors cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-secondary text-[20px]">category</span>
-                  <span className="text-xs font-semibold text-on-surface">
-                    Danh mục dinh dưỡng ({categories.length})
-                  </span>
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onNavigate('category-management');
+                        onClose();
+                      }}
+                      className="flex items-center gap-2.5 p-2.5 rounded-xl hover:bg-surface-container-low text-left transition-colors cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-secondary text-[20px]">category</span>
+                      <span className="text-xs font-semibold text-on-surface">
+                        Danh mục dinh dưỡng ({categories.length})
+                      </span>
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )}

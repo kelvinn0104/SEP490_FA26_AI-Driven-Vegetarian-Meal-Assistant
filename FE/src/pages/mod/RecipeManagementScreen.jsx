@@ -6,9 +6,11 @@ import {
   ApiErrorBanner,
   ImageUploadField,
 } from '../../components/ui/OperationalHelpers';
+import { useDialog } from '../../components/ui/DialogProvider';
 
 export const RecipeManagementScreen = ({ readOnly = false }) => {
   const { isSuperAdmin } = useAuth();
+  const { confirm } = useDialog();
   const isReadOnly = readOnly || isSuperAdmin;
 
   const [recipes, setRecipes] = useState([]);
@@ -179,7 +181,14 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
 
   const handleDeleteRecipe = async (id, title) => {
     if (isReadOnly) return;
-    if (!window.confirm(`Xóa công thức "${title}" khỏi hệ thống?`)) return;
+    const ok = await confirm({
+      title: 'Xóa công thức',
+      message: `Xóa công thức "${title}" khỏi hệ thống?`,
+      confirmText: 'Xóa công thức',
+      tone: 'danger',
+      icon: 'delete_forever',
+    });
+    if (!ok) return;
     try {
       setError('');
       await recipesApi.deleteRecipe(id);

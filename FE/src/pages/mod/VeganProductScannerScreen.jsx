@@ -6,9 +6,11 @@ import {
   ApiErrorBanner,
   ImageUploadField,
 } from '../../components/ui/OperationalHelpers';
+import { useDialog } from '../../components/ui/DialogProvider';
 
 export const VeganProductScannerScreen = ({ readOnly = false }) => {
   const { isSuperAdmin } = useAuth();
+  const { confirm } = useDialog();
   const isReadOnly = readOnly || isSuperAdmin;
 
   const [products, setProducts] = useState([]);
@@ -30,6 +32,7 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
 
   const [isAddEditOpen, setIsAddEditOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
+  const [detailItem, setDetailItem] = useState(null);
   const [selectedReviewItem, setSelectedReviewItem] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -145,7 +148,14 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
 
   const handleDelete = async (item) => {
     if (isReadOnly) return;
-    if (!window.confirm(`Xóa sản phẩm "${item.productName}" khỏi kho dữ liệu?`)) return;
+    const ok = await confirm({
+      title: 'Xóa sản phẩm',
+      message: `Xóa sản phẩm "${item.productName}" khỏi kho dữ liệu?`,
+      confirmText: 'Xóa sản phẩm',
+      tone: 'danger',
+      icon: 'delete_forever',
+    });
+    if (!ok) return;
     try {
       setError('');
       await productScansApi.deleteProduct(item.id);
@@ -322,12 +332,16 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
               key={item.id}
               className="bg-surface-container-lowest rounded-2xl border border-surface-container-high/60 shadow-xs flex flex-col overflow-hidden"
             >
-              <div className="h-40 relative bg-surface-container">
+              <div
+                onClick={() => setDetailItem(item)}
+                className="h-40 relative bg-surface-container cursor-pointer group"
+                title="Bấm để xem chi tiết sản phẩm"
+              >
                 {item.imageUrl ? (
                   <img
                     src={item.imageUrl}
                     alt={item.productName}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
                   />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-outline">
@@ -373,6 +387,14 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
                 <div className="pt-3 border-t border-surface-container-high/60 flex items-center justify-between">
                   <span className="text-outline font-mono">{item.scanCount || 0} lượt quét</span>
                   <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setDetailItem(item)}
+                      className="p-1.5 rounded-lg text-primary hover:bg-surface-container cursor-pointer"
+                      title="Xem chi tiết"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">visibility</span>
+                    </button>
                     <button
                       onClick={() => handleOpenReview(item)}
                       className="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high font-semibold cursor-pointer"
@@ -535,6 +557,184 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
         </div>
       )}
 
+      {/* Product Detail Modal */}
+      {detailItem && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-surface-container-lowest w-full max-w-3xl rounded-2xl border border-surface-container-high shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-6 py-4 border-b border-surface-container-high flex items-start justify-between gap-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2 mb-1">
+                  <span className="text-[11px] font-bold text-primary uppercase">
+                    {detailItem.brand || 'Chưa rõ hãng'}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-surface-container text-[11px] font-mono text-on-surface-variant">
+                    {detailItem.barcode || 'Chưa có mã vạch'}
+                  </span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                      detailItem.veganStatus === 'vegan'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : detailItem.veganStatus === 'non_vegan'
+                        ? 'bg-rose-100 text-rose-800'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {detailItem.veganStatusLabel || detailItem.veganStatus}
+                  </span>
+                </div>
+                <h3 className="text-lg font-bold text-on-surface">{detailItem.productName}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailItem(null)}
+                className="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto flex-1 space-y-4 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <p className="font-bold text-on-surface">Ảnh mặt trước bao bì</p>
+                  {detailItem.imageUrl ? (
+                    <a
+                      href={detailItem.imageUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block rounded-xl overflow-hidden border border-surface-container-high bg-surface h-48"
+                    >
+                      <img
+                        src={detailItem.imageUrl}
+                        alt={detailItem.productName}
+                        className="w-full h-full object-contain bg-surface"
+                      />
+                    </a>
+                  ) : (
+                    <div className="h-48 rounded-xl border border-dashed border-surface-container-high flex items-center justify-center text-outline">
+                      Chưa có ảnh mặt trước
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="font-bold text-on-surface">Ảnh bảng nhãn thành phần OCR</p>
+                  {detailItem.labelImageUrl ? (
+                    <a
+                      href={detailItem.labelImageUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block rounded-xl overflow-hidden border border-surface-container-high bg-surface h-48"
+                    >
+                      <img
+                        src={detailItem.labelImageUrl}
+                        alt={`Nhãn OCR ${detailItem.productName}`}
+                        className="w-full h-full object-contain bg-surface"
+                      />
+                    </a>
+                  ) : (
+                    <div className="h-48 rounded-xl border border-dashed border-surface-container-high flex items-center justify-center text-outline">
+                      Chưa có ảnh nhãn OCR
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-surface border border-surface-container-high space-y-1.5">
+                <p className="font-bold text-on-surface">Bảng thành phần trên bao bì</p>
+                <p className="text-on-surface-variant whitespace-pre-wrap leading-relaxed">
+                  {detailItem.ingredientListRaw}
+                </p>
+              </div>
+
+              {detailItem.flaggedNonVeganIngredients?.length > 0 && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200/70 text-rose-700 dark:text-rose-300 font-semibold">
+                  Phụ gia cần lưu ý: {detailItem.flaggedNonVeganIngredients.join(', ')}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-surface-container-low border border-surface-container-high/50">
+                <div>
+                  <span className="text-outline block">Ngành hàng</span>
+                  <span className="font-bold text-on-surface">
+                    {detailItem.categoryLabel || detailItem.category}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-outline block">Người gửi</span>
+                  <span className="font-bold text-on-surface">
+                    {detailItem.submittedByName || 'Người dùng'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-outline block">Ngày gửi</span>
+                  <span className="font-mono text-on-surface">{detailItem.createdAt || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-outline block">Chuyên gia thẩm định</span>
+                  <span className="font-bold text-on-surface">
+                    {detailItem.reviewedByName || 'Chưa thẩm định'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-outline block">Thời gian thẩm định</span>
+                  <span className="font-mono text-on-surface">{detailItem.reviewedAt || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-outline block">Lượt quét / Tin cậy AI</span>
+                  <span className="font-mono font-bold text-primary">
+                    {detailItem.scanCount || 0} lượt · {detailItem.confidenceScore ?? 0}%
+                  </span>
+                </div>
+              </div>
+
+              {detailItem.nutritionistNotes && (
+                <div className="p-3.5 rounded-xl bg-surface-container-low border border-surface-container-high/50">
+                  <b className="text-on-surface">Ghi chú chuyên môn:</b>{' '}
+                  <span className="text-on-surface-variant">{detailItem.nutritionistNotes}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="px-6 py-3.5 border-t border-surface-container-high flex justify-end gap-2 bg-surface-container-low/50">
+              <button
+                type="button"
+                onClick={() => setDetailItem(null)}
+                className="px-4 py-2 rounded-xl bg-surface-container text-xs font-semibold cursor-pointer"
+              >
+                Đóng
+              </button>
+              {!isReadOnly && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailItem;
+                      setDetailItem(null);
+                      handleOpenEdit(target);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-xs font-bold cursor-pointer"
+                  >
+                    Chỉnh sửa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailItem;
+                      setDetailItem(null);
+                      handleOpenReview(target);
+                    }}
+                    className="px-5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer"
+                  >
+                    Thẩm định ngay
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Review / View Modal */}
       {selectedReviewItem && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
@@ -554,6 +754,39 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
                 <span className="material-symbols-outlined text-[20px]">close</span>
               </button>
             </div>
+
+            {(selectedReviewItem.imageUrl || selectedReviewItem.labelImageUrl) && (
+              <div className="grid grid-cols-2 gap-3">
+                {selectedReviewItem.imageUrl && (
+                  <a
+                    href={selectedReviewItem.imageUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block rounded-xl overflow-hidden border border-surface-container-high h-32 bg-surface"
+                  >
+                    <img
+                      src={selectedReviewItem.imageUrl}
+                      alt={selectedReviewItem.productName}
+                      className="w-full h-full object-contain"
+                    />
+                  </a>
+                )}
+                {selectedReviewItem.labelImageUrl && (
+                  <a
+                    href={selectedReviewItem.labelImageUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block rounded-xl overflow-hidden border border-surface-container-high h-32 bg-surface"
+                  >
+                    <img
+                      src={selectedReviewItem.labelImageUrl}
+                      alt={`Nhãn ${selectedReviewItem.productName}`}
+                      className="w-full h-full object-contain"
+                    />
+                  </a>
+                )}
+              </div>
+            )}
 
             <div className="p-3 rounded-xl bg-surface border border-surface-container-high font-mono">
               {selectedReviewItem.ingredientListRaw}

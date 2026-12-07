@@ -126,6 +126,14 @@ export const usersApi = {
     return res?.data;
   },
 
+  updateUser: async (id, userData) => {
+    const res = await apiRequest(`/users/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(userData),
+    });
+    return res?.data;
+  },
+
   lockUser: async (id, reason = '') => {
     const res = await apiRequest(`/users/${id}/lock`, {
       method: 'PUT',
@@ -223,6 +231,37 @@ export const logsApi = {
     return res?.data || [];
   },
 
+  getPagedSystemLogs: async (params = {}) => {
+    const page = Math.max(1, Number(params.page) || 1);
+    const pageSize = Math.max(1, Number(params.pageSize) || 10);
+    const query = new URLSearchParams();
+    if (params.type && params.type !== 'ALL') query.append('type', params.type);
+    if (params.search) query.append('search', params.search);
+    query.append('page', String(page));
+    query.append('pageSize', String(pageSize));
+    try {
+      const res = await apiRequest(`/logs/paged?${query.toString()}`);
+      return res?.data || { items: [], totalCount: 0, page, pageSize, totalPages: 1 };
+    } catch (err) {
+      if (err?.status === 404 || err?.status === 405) {
+        const all = await logsApi.getSystemLogs({ type: params.type, search: params.search, limit: 500 });
+        const list = Array.isArray(all) ? all : [];
+        const totalCount = list.length;
+        const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+        const safePage = Math.min(page, totalPages);
+        const start = (safePage - 1) * pageSize;
+        return {
+          items: list.slice(start, start + pageSize),
+          totalCount,
+          page: safePage,
+          pageSize,
+          totalPages,
+        };
+      }
+      throw err;
+    }
+  },
+
   createSystemLog: async (logData) => {
     const res = await apiRequest('/logs', {
       method: 'POST',
@@ -255,6 +294,11 @@ export const aiApi = {
   getTelemetry: async (limit = 30) => {
     const res = await apiRequest(`/ai/telemetry?limit=${limit}`);
     return res?.data || [];
+  },
+
+  getSummary: async () => {
+    const res = await apiRequest('/ai/summary');
+    return res?.data || null;
   },
 
   parseNutrition: async (recipeText) => {
@@ -638,62 +682,6 @@ export const broadcastsApi = {
   },
 };
 
-// ================= ECO REWARDS API =================
-export const rewardsApi = {
-  getRewards: async (params = {}) => {
-    const query = new URLSearchParams();
-    if (params.category && params.category !== 'all') query.append('category', params.category);
-    if (params.status && params.status !== 'all') query.append('status', params.status);
-    if (params.search) query.append('search', params.search);
-    const qs = query.toString() ? `?${query.toString()}` : '';
-    const res = await apiRequest(`/rewards${qs}`);
-    return res?.data || [];
-  },
-
-  getStats: async () => {
-    const res = await apiRequest('/rewards/stats');
-    return res?.data;
-  },
-
-  createReward: async (data) => {
-    const res = await apiRequest('/rewards', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-    return res?.data;
-  },
-
-  updateReward: async (id, data) => {
-    const res = await apiRequest(`/rewards/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify(data),
-    });
-    return res?.data;
-  },
-
-  deleteReward: async (id) => {
-    const res = await apiRequest(`/rewards/${id}`, { method: 'DELETE' });
-    return res?.data;
-  },
-
-  getClaims: async (params = {}) => {
-    const query = new URLSearchParams();
-    if (params.status && params.status !== 'all') query.append('status', params.status);
-    if (params.search) query.append('search', params.search);
-    const qs = query.toString() ? `?${query.toString()}` : '';
-    const res = await apiRequest(`/rewards/claims${qs}`);
-    return res?.data || [];
-  },
-
-  processClaim: async (id, data) => {
-    const res = await apiRequest(`/rewards/claims/${id}/process`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-    return res?.data;
-  },
-};
-
 // ================= VEGAN PRODUCT SCANNER API =================
 export const productScansApi = {
   getProducts: async (params = {}) => {
@@ -747,8 +735,69 @@ export const productScansApi = {
 };
 
 // ================= FILE UPLOAD API =================
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const MAX_ADMIN_IMAGE_BYTES = 5 * 1024 * 1024;
+
+function buildAppwriteFileId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID().replace(/-/g, '');
+  }
+  return `vg${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`.slice(0, 36);
+}
+
 export const uploadsApi = {
+  isDirectAppwriteConfigured: () =>
+    Boolean(
+      (import.meta.env?.VITE_APPWRITE_PROJECT_ID || '').trim() &&
+        (import.meta.env?.VITE_APPWRITE_BUCKET_ID || '').trim()
+    ),
+
   uploadImage: async (file) => {
+    if (!file) throw new Error('Vui lòng chọn tệp hình ảnh hợp lệ.');
+    if (file.type && !ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase())) {
+      throw new Error('Chỉ hỗ trợ định dạng ảnh .jpg, .jpeg, .png, .webp hoặc .gif.');
+    }
+    if (file.size > MAX_ADMIN_IMAGE_BYTES) {
+      throw new Error('Kích thước ảnh không được vượt quá 5MB.');
+    }
+
+    const appwriteProject = (import.meta.env?.VITE_APPWRITE_PROJECT_ID || '').trim();
+    const appwriteBucket = (import.meta.env?.VITE_APPWRITE_BUCKET_ID || '').trim();
+    const appwriteEndpoint = (import.meta.env?.VITE_APPWRITE_ENDPOINT || 'https://cloud.appwrite.io/v1')
+      .trim()
+      .replace(/\/+$/, '');
+
+    if (appwriteProject && appwriteBucket) {
+      const fileId = buildAppwriteFileId();
+      const appwriteForm = new FormData();
+      appwriteForm.append('fileId', fileId);
+      appwriteForm.append('file', file);
+
+      const uploadUrl = `${appwriteEndpoint}/storage/buckets/${encodeURIComponent(appwriteBucket)}/files`;
+      const response = await fetch(uploadUrl, {
+        method: 'POST',
+        headers: {
+          'X-Appwrite-Project': appwriteProject,
+        },
+        body: appwriteForm,
+      });
+
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(payload?.message || `Appwrite upload lỗi (${response.status}).`);
+      }
+
+      const savedId = payload?.$id || fileId;
+      return {
+        url: `${appwriteEndpoint}/storage/buckets/${encodeURIComponent(appwriteBucket)}/files/${encodeURIComponent(savedId)}/view?project=${encodeURIComponent(appwriteProject)}`,
+        contentType: payload?.mimeType || file.type || 'image/jpeg',
+        size: payload?.sizeOriginal || file.size,
+        kind: 'image',
+        durable: true,
+        provider: 'appwrite',
+      };
+    }
+
     const formData = new FormData();
     formData.append('file', file);
     const res = await apiRequest('/uploads/image', {

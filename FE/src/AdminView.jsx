@@ -2,8 +2,8 @@ import React from "react";
 import { Sidebar } from "./components/layout/Sidebar";
 import { Header } from "./components/layout/Header";
 import { SearchModal } from "./components/ui/SearchModal";
-import { AgentModal } from "./components/ui/AgentModal";
 import { DocModal } from "./components/ui/DocModal";
+import { DialogProvider } from "./components/ui/DialogProvider";
 
 // Admin & Mod screens
 import { DashboardScreen } from "./pages/DashboardScreen";
@@ -25,7 +25,6 @@ import {
 import { FeedbackManagementScreen } from "./pages/FeedbackManagementScreen";
 import { NutritionAnalyticsScreen } from "./pages/NutritionAnalyticsScreen";
 import { BroadcastNotificationScreen } from "./pages/BroadcastNotificationScreen";
-import { RewardManagementScreen } from "./pages/RewardManagementScreen";
 
 import "./index.css";
 import "./admin-fonts.css";
@@ -40,14 +39,13 @@ export default function AdminView({
   currentUser,
   handleLogout,
   setIsSearchOpen,
-  setIsAgentModalOpen,
   setPendingCount,
   isSearchOpen,
-  isAgentModalOpen,
   isDocModalOpen,
 }) {
   return (
-    <div className="min-h-screen bg-background text-on-surface antialiased flex flex-col font-sans select-none sm:select-auto">
+    <DialogProvider>
+      <div className="min-h-screen bg-background text-on-surface antialiased flex flex-col font-sans select-none sm:select-auto">
       <Sidebar
         currentScreen={currentScreen}
         onNavigate={handleNavigate}
@@ -68,7 +66,6 @@ export default function AdminView({
           onNavigate={handleNavigate}
           onLogout={handleLogout}
           onOpenSearch={() => setIsSearchOpen(true)}
-          onOpenAgentModal={() => setIsAgentModalOpen(true)}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
         />
 
@@ -76,7 +73,6 @@ export default function AdminView({
           {currentScreen === "dashboard" && (
             <DashboardScreen
               onNavigate={handleNavigate}
-              onOpenAgentModal={() => setIsAgentModalOpen(true)}
               pendingCount={pendingCount}
               userRole={userRole}
             />
@@ -127,10 +123,6 @@ export default function AdminView({
           {currentScreen === "broadcast-notification" && (
             <BroadcastNotificationScreen readOnly={userRole === 'admin' || userRole === 'SuperAdmin'} />
           )}
-
-          {currentScreen === "reward-management" && (
-            <RewardManagementScreen readOnly={userRole === 'admin' || userRole === 'SuperAdmin'} />
-          )}
         </main>
       </div>
 
@@ -141,15 +133,11 @@ export default function AdminView({
         userRole={userRole}
       />
 
-      <AgentModal
-        isOpen={isAgentModalOpen}
-        onClose={() => setIsAgentModalOpen(false)}
-      />
-
       <DocModal
         isOpen={isDocModalOpen}
         onClose={() => setIsDocModalOpen(false)}
       />
-    </div>
+      </div>
+    </DialogProvider>
   );
 }
