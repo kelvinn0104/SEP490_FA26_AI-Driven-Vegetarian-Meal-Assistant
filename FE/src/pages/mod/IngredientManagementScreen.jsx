@@ -6,9 +6,11 @@ import {
   SuperAdminReadOnlyBanner,
   ApiErrorBanner,
 } from '../../components/ui/OperationalHelpers';
+import { useDialog } from '../../components/ui/DialogProvider';
 
 export const IngredientManagementScreen = ({ readOnly = false }) => {
   const { isSuperAdmin } = useAuth();
+  const { confirm } = useDialog();
   const isReadOnly = readOnly || isSuperAdmin;
 
   const [ingredients, setIngredients] = useState([]);
@@ -147,7 +149,14 @@ export const IngredientManagementScreen = ({ readOnly = false }) => {
 
   const handleDelete = async (item) => {
     if (isReadOnly) return;
-    if (!window.confirm(`Xóa nguyên liệu "${item.name}" khỏi thư viện dinh dưỡng?`)) return;
+    const ok = await confirm({
+      title: 'Xóa nguyên liệu',
+      message: `Xóa nguyên liệu "${item.name}" khỏi thư viện dinh dưỡng?`,
+      confirmText: 'Xóa nguyên liệu',
+      tone: 'danger',
+      icon: 'delete_forever',
+    });
+    if (!ok) return;
 
     try {
       setError('');

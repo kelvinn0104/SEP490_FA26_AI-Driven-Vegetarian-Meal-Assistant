@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { challengesApi } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -6,9 +6,17 @@ import {
   ApiErrorBanner,
   ImageUploadField,
 } from '../../components/ui/OperationalHelpers';
+import { useDialog } from '../../components/ui/DialogProvider';
+
+const CHECKIN_STATUS_META = {
+  pending: { label: 'Chờ duyệt', cls: 'bg-amber-100 text-amber-800 border-amber-200' },
+  approved: { label: 'Đã duyệt', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+  rejected: { label: 'Từ chối', cls: 'bg-rose-100 text-rose-800 border-rose-200' },
+};
 
 export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
   const { isSuperAdmin } = useAuth();
+  const { confirm } = useDialog();
   const isReadOnly = readOnly || isSuperAdmin;
 
   const [challenges, setChallenges] = useState([]);
@@ -51,6 +59,12 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
   const [reviewDecision, setReviewDecision] = useState('approved');
   const [reviewComment, setReviewComment] = useState('');
 
+  const [detailChallenge, setDetailChallenge] = useState(null);
+  const [detailCheckins, setDetailCheckins] = useState([]);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
+  const [previewImage, setPreviewImage] = useState(null);
+
   const fetchData = async () => {
     try {
       setLoading(true);
@@ -72,6 +86,10 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
       setChallenges(challengeList || []);
       if (statData) setStats(statData);
       setCheckins(checkinList || []);
+      if (detailChallenge) {
+        const updatedTarget = (challengeList || []).find((c) => c.id === detailChallenge.id);
+        if (updatedTarget) setDetailChallenge(updatedTarget);
+      }
     } catch (err) {
       setError(err.message || 'Không thể tải dữ liệu thử thách lối sống chay.');
     } finally {
@@ -155,7 +173,14 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
 
   const handleDeleteChallenge = async (challenge) => {
     if (isReadOnly) return;
-    if (!window.confirm(`Xóa chiến dịch thử thách "${challenge.title}"?`)) return;
+    const ok = await confirm({
+      title: 'Xóa chiến dịch thử thách',
+      message: `Xóa chiến dịch thử thách "${challenge.title}"?`,
+      confirmText: 'Xóa thử thách',
+      tone: 'danger',
+      icon: 'delete_forever',
+    });
+    if (!ok) return;
     try {
       setError('');
       await challengesApi.deleteChallenge(challenge.id);
@@ -164,6 +189,55 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
       setError(err.message || 'Không thể xóa thử thách.');
     }
   };
+
+  const loadChallengeDetail = async (challengeId) => {
+    try {
+      setDetailLoading(true);
+      setDetailError('');
+      const list = await challengesApi.getCheckinsQueue({ challengeId });
+      setDetailCheckins(list || []);
+    } catch (err) {
+      setDetailError(err.message || 'Không thể tải danh sách thành viên tham gia thử thách.');
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const handleOpenDetail = (challenge) => {
+    setDetailChallenge(challenge);
+    setDetailCheckins([]);
+    loadChallengeDetail(challenge.id);
+  };
+
+  const participantSummary = useMemo(() => {
+    const byUser = new Map();
+    for (const c of detailCheckins) {
+      const uid = c.userId || c.userEmail || c.userName;
+      if (!byUser.has(uid)) {
+        byUser.set(uid, {
+          userId: uid,
+          userName: c.userName || 'Hội viên',
+          userEmail: c.userEmail || '',
+          userAvatar: c.userAvatar || '',
+          totalCheckins: 0,
+          approvedDays: new Set(),
+          pendingCount: 0,
+          rejectedCount: 0,
+          latestStatus: c.status || 'pending',
+          latestAt: c.createdAt || '',
+        });
+      }
+      const entry = byUser.get(uid);
+      entry.totalCheckins += 1;
+      if (c.status === 'approved') entry.approvedDays.add(c.dayNumber);
+      else if (c.status === 'pending') entry.pendingCount += 1;
+      else if (c.status === 'rejected') entry.rejectedCount += 1;
+    }
+    return Array.from(byUser.values()).map((item) => ({
+      ...item,
+      approvedDaysCount: item.approvedDays.size,
+    }));
+  }, [detailCheckins]);
 
   const handleConfirmReview = async (e) => {
     e.preventDefault();
@@ -176,8 +250,12 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
         decision: reviewDecision,
         nutritionistComment: reviewComment.trim(),
       });
+      const reviewedChallengeId = selectedCheckin.challengeId;
       setSelectedCheckin(null);
       await fetchData();
+      if (detailChallenge && detailChallenge.id === reviewedChallengeId) {
+        await loadChallengeDetail(reviewedChallengeId);
+      }
     } catch (err) {
       setError(err.message || 'Lỗi khi thẩm định check-in.');
     } finally {
@@ -341,7 +419,10 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                 key={challenge.id}
                 className="bg-surface-container-lowest rounded-2xl border border-surface-container-high/60 shadow-xs flex flex-col overflow-hidden"
               >
-                <div className="h-36 relative bg-surface-container">
+                <div
+                  onClick={() => handleOpenDetail(challenge)}
+                  className="h-36 relative bg-surface-container cursor-pointer group"
+                >
                   {challenge.bannerUrl ? (
                     <img
                       src={challenge.bannerUrl}
@@ -360,12 +441,12 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                   </div>
                   <div className="absolute bottom-3 left-3 right-3 text-white">
                     <p className="text-xs text-emerald-300">{challenge.badgeName}</p>
-                    <h3 className="text-base font-bold line-clamp-1">{challenge.title}</h3>
+                    <h3 className="text-base font-bold line-clamp-1 group-hover:underline">{challenge.title}</h3>
                   </div>
                 </div>
 
                 <div className="p-5 flex-1 flex flex-col justify-between space-y-3 text-xs">
-                  <div>
+                  <div onClick={() => handleOpenDetail(challenge)} className="cursor-pointer">
                     <p className="text-on-surface-variant line-clamp-2">{challenge.description}</p>
                     {challenge.dailyTasks?.length > 0 && (
                       <ul className="mt-2 space-y-1 text-on-surface">
@@ -378,26 +459,46 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                     )}
                   </div>
 
-                  <div className="pt-3 border-t border-surface-container-high/60 flex items-center justify-between">
-                    <span className="font-mono text-outline">
-                      {challenge.participantsCount || 0} tham gia
-                    </span>
-                    {!isReadOnly && (
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => handleOpenEdit(challenge)}
-                          className="p-1.5 rounded-lg text-on-surface-variant hover:text-primary cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[18px]">edit</span>
-                        </button>
-                        <button
-                          onClick={() => handleDeleteChallenge(challenge)}
-                          className="p-1.5 rounded-lg text-on-surface-variant hover:text-error cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[18px]">delete</span>
-                        </button>
-                      </div>
-                    )}
+                  <div className="pt-3 border-t border-surface-container-high/60 flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-outline">
+                      <span>{challenge.participantsCount || 0} tham gia</span>
+                      {(challenge.pendingCheckinsCount || 0) > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-sans font-semibold">
+                          {challenge.pendingCheckinsCount} chờ duyệt
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenDetail(challenge)}
+                        title="Xem chi tiết nội dung & người tham gia"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container text-on-surface hover:text-primary font-semibold cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">visibility</span>
+                        <span>Chi tiết</span>
+                      </button>
+                      {!isReadOnly && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(challenge)}
+                            title="Chỉnh sửa thử thách"
+                            className="p-1.5 rounded-lg text-on-surface-variant hover:text-primary cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[18px]">edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteChallenge(challenge)}
+                            title="Xóa thử thách"
+                            className="p-1.5 rounded-lg text-on-surface-variant hover:text-error cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[18px]">delete</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -417,11 +518,29 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
             >
               <div className="flex items-start gap-3">
                 {item.mediaUrl && (
-                  <img
-                    src={item.mediaUrl}
-                    alt={item.mealTitle}
-                    className="w-16 h-16 rounded-xl object-cover shrink-0"
-                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreviewImage({
+                        url: item.mediaUrl,
+                        title: `Ngày ${item.dayNumber} · ${item.mealTitle}`,
+                        subtitle: `${item.userName}${item.createdAt ? ` · ${item.createdAt}` : ''}`,
+                      })
+                    }
+                    title="Bấm để xem ảnh lớn"
+                    className="relative group shrink-0 rounded-xl overflow-hidden cursor-zoom-in"
+                  >
+                    <img
+                      src={item.mediaUrl}
+                      alt={item.mealTitle}
+                      className="w-16 h-16 object-cover transition-transform group-hover:scale-105"
+                    />
+                    <span className="absolute inset-0 bg-black/0 group-hover:bg-black/30 grid place-items-center transition-colors">
+                      <span className="material-symbols-outlined text-white text-[18px] opacity-0 group-hover:opacity-100">
+                        zoom_in
+                      </span>
+                    </span>
+                  </button>
                 )}
                 <div className="text-xs space-y-1">
                   <span className="font-bold text-primary">
@@ -602,8 +721,283 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
         </div>
       )}
 
-      {selectedCheckin && !isReadOnly && (
+      {detailChallenge && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-surface-container-lowest w-full max-w-3xl rounded-2xl border border-surface-container-high shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="h-40 relative bg-surface-container shrink-0">
+              {detailChallenge.bannerUrl ? (
+                <img
+                  src={detailChallenge.bannerUrl}
+                  alt={detailChallenge.title}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full bg-linear-to-r from-emerald-700 to-teal-800" />
+              )}
+              <div className="absolute inset-0 bg-linear-to-t from-black/85 via-black/40 to-transparent" />
+              <button
+                type="button"
+                onClick={() => setDetailChallenge(null)}
+                className="absolute top-3 right-3 p-1.5 rounded-lg bg-black/60 text-white hover:bg-black/80 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+              <div className="absolute bottom-4 left-6 right-6 text-white space-y-1">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                  <span className="px-2 py-0.5 rounded bg-emerald-600">
+                    {detailChallenge.statusLabel || detailChallenge.status}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-black/55">
+                    {detailChallenge.categoryLabel || detailChallenge.category}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-black/55">
+                    {detailChallenge.difficultyLabel || detailChallenge.difficulty}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-black/55">
+                    Huy hiệu: {detailChallenge.badgeName || 'Mầm Xanh'}
+                  </span>
+                </div>
+                <h3 className="text-lg font-bold leading-snug">{detailChallenge.title}</h3>
+                <p className="text-xs text-white/80">
+                  Tạo bởi: {detailChallenge.creatorName || 'Điều phối viên (Mod)'}
+                  {detailChallenge.createdAt ? ` · Ngày tạo: ${detailChallenge.createdAt}` : ''}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-6 space-y-5 overflow-y-auto flex-1 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3 rounded-xl bg-surface border border-surface-container-high/70">
+                  <div className="text-[11px] text-on-surface-variant">Người tham gia (đã duyệt)</div>
+                  <div className="text-lg font-bold text-primary mt-0.5 font-mono">
+                    {detailChallenge.participantsCount || 0} người
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-surface border border-surface-container-high/70">
+                  <div className="text-[11px] text-on-surface-variant">Tài khoản đã gửi điểm danh</div>
+                  <div className="text-lg font-bold text-on-surface mt-0.5 font-mono">
+                    {participantSummary.length} người
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-surface border border-surface-container-high/70">
+                  <div className="text-[11px] text-on-surface-variant">Tổng lượt check-in</div>
+                  <div className="text-lg font-bold text-on-surface mt-0.5 font-mono">
+                    {detailCheckins.length} lượt
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-surface border border-surface-container-high/70">
+                  <div className="text-[11px] text-on-surface-variant">Thời lượng / Hoàn thành</div>
+                  <div className="text-lg font-bold text-emerald-700 mt-0.5 font-mono">
+                    {detailChallenge.durationDays} ngày · {detailChallenge.completedCount || 0}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3 bg-surface p-4 rounded-xl border border-surface-container-high/60">
+                <div>
+                  <h4 className="font-bold text-sm text-on-surface mb-1">Nội dung thử thách</h4>
+                  <p className="text-on-surface-variant whitespace-pre-line leading-relaxed">
+                    {detailChallenge.description || 'Chưa có mô tả chi tiết cho thử thách này.'}
+                  </p>
+                </div>
+
+                {detailChallenge.dailyTasks?.length > 0 && (
+                  <div>
+                    <h5 className="font-bold text-on-surface mb-1.5">
+                      Nhiệm vụ mỗi ngày ({detailChallenge.dailyTasks.length})
+                    </h5>
+                    <ul className="space-y-1 text-on-surface">
+                      {detailChallenge.dailyTasks.map((t, i) => (
+                        <li key={i} className="flex items-start gap-2">
+                          <span className="text-emerald-600 font-bold">•</span>
+                          <span>{t}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {detailChallenge.nutritionistNote && (
+                  <div className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200 text-emerald-950">
+                    <span className="font-bold">Lưu ý chuyên gia dinh dưỡng: </span>
+                    <span>{detailChallenge.nutritionistNote}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-bold text-sm text-on-surface">
+                    Danh sách đăng ký & điểm danh ({participantSummary.length} người · {detailCheckins.length} lượt)
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => loadChallengeDetail(detailChallenge.id)}
+                    className="px-2.5 py-1 rounded-lg bg-surface-container text-on-surface-variant hover:text-primary font-semibold cursor-pointer"
+                  >
+                    Làm mới
+                  </button>
+                </div>
+
+                {detailError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800">
+                    {detailError}
+                  </div>
+                )}
+
+                {detailLoading ? (
+                  <div className="py-6 text-center text-outline">
+                    Đang tải danh sách thành viên tham gia...
+                  </div>
+                ) : detailCheckins.length === 0 ? (
+                  <div className="py-6 text-center rounded-xl bg-surface border border-surface-container-high/60 text-outline">
+                    Chưa có thành viên nào gửi điểm danh cho thử thách này.
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {participantSummary.map((p) => {
+                        const badge = CHECKIN_STATUS_META[p.latestStatus] || CHECKIN_STATUS_META.pending;
+                        return (
+                          <div
+                            key={p.userId}
+                            className="p-3 rounded-xl bg-surface border border-surface-container-high/60 flex items-center justify-between gap-3"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {p.userAvatar ? (
+                                <img
+                                  src={p.userAvatar}
+                                  alt={p.userName}
+                                  className="w-9 h-9 rounded-full object-cover shrink-0"
+                                />
+                              ) : (
+                                <div className="w-9 h-9 rounded-full bg-emerald-700 text-white grid place-items-center font-bold shrink-0">
+                                  {(p.userName || 'U').slice(0, 1).toUpperCase()}
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <div className="font-bold text-on-surface truncate">{p.userName}</div>
+                                <div className="text-[11px] text-outline truncate">
+                                  {p.userEmail || 'Thành viên'} · {p.approvedDaysCount}/{detailChallenge.durationDays} ngày đạt ({p.totalCheckins} lượt gửi)
+                                </div>
+                              </div>
+                            </div>
+                            <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold shrink-0 ${badge.cls}`}>
+                              {badge.label}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="space-y-2">
+                      <h5 className="font-bold text-on-surface">Lịch sử check-in chi tiết</h5>
+                      {detailCheckins.map((item) => {
+                        const badge = CHECKIN_STATUS_META[item.status] || CHECKIN_STATUS_META.pending;
+                        return (
+                          <div
+                            key={item.id}
+                            className="p-3 rounded-xl bg-surface border border-surface-container-high/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          >
+                            <div className="flex items-start gap-3 min-w-0">
+                              {item.mediaUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewImage({
+                                      url: item.mediaUrl,
+                                      title: `Ngày ${item.dayNumber} · ${item.mealTitle}`,
+                                      subtitle: `${item.userName}${item.createdAt ? ` · ${item.createdAt}` : ''}`,
+                                    })
+                                  }
+                                  title="Bấm để xem ảnh lớn"
+                                  className="relative group shrink-0 rounded-lg overflow-hidden cursor-zoom-in border border-surface-container-high/60"
+                                >
+                                  <img
+                                    src={item.mediaUrl}
+                                    alt={item.mealTitle}
+                                    className="w-14 h-14 object-cover transition-transform group-hover:scale-105"
+                                  />
+                                  <span className="absolute inset-0 bg-black/0 group-hover:bg-black/35 grid place-items-center transition-colors">
+                                    <span className="material-symbols-outlined text-white text-[16px] opacity-0 group-hover:opacity-100">
+                                      zoom_in
+                                    </span>
+                                  </span>
+                                </button>
+                              )}
+                              <div className="space-y-0.5 min-w-0">
+                                <div className="font-bold text-on-surface">
+                                  Ngày {item.dayNumber} · {item.mealTitle}
+                                </div>
+                                <div className="text-outline">
+                                  <b>{item.userName}</b>
+                                  {item.createdAt ? ` · ${item.createdAt}` : ''}
+                                </div>
+                                {item.notes && (
+                                  <p className="text-on-surface-variant">Ghi chú: {item.notes}</p>
+                                )}
+                                {item.nutritionistComment && (
+                                  <p className="text-emerald-800">
+                                    Nhận xét ({item.reviewedByName || 'Mod'}): {item.nutritionistComment}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className={`px-2.5 py-1 rounded-full border font-bold ${badge.cls}`}>
+                                {badge.label}
+                              </span>
+                              {!isReadOnly && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedCheckin(item);
+                                    setReviewDecision('approved');
+                                    setReviewComment(item.nutritionistComment || 'Mâm cơm đạt chuẩn dinh dưỡng thuần chay!');
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-primary text-on-primary font-bold cursor-pointer"
+                                >
+                                  Thẩm định
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="px-6 py-4 border-t border-surface-container-high flex justify-end gap-2 shrink-0">
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailChallenge;
+                    setDetailChallenge(null);
+                    handleOpenEdit(target);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-primary text-on-primary font-bold cursor-pointer"
+                >
+                  Chỉnh sửa chiến dịch
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDetailChallenge(null)}
+                className="px-4 py-2 rounded-xl bg-surface-container font-semibold cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selectedCheckin && !isReadOnly && (
+        <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleConfirmReview}
             className="bg-surface-container-lowest w-full max-w-md rounded-2xl border border-surface-container-high shadow-2xl p-6 space-y-4 text-xs"
@@ -611,6 +1005,30 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
             <h3 className="text-base font-bold text-on-surface">
               Duyệt Check-in Ngày {selectedCheckin.dayNumber} - {selectedCheckin.userName}
             </h3>
+            {selectedCheckin.mediaUrl && (
+              <button
+                type="button"
+                onClick={() =>
+                  setPreviewImage({
+                    url: selectedCheckin.mediaUrl,
+                    title: `Ngày ${selectedCheckin.dayNumber} · ${selectedCheckin.mealTitle}`,
+                    subtitle: selectedCheckin.userName,
+                  })
+                }
+                title="Bấm để phóng to ảnh check-in"
+                className="relative w-full h-40 rounded-xl overflow-hidden border border-surface-container-high/70 group cursor-zoom-in block"
+              >
+                <img
+                  src={selectedCheckin.mediaUrl}
+                  alt={selectedCheckin.mealTitle}
+                  className="w-full h-full object-cover"
+                />
+                <span className="absolute bottom-2 right-2 px-2 py-1 rounded-lg bg-black/65 text-white text-[11px] font-semibold inline-flex items-center gap-1">
+                  <span className="material-symbols-outlined text-[14px]">zoom_in</span>
+                  Xem ảnh lớn
+                </span>
+              </button>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -659,6 +1077,53 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {previewImage && (
+        <div
+          onClick={() => setPreviewImage(null)}
+          className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-surface-container-lowest rounded-2xl border border-surface-container-high shadow-2xl max-w-3xl w-full overflow-hidden flex flex-col max-h-[90vh]"
+          >
+            <div className="px-5 py-3 border-b border-surface-container-high flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h4 className="font-bold text-sm text-on-surface truncate">
+                  {previewImage.title || 'Ảnh điểm danh'}
+                </h4>
+                {previewImage.subtitle && (
+                  <p className="text-xs text-outline truncate">{previewImage.subtitle}</p>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={previewImage.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1.5 rounded-lg bg-surface-container text-on-surface text-xs font-semibold hover:text-primary"
+                >
+                  Mở tab mới
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewImage(null)}
+                  className="p-1.5 rounded-lg bg-surface-container text-on-surface-variant hover:text-on-surface cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[20px]">close</span>
+                </button>
+              </div>
+            </div>
+            <div className="p-4 bg-black/90 flex items-center justify-center overflow-auto flex-1">
+              <img
+                src={previewImage.url}
+                alt={previewImage.title || 'Ảnh check-in'}
+                className="max-h-[72vh] max-w-full object-contain rounded-lg"
+              />
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -5,9 +5,11 @@ import {
   SuperAdminReadOnlyBanner,
   ApiErrorBanner,
 } from '../../components/ui/OperationalHelpers';
+import { useDialog } from '../../components/ui/DialogProvider';
 
 export const CategoryManagementScreen = ({ readOnly = false }) => {
   const { isSuperAdmin } = useAuth();
+  const { confirm } = useDialog();
   const isReadOnly = readOnly || isSuperAdmin;
 
   const [categories, setCategories] = useState([]);
@@ -63,9 +65,14 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
 
   const handleDeleteCategory = async (id, name) => {
     if (isReadOnly) return;
-    if (!window.confirm(`Bạn có chắc muốn xóa danh mục "${name}" khỏi cơ sở dữ liệu?`)) {
-      return;
-    }
+    const ok = await confirm({
+      title: 'Xóa danh mục',
+      message: `Bạn có chắc muốn xóa danh mục "${name}" khỏi cơ sở dữ liệu?`,
+      confirmText: 'Xóa danh mục',
+      tone: 'danger',
+      icon: 'delete_forever',
+    });
+    if (!ok) return;
 
     try {
       setError('');
