@@ -27,6 +27,17 @@ public class LogsController : ApiControllerBase
         return Ok(ApiResponse<List<SystemLogDto>>.Ok(logs));
     }
 
+    [HttpGet("paged")]
+    public async Task<ActionResult<ApiResponse<PagedResult<SystemLogDto>>>> GetLogsPaged(
+        [FromQuery] string? type,
+        [FromQuery] string? search,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10)
+    {
+        var paged = await _logService.GetLogsPagedAsync(type, search, page, pageSize);
+        return Ok(ApiResponse<PagedResult<SystemLogDto>>.Ok(paged));
+    }
+
     [HttpPost]
     public async Task<ActionResult<ApiResponse<SystemLogDto>>> CreateLog([FromBody] CreateSystemLogRequest request)
     {

@@ -14,6 +14,7 @@ public interface IVeganChallengeService
     Task<VeganChallengeDto?> UpdateChallengeAsync(int id, UpdateVeganChallengeRequest request, int moderatorId);
     Task<bool> DeleteChallengeAsync(int id, int moderatorId);
     Task<ChallengeCheckinDto?> SubmitCheckinAsync(int challengeId, CreateChallengeCheckinRequest request, int userId);
+    Task<List<ChallengeCheckinDto>> GetMyCheckinsAsync(int userId, int? challengeId = null);
     Task<List<ChallengeCheckinDto>> GetCheckinsQueueAsync(int? challengeId = null, string? status = null, string? search = null);
     Task<bool> ReviewCheckinAsync(int checkinId, ReviewCheckinRequest request, int reviewerId);
     Task<ChallengeOverviewStatsDto> GetStatsAsync();
@@ -186,22 +187,29 @@ public class VeganChallengeService : IVeganChallengeService
         await _unitOfWork.Context.ChallengeCheckins.AddAsync(checkin);
         await _unitOfWork.CommitAsync();
 
-        return new ChallengeCheckinDto
+        return MapCheckinToDto(checkin, challenge.Title, user);
+    }
+
+    public async Task<List<ChallengeCheckinDto>> GetMyCheckinsAsync(int userId, int? challengeId = null)
+    {
+        var query = _unitOfWork.Context.ChallengeCheckins
+            .Include(c => c.Challenge)
+            .Include(c => c.User)
+            .Include(c => c.Reviewer)
+            .Where(c => c.UserId == userId)
+            .AsQueryable();
+
+        if (challengeId.HasValue && challengeId.Value > 0)
         {
-            Id = checkin.Id,
-            ChallengeId = challenge.Id,
-            ChallengeTitle = challenge.Title,
-            UserId = userId,
-            UserName = uName,
-            UserEmail = user?.Email ?? string.Empty,
-            UserAvatar = $"https://ui-avatars.com/api/?name={Uri.EscapeDataString(uName)}&background=006948&color=ffffff",
-            DayNumber = checkin.DayNumber,
-            MealTitle = checkin.MealTitle,
-            MediaUrl = checkin.MediaUrl,
-            Notes = checkin.Notes,
-            Status = checkin.Status,
-            CreatedAt = checkin.CreatedAt.ToString("dd/MM/yyyy HH:mm")
-        };
+            query = query.Where(c => c.ChallengeId == challengeId.Value);
+        }
+
+        var list = await query
+            .OrderByDescending(c => c.CreatedAt)
+            .ThenByDescending(c => c.Id)
+            .ToListAsync();
+
+        return list.Select(c => MapCheckinToDto(c, c.Challenge?.Title, c.User)).ToList();
     }
 
     public async Task<List<ChallengeCheckinDto>> GetCheckinsQueueAsync(int? challengeId = null, string? status = null, string? search = null)
@@ -235,28 +243,30 @@ public class VeganChallengeService : IVeganChallengeService
                               .ThenByDescending(c => c.CreatedAt)
                               .ToListAsync();
 
-        return list.Select(c =>
+        return list.Select(c => MapCheckinToDto(c, c.Challenge?.Title, c.User)).ToList();
+    }
+
+    private static ChallengeCheckinDto MapCheckinToDto(ChallengeCheckin checkin, string? challengeTitle, User? user)
+    {
+        var uName = user?.DisplayName ?? "Người tham gia";
+        return new ChallengeCheckinDto
         {
-            var uName = c.User?.DisplayName ?? "Người tham gia";
-            return new ChallengeCheckinDto
-            {
-                Id = c.Id,
-                ChallengeId = c.ChallengeId,
-                ChallengeTitle = c.Challenge?.Title ?? "Thử thách chay",
-                UserId = c.UserId,
-                UserName = uName,
-                UserEmail = c.User?.Email ?? string.Empty,
-                UserAvatar = $"https://ui-avatars.com/api/?name={Uri.EscapeDataString(uName)}&background=006948&color=ffffff",
-                DayNumber = c.DayNumber,
-                MealTitle = c.MealTitle,
-                MediaUrl = c.MediaUrl,
-                Notes = c.Notes,
-                Status = c.Status,
-                NutritionistComment = c.NutritionistComment,
-                CreatedAt = c.CreatedAt.ToString("dd/MM/yyyy HH:mm"),
-                ReviewedByName = c.Reviewer?.DisplayName
-            };
-        }).ToList();
+            Id = checkin.Id,
+            ChallengeId = checkin.ChallengeId,
+            ChallengeTitle = challengeTitle ?? "Thử thách chay",
+            UserId = checkin.UserId,
+            UserName = uName,
+            UserEmail = user?.Email ?? string.Empty,
+            UserAvatar = $"https://ui-avatars.com/api/?name={Uri.EscapeDataString(uName)}&background=006948&color=ffffff",
+            DayNumber = checkin.DayNumber,
+            MealTitle = checkin.MealTitle,
+            MediaUrl = checkin.MediaUrl,
+            Notes = checkin.Notes,
+            Status = checkin.Status,
+            NutritionistComment = checkin.NutritionistComment,
+            CreatedAt = checkin.CreatedAt.ToString("dd/MM/yyyy HH:mm"),
+            ReviewedByName = checkin.Reviewer?.DisplayName
+        };
     }
 
     public async Task<bool> ReviewCheckinAsync(int checkinId, ReviewCheckinRequest request, int reviewerId)

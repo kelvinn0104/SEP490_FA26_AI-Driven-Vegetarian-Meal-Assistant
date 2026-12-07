@@ -37,6 +37,7 @@ public class AiMealPlanner : IAiMealPlanner
 
     public async Task<GeneratedMealPlanDto> GenerateAsync(int userId, GenerateMealPlanRequest req, CancellationToken ct = default)
     {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         var profile = await _db.HealthProfiles.AsNoTracking().FirstOrDefaultAsync(h => h.UserId == userId, ct)
                       ?? throw new AppException("Bạn cần tạo hồ sơ sức khỏe trước khi lập thực đơn.", 400);
         var goal = req.HealthGoal ?? profile.HealthGoal;
@@ -143,6 +144,17 @@ public class AiMealPlanner : IAiMealPlanner
         await _db.SaveChangesAsync(ct);
 
         var detail = await BuildDetailAsync(_db, userId, entity.Id, ct);
+        if (aiLabel is null)
+        {
+            await _llm.RecordEventAsync(new AiTelemetryEvent(
+                AiModelTypes.MealPlanner,
+                req.Quick ? "meal_planner_quick" : "meal_planner_rule",
+                userId,
+                (int)sw.ElapsedMilliseconds,
+                true,
+                "Rule Engine",
+                $"Lập thực đơn {dates.Count} ngày ({style}, mục tiêu {goal})"));
+        }
         var used = detail.Days.SelectMany(d => d.Meals).Select(m => m.RecipeId).ToHashSet();
         var reasons = candidates.Where(c => used.Contains(c.Id) && (c.IsSaved || c.PreferredOverlap > 0))
             .Select(c => new RecipeSelectionDto(c.Id, c.IsSaved, c.PreferredOverlap)).ToList();
@@ -170,6 +182,8 @@ public class AiMealPlanner : IAiMealPlanner
                 var res = await _llm.GenerateAsync(new LlmRequest
                 {
                     Task = AiModelTypes.MealPlanner,
+                    Feature = "meal_planner",
+                    QuerySummary = $"Lập thực đơn {dates.Count} ngày ({style}, {goal})",
                     UserId = userId,
                     JsonOutput = true,
                     Temperature = 0.5,
@@ -249,6 +263,8 @@ public class AiMealPlanner : IAiMealPlanner
                     var res = await _llm.GenerateAsync(new LlmRequest
                     {
                         Task = AiModelTypes.MealPlanner,
+                        Feature = "meal_planner",
+                        QuerySummary = $"Đổi món: {item.Recipe.Title}",
                         UserId = userId,
                         JsonOutput = true,
                         Temperature = 0.6,

@@ -186,6 +186,8 @@ public class IngredientScanService : IIngredientScanService
         var res = await _llm.GenerateAsync(new LlmRequest
         {
             Task = AiModelTypes.Vision,
+            Feature = "vision_scan",
+            QuerySummary = "Quét ảnh nhận diện nguyên liệu / món ăn chay",
             UserId = userId,
             JsonOutput = true,
             Temperature = 0.2,

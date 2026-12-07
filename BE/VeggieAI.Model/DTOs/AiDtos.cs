@@ -118,7 +118,22 @@ public class LlmRequest
     /// <summary>Ghi đè thời gian chờ mỗi lần gọi model (giây), dùng cho tác vụ dài như đọc video.</summary>
     public int? AttemptTimeoutSeconds { get; set; }
     public bool JsonOutput { get; set; }
+    /// <summary>Module nghiệp vụ gọi AI (chatbot, meal_planner, vision_scan, youtube_recipe, community_recipe, nutrition_parse).</summary>
+    public string? Feature { get; set; }
+    /// <summary>Tóm tắt ngắn truy vấn/ngữ cảnh để hiển thị trên Nhật ký Giám sát AI.</summary>
+    public string? QuerySummary { get; set; }
 }
+
+public record AiTelemetryEvent(
+    string Task,
+    string Feature,
+    int? UserId,
+    int LatencyMs,
+    bool IsSuccess,
+    string Source,
+    string? QuerySummary = null,
+    int? TokensUsed = null,
+    string? ErrorMessage = null);
 
 public record LlmMessage(string Role, string Content)
 {

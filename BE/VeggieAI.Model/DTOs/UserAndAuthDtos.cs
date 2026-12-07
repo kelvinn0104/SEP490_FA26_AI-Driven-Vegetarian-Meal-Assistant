@@ -186,6 +186,15 @@ public class UpdateUserRoleRequest
     public string Role { get; set; } = RoleConstants.User;
 }
 
+public class UpdateUserRequest
+{
+    [StringLength(100, MinimumLength = 2, ErrorMessage = "Tên người dùng phải từ 2 đến 100 ký tự.")]
+    public string? Name { get; set; }
+
+    public string? DietType { get; set; }
+    public string? Role { get; set; }
+}
+
 public class LockUserRequest
 {
     public string? Reason { get; set; }

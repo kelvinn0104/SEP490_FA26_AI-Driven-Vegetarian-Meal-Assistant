@@ -176,12 +176,21 @@ public class AiController : ControllerBase
         return Ok(ApiResponse<List<AiTelemetryLogDto>>.Ok(result));
     }
 
+    [HttpGet("summary")]
+    [Authorize(Roles = AppRoles.Staff)]
+    public async Task<ActionResult<ApiResponse<AiMonitoringSummaryDto>>> GetMonitoringSummary()
+    {
+        var result = await _aiService.GetMonitoringSummaryAsync();
+        return Ok(ApiResponse<AiMonitoringSummaryDto>.Ok(result));
+    }
+
     /// <summary>Mọi người dùng đã đăng nhập đều dùng được (trang Tạo bài viết của user gọi endpoint này).</summary>
     [HttpPost("recipe/parse-macros")]
     [Authorize]
     public async Task<ActionResult<ApiResponse<NutritionAnalysisResponse>>> ParseMacros([FromBody] NutritionAnalysisRequest request)
     {
-        var result = await _aiService.ParseNutritionAsync(request.RecipeText);
+        int? userId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid) ? uid : null;
+        var result = await _aiService.ParseNutritionAsync(request.RecipeText, userId);
         return Ok(ApiResponse<NutritionAnalysisResponse>.Ok(result, "Phân tích dinh dưỡng AI hoàn tất"));
     }
 }

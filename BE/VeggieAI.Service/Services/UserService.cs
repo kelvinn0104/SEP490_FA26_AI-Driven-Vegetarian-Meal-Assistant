@@ -12,6 +12,7 @@ public interface IUserService
     Task<List<UserDto>> GetUsersAsync(int actorId, string actorRole, string? search = null, string? diet = null, string? role = null, string? status = null);
     Task<UserDto?> GetUserByIdAsync(string id, int actorId = 0, string? actorRole = null);
     Task<UserDto> CreateUserAsync(CreateUserRequest request, int actorId = 0, string? actorRole = null);
+    Task<UserDto?> UpdateUserAsync(string id, UpdateUserRequest request, int actorId = 0, string? actorRole = null);
     Task<bool> LockUserAsync(string id, int actorId = 0, string? actorRole = null, string? reason = null);
     Task<bool> UnlockUserAsync(string id, int actorId = 0, string? actorRole = null);
     Task<bool> UpdateUserRoleAsync(string id, string role, int actorId = 0, string? actorRole = null);
@@ -118,7 +119,21 @@ public class UserService : IUserService
 
         if (actorId != 0 && normalizedActor != RoleConstants.SuperAdmin)
         {
-            throw new ForbiddenAccessException("Chỉ SuperAdmin mới có quyền tạo mới tài khoản hoặc cấp tài khoản Mod.");
+            if (normalizedActor == RoleConstants.Mod)
+            {
+                if (targetRole != RoleConstants.User)
+                {
+                    throw new ForbiddenAccessException("Mod chỉ được phép tạo tài khoản người dùng chuẩn (User).");
+                }
+                if (!await HasModPermissionAsync("usr_write"))
+                {
+                    throw new ForbiddenAccessException("Tài khoản Mod chưa được cấp quyền thêm tài khoản người dùng (usr_write).");
+                }
+            }
+            else
+            {
+                throw new ForbiddenAccessException("Bạn không có quyền tạo tài khoản mới.");
+            }
         }
 
         var existing = await _unitOfWork.Users.GetByEmailAsync(request.Email);
@@ -153,33 +168,146 @@ public class UserService : IUserService
             HeightCm = 165m,
             WeightKg = 55m,
             ActivityLevel = "moderate",
-            HealthGoal = request.DietType switch
-            {
-                "vegan" => "loss",
-                "lacto-ovo" or "ovo-lacto" => "gain",
-                _ => "maintain"
-            }
+            HealthGoal = MapDietTypeToHealthGoal(request.DietType)
         };
         await _unitOfWork.Context.HealthProfiles.AddAsync(hp);
 
-        if (actorId > 0)
+        await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
         {
-            await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
-            {
-                UserId = actorId,
-                Action = targetRole == RoleConstants.Mod ? "Tạo tài khoản Mod" : "Tạo tài khoản mới",
-                Target = user.Email,
-                Details = $"Tạo tài khoản {user.Email} với vai trò {targetRole}",
-                LogType = "user_management",
-                CreatedAt = DateTime.UtcNow
-            });
-        }
+            UserId = actorId > 0 ? actorId : null,
+            Action = targetRole == RoleConstants.Mod ? "Tạo tài khoản Mod" : "Tạo tài khoản mới",
+            Target = user.Email,
+            Details = $"[{normalizedActor}] Tạo tài khoản {user.Email} với vai trò {targetRole}",
+            LogType = "user_management",
+            CreatedAt = DateTime.UtcNow
+        });
 
         await _unitOfWork.CommitAsync();
 
         user.HealthProfile = hp;
         return AuthService.MapUserToDto(user, null, 0);
     }
+
+    public async Task<UserDto?> UpdateUserAsync(string id, UpdateUserRequest request, int actorId = 0, string? actorRole = null)
+    {
+        var intId = ParseUserId(id);
+        var user = await _unitOfWork.Users.GetUserWithDetailsAsync(intId);
+        if (user == null) return null;
+
+        var targetRole = RoleConstants.Normalize(user.Role);
+        var actorLabel = !string.IsNullOrWhiteSpace(actorRole) ? RoleConstants.Normalize(actorRole) : RoleConstants.SuperAdmin;
+
+        if (actorId > 0 && !string.IsNullOrWhiteSpace(actorRole))
+        {
+            if (actorLabel == RoleConstants.Mod)
+            {
+                if (targetRole != RoleConstants.User)
+                {
+                    throw new ForbiddenAccessException("Mod không có quyền chỉnh sửa tài khoản quản trị hoặc Mod khác.");
+                }
+                if (!string.IsNullOrWhiteSpace(request.Role) && RoleConstants.Normalize(request.Role) != RoleConstants.User)
+                {
+                    throw new ForbiddenAccessException("Mod không có quyền thay đổi vai trò tài khoản.");
+                }
+                if (!await HasModPermissionAsync("usr_write"))
+                {
+                    throw new ForbiddenAccessException("Tài khoản Mod chưa được cấp quyền chỉnh sửa tài khoản (usr_write).");
+                }
+            }
+            else if (actorLabel != RoleConstants.SuperAdmin)
+            {
+                throw new ForbiddenAccessException("Bạn không có quyền chỉnh sửa tài khoản.");
+            }
+        }
+
+        var changes = new List<string>();
+
+        if (!string.IsNullOrWhiteSpace(request.Name))
+        {
+            var trimmedName = request.Name.Trim();
+            if (trimmedName.Length < 2)
+            {
+                throw new ArgumentException("Tên người dùng phải có tối thiểu 2 ký tự.");
+            }
+            if (!string.Equals(user.DisplayName, trimmedName, StringComparison.Ordinal))
+            {
+                changes.Add($"Tên: \"{user.DisplayName}\" → \"{trimmedName}\"");
+                user.DisplayName = trimmedName;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.DietType))
+        {
+            var nextGoal = MapDietTypeToHealthGoal(request.DietType);
+            if (user.HealthProfile == null)
+            {
+                user.HealthProfile = new HealthProfile
+                {
+                    UserId = user.Id,
+                    Gender = "female",
+                    DateOfBirth = new DateOnly(2000, 1, 1),
+                    HeightCm = 165m,
+                    WeightKg = 55m,
+                    ActivityLevel = "moderate",
+                    HealthGoal = nextGoal
+                };
+                await _unitOfWork.Context.HealthProfiles.AddAsync(user.HealthProfile);
+                changes.Add($"Chế độ ăn: {request.DietType.Trim()}");
+            }
+            else if (!string.Equals(user.HealthProfile.HealthGoal, nextGoal, StringComparison.OrdinalIgnoreCase))
+            {
+                user.HealthProfile.HealthGoal = nextGoal;
+                _unitOfWork.Context.HealthProfiles.Update(user.HealthProfile);
+                changes.Add($"Chế độ ăn: {request.DietType.Trim()}");
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Role) && actorLabel == RoleConstants.SuperAdmin)
+        {
+            var normalizedNextRole = RoleConstants.Normalize(request.Role);
+            if (normalizedNextRole != targetRole)
+            {
+                if (targetRole == RoleConstants.SuperAdmin)
+                {
+                    var superAdminCount = await _unitOfWork.Context.Users
+                        .CountAsync(u => u.Role == RoleConstants.SuperAdmin && u.Status == "active");
+                    if (superAdminCount <= 1)
+                    {
+                        throw new InvalidOperationException("Hệ thống phải có ít nhất 1 tài khoản SuperAdmin hoạt động.");
+                    }
+                }
+                changes.Add($"Vai trò: {targetRole} → {normalizedNextRole}");
+                user.Role = normalizedNextRole;
+                user.TokenVersion++;
+            }
+        }
+
+        _unitOfWork.Users.Update(user);
+
+        await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
+        {
+            UserId = actorId > 0 ? actorId : null,
+            Action = "Cập nhật tài khoản",
+            Target = user.Email,
+            Details = changes.Count > 0
+                ? $"[{actorLabel}] Cập nhật {user.Email}: {string.Join("; ", changes)}"
+                : $"[{actorLabel}] Cập nhật thông tin tài khoản {user.Email}",
+            LogType = "user_management",
+            CreatedAt = DateTime.UtcNow
+        });
+
+        await _unitOfWork.CommitAsync();
+
+        var aiCount = await _unitOfWork.Context.AiModelLogs.CountAsync(l => l.UserId == user.Id);
+        return AuthService.MapUserToDto(user, null, aiCount);
+    }
+
+    private static string MapDietTypeToHealthGoal(string? dietType) => dietType?.Trim().ToLowerInvariant() switch
+    {
+        "vegan" => "loss",
+        "lacto-ovo" or "ovo-lacto" => "gain",
+        _ => "maintain"
+    };
 
     public async Task<bool> LockUserAsync(string id, int actorId = 0, string? actorRole = null, string? reason = null)
     {
@@ -218,20 +346,18 @@ public class UserService : IUserService
         user.TokenVersion++;
         _unitOfWork.Users.Update(user);
 
-        if (actorId > 0)
+        var actorLabel = !string.IsNullOrWhiteSpace(actorRole) ? RoleConstants.Normalize(actorRole) : RoleConstants.SuperAdmin;
+        await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
         {
-            await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
-            {
-                UserId = actorId,
-                Action = "Khóa tài khoản",
-                Target = user.Email,
-                Details = string.IsNullOrWhiteSpace(reason)
-                    ? $"Khóa tài khoản {user.Email} ({targetRole})"
-                    : $"Khóa tài khoản {user.Email} ({targetRole}) - Lý do: {reason}",
-                LogType = "user_management",
-                CreatedAt = DateTime.UtcNow
-            });
-        }
+            UserId = actorId > 0 ? actorId : null,
+            Action = "Khóa tài khoản",
+            Target = user.Email,
+            Details = string.IsNullOrWhiteSpace(reason)
+                ? $"[{actorLabel}] Khóa tài khoản {user.Email} ({targetRole})"
+                : $"[{actorLabel}] Khóa tài khoản {user.Email} ({targetRole}) - Lý do: {reason}",
+            LogType = "user_management",
+            CreatedAt = DateTime.UtcNow
+        });
 
         await _unitOfWork.CommitAsync();
         return true;
@@ -263,18 +389,16 @@ public class UserService : IUserService
         user.Status = "active";
         _unitOfWork.Users.Update(user);
 
-        if (actorId > 0)
+        var actorLabel = !string.IsNullOrWhiteSpace(actorRole) ? RoleConstants.Normalize(actorRole) : RoleConstants.SuperAdmin;
+        await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
         {
-            await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
-            {
-                UserId = actorId,
-                Action = "Mở khóa tài khoản",
-                Target = user.Email,
-                Details = $"Mở khóa tài khoản {user.Email} ({targetRole})",
-                LogType = "user_management",
-                CreatedAt = DateTime.UtcNow
-            });
-        }
+            UserId = actorId > 0 ? actorId : null,
+            Action = "Mở khóa tài khoản",
+            Target = user.Email,
+            Details = $"[{actorLabel}] Mở khóa tài khoản {user.Email} ({targetRole})",
+            LogType = "user_management",
+            CreatedAt = DateTime.UtcNow
+        });
 
         await _unitOfWork.CommitAsync();
         return true;
@@ -345,12 +469,23 @@ public class UserService : IUserService
             throw new ForbiddenAccessException("Không được phép xóa tài khoản SuperAdmin.");
         }
 
+        var actorLabel = !string.IsNullOrWhiteSpace(actorRole) ? RoleConstants.Normalize(actorRole) : RoleConstants.SuperAdmin;
         if (actorId > 0 && !string.IsNullOrWhiteSpace(actorRole))
         {
-            var normalizedActor = RoleConstants.Normalize(actorRole);
-            if (normalizedActor != RoleConstants.SuperAdmin)
+            if (actorLabel == RoleConstants.Mod)
             {
-                throw new ForbiddenAccessException("Chỉ SuperAdmin mới có quyền xóa tài khoản khỏi hệ thống.");
+                if (targetRole != RoleConstants.User)
+                {
+                    throw new ForbiddenAccessException("Mod không có quyền xóa tài khoản quản trị hoặc Mod khác.");
+                }
+                if (!await HasModPermissionAsync("usr_write"))
+                {
+                    throw new ForbiddenAccessException("Tài khoản Mod chưa được cấp quyền xóa tài khoản người dùng (usr_write).");
+                }
+            }
+            else if (actorLabel != RoleConstants.SuperAdmin)
+            {
+                throw new ForbiddenAccessException("Bạn không có quyền xóa tài khoản khỏi hệ thống.");
             }
         }
 
@@ -358,18 +493,15 @@ public class UserService : IUserService
         user.TokenVersion++;
         _unitOfWork.Users.Delete(user);
 
-        if (actorId > 0)
+        await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
         {
-            await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
-            {
-                UserId = actorId,
-                Action = "Xóa tài khoản",
-                Target = email,
-                Details = $"Xóa tài khoản {email} ({targetRole})",
-                LogType = "user_management",
-                CreatedAt = DateTime.UtcNow
-            });
-        }
+            UserId = actorId > 0 ? actorId : null,
+            Action = "Xóa tài khoản",
+            Target = email,
+            Details = $"[{actorLabel}] Xóa tài khoản {email} ({targetRole})",
+            LogType = "user_management",
+            CreatedAt = DateTime.UtcNow
+        });
 
         await _unitOfWork.CommitAsync();
         return true;

@@ -100,21 +100,16 @@ public class AuthService : IAuthService
             }
         }
 
-        // System Log
-        try
+        // Ghi nhận SystemLog + cấp RefreshToken trong cùng 1 lần CommitAsync để giảm độ trễ đăng nhập
+        await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
         {
-            await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
-            {
-                UserId = user.Id,
-                Action = "Đăng nhập hệ thống",
-                Target = user.DisplayName,
-                Details = $"Đăng nhập thành công với vai trò: {user.Role}",
-                LogType = "auth",
-                CreatedAt = DateTime.UtcNow
-            });
-            await _unitOfWork.CommitAsync();
-        }
-        catch { }
+            UserId = user.Id,
+            Action = "Đăng nhập hệ thống",
+            Target = user.DisplayName,
+            Details = $"Đăng nhập thành công với vai trò: {user.Role}",
+            LogType = "auth",
+            CreatedAt = DateTime.UtcNow
+        });
 
         return await IssueTokensAsync(user);
     }
@@ -520,12 +515,17 @@ public class AuthService : IAuthService
     /// </summary>
     private async Task<List<string>> GetPermissionsAsync(string? role)
     {
+        var normalized = RoleConstants.Normalize(role);
+        if (normalized == RoleConstants.User)
+            return new List<string>();
+
         var db = _unitOfWork.Context;
-        if (RoleConstants.Normalize(role) == RoleConstants.SuperAdmin)
-            return await db.Permissions.Select(p => p.Id).OrderBy(id => id).ToListAsync();
+        if (normalized == RoleConstants.SuperAdmin)
+            return await db.Permissions.AsNoTracking().Select(p => p.Id).OrderBy(id => id).ToListAsync();
 
         var roleIds = RoleConstants.RoleIdsFor(role);
         return await db.RolePermissions
+            .AsNoTracking()
             .Where(rp => roleIds.Contains(rp.RoleId))
             .Select(rp => rp.PermissionId)
             .Distinct()
@@ -590,15 +590,9 @@ public class AuthService : IAuthService
         var (raw, entity) = NewRefreshToken(user.Id);
         _unitOfWork.Context.RefreshTokens.Add(entity);
 
-        // Dọn refresh token đã hết hạn/thu hồi quá 30 ngày của user này
-        var cutoff = DateTime.UtcNow.AddDays(-30);
-        var stale = await _unitOfWork.Context.RefreshTokens
-            .Where(t => t.UserId == user.Id && (t.ExpiresAt < cutoff || (t.RevokedAt != null && t.RevokedAt < cutoff)))
-            .ToListAsync();
-        _unitOfWork.Context.RefreshTokens.RemoveRange(stale);
-
         await _unitOfWork.CommitAsync();
-        return BuildAuthResponse(user, raw, entity.ExpiresAt, await GetPermissionsAsync(user.Role));
+        var permissions = await GetPermissionsAsync(user.Role);
+        return BuildAuthResponse(user, raw, entity.ExpiresAt, permissions);
     }
 
     private AuthResponse BuildAuthResponse(User user, string refreshToken, DateTime refreshExpiresAt, List<string>? permissions = null)

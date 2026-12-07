@@ -315,6 +315,8 @@ public class YouTubeRecipeService : IYouTubeRecipeService
         var request = new LlmRequest
         {
             Task = AiModelTypes.Chatbot,
+            Feature = "youtube_recipe",
+            QuerySummary = $"Video YouTube: {(string.IsNullOrWhiteSpace(info.Title) ? info.VideoId : info.Title)}",
             UserId = userId,
             Temperature = 0.2,
             MaxOutputTokens = 4096,

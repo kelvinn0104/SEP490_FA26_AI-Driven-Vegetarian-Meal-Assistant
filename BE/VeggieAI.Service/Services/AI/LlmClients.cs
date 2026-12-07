@@ -16,7 +16,10 @@ namespace VeggieAI.Service.Services.AI;
 public interface ILlmClient
 {
     bool IsConfigured { get; }
+    string ActiveProvider { get; }
+    string PrimaryModel { get; }
     Task<LlmResponse> GenerateAsync(LlmRequest request, CancellationToken ct = default);
+    Task RecordEventAsync(AiTelemetryEvent telemetry);
 }
 
 /// <summary>
@@ -70,11 +73,16 @@ public class LlmClient : ILlmClient
     private bool UseOpenAi => _opt.Provider.Equals("OpenAI", StringComparison.OrdinalIgnoreCase);
 
     public bool IsConfigured => UseOpenAi ? !string.IsNullOrWhiteSpace(_opt.OpenAI.ApiKey) : !string.IsNullOrWhiteSpace(_opt.Gemini.ApiKey);
+    public string ActiveProvider => UseOpenAi ? "OpenAI" : "Google Gemini";
+    public string PrimaryModel => UseOpenAi ? _opt.OpenAI.Model : _opt.Gemini.Model;
 
     public async Task<LlmResponse> GenerateAsync(LlmRequest request, CancellationToken ct = default)
     {
         if (!IsConfigured)
             throw new AppException($"Chưa cấu hình API key cho AI provider '{_opt.Provider}' (appsettings: Ai:{_opt.Provider}:ApiKey).", 503);
+
+        // Kiểm tra cấu hình bật/tắt mô hình bởi SuperAdmin trên màn hình Giám sát AI
+        await EnsureModelActiveAsync(request, ct);
 
         // Ngắt mạch: Gemini lỗi liên tiếp → tạm không gọi, để caller dùng thuật toán dự phòng ngay thay vì chờ timeout
         if (Breaker.IsOpen(out var retryIn))
@@ -89,7 +97,7 @@ public class LlmClient : ILlmClient
             sw.Stop();
             Breaker.Success();
             var res = new LlmResponse(text, _opt.Provider, model, tokens, (int)sw.ElapsedMilliseconds);
-            await LogAsync(request, res.LatencyMs, tokens, true, null);
+            await LogAsync(request, model, res.LatencyMs, tokens, true, null);
             return res;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -98,7 +106,7 @@ public class LlmClient : ILlmClient
             // Video lâu/khó đọc không được làm "ngắt mạch" cả chatbot → chỉ tính lỗi của các lần gọi thường.
             if ((ex is HttpRequestException or TaskCanceledException) && request.Media.Count == 0) Breaker.Failure();
             _log.LogWarning(ex, "LLM call failed ({Task})", request.Task);
-            await LogAsync(request, (int)sw.ElapsedMilliseconds, null, false, ex.Message);
+            await LogAsync(request, PrimaryModel, (int)sw.ElapsedMilliseconds, null, false, ex.Message);
             if (ex is AppException) throw;
             // Chi tiết lỗi nhà cung cấp chỉ ghi log/AiModelLog, không trả cho người dùng
             throw new AppException(ex switch
@@ -113,19 +121,106 @@ public class LlmClient : ILlmClient
         }
     }
 
-    private async Task LogAsync(LlmRequest req, int latency, int? tokens, bool ok, string? error)
+    public Task RecordEventAsync(AiTelemetryEvent telemetry) =>
+        PersistLogAsync(
+            telemetry.Task,
+            telemetry.Feature,
+            telemetry.UserId,
+            telemetry.LatencyMs,
+            telemetry.TokensUsed,
+            telemetry.IsSuccess,
+            telemetry.Source,
+            telemetry.QuerySummary,
+            telemetry.ErrorMessage);
+
+    private Task LogAsync(LlmRequest req, string modelName, int latency, int? tokens, bool ok, string? error)
+    {
+        var feature = string.IsNullOrWhiteSpace(req.Feature) ? req.Task : req.Feature;
+        var summary = !string.IsNullOrWhiteSpace(req.QuerySummary)
+            ? req.QuerySummary
+            : req.Messages.LastOrDefault(m => m.Role == "user")?.Content;
+        return PersistLogAsync(req.Task, feature, req.UserId, latency, tokens, ok, modelName, summary, error);
+    }
+
+    private async Task EnsureModelActiveAsync(LlmRequest req, CancellationToken ct)
+    {
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<VeggieAIDbContext>();
+        var lookupType = req.Feature == "nutrition_parse" ? "nutrition_parse" : req.Task;
+        var statuses = await db.AiModels
+            .AsNoTracking()
+            .Where(m => m.Type == lookupType)
+            .Select(m => m.Status)
+            .ToListAsync(ct);
+
+        if (statuses.Count == 0 && lookupType != req.Task)
+        {
+            statuses = await db.AiModels
+                .AsNoTracking()
+                .Where(m => m.Type == req.Task)
+                .Select(m => m.Status)
+                .ToListAsync(ct);
+        }
+
+        if (statuses.Count > 0 && !statuses.Any(s => string.Equals(s, "active", StringComparison.OrdinalIgnoreCase)))
+        {
+            await LogAsync(req, PrimaryModel, 0, null, false, $"Mô hình ({lookupType}) đang ở trạng thái tạm tắt/bảo trì.");
+            throw new AppException("Mô hình AI cho tác vụ này đang tạm tắt hoặc bảo trì bởi Quản trị viên.", 503, "AI_MODEL_DISABLED");
+        }
+    }
+
+    private async Task PersistLogAsync(
+        string taskType,
+        string? feature,
+        int? userId,
+        int latency,
+        int? tokens,
+        bool ok,
+        string? sourceTag,
+        string? querySummary,
+        string? error)
     {
         try
         {
             using var scope = _scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<VeggieAIDbContext>();
-            var modelId = await db.AiModels.Where(m => m.Type == req.Task && m.Status == "active")
-                .OrderByDescending(m => m.UpdatedAt).Select(m => (int?)m.Id).FirstOrDefaultAsync();
+            var primaryLookup = feature == "nutrition_parse" ? "nutrition_parse" : taskType;
+            var modelId = await db.AiModels
+                .Where(m => m.Type == primaryLookup && m.Status == "active")
+                .OrderByDescending(m => m.UpdatedAt)
+                .Select(m => (int?)m.Id)
+                .FirstOrDefaultAsync()
+                ?? await db.AiModels
+                    .Where(m => m.Type == taskType && m.Status == "active")
+                    .OrderByDescending(m => m.UpdatedAt)
+                    .Select(m => (int?)m.Id)
+                    .FirstOrDefaultAsync()
+                ?? await db.AiModels
+                    .Where(m => m.Type == primaryLookup || m.Type == taskType)
+                    .OrderByDescending(m => m.UpdatedAt)
+                    .Select(m => (int?)m.Id)
+                    .FirstOrDefaultAsync()
+                ?? await db.AiModels
+                    .OrderBy(m => m.Id)
+                    .Select(m => (int?)m.Id)
+                    .FirstOrDefaultAsync();
             if (modelId is null) return;
+
+            var cleanFeature = Truncate(string.IsNullOrWhiteSpace(feature) ? taskType : feature.Trim(), 50);
+            var cleanSummary = Truncate(CollapseWhitespace(querySummary), 480);
+            var cleanSource = Truncate(sourceTag, 50);
+
             db.AiModelLogs.Add(new AiModelLog
             {
-                ModelId = modelId.Value, UserId = req.UserId, LatencyMs = latency, TokensUsed = tokens,
-                IsSuccess = ok, ErrorMessage = error?.Length > 1000 ? error[..1000] : error,
+                ModelId = modelId.Value,
+                UserId = userId,
+                LatencyMs = Math.Max(0, latency),
+                TokensUsed = tokens,
+                IsSuccess = ok,
+                Feature = cleanFeature,
+                QuerySummary = cleanSummary,
+                MetricName = cleanSource,
+                ErrorMessage = error?.Length > 1000 ? error[..1000] : error,
             });
             await db.SaveChangesAsync();
         }
@@ -133,6 +228,19 @@ public class LlmClient : ILlmClient
         {
             _log.LogWarning(e, "Cannot write AiModelLog");
         }
+    }
+
+    private static string? CollapseWhitespace(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        return string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private static string? Truncate(string? value, int maxLen)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var s = value.Trim();
+        return s.Length <= maxLen ? s : s[..(maxLen - 1)] + "…";
     }
 }
 

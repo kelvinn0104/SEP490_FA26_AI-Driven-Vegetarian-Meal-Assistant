@@ -374,8 +374,9 @@ public class ModerationService : IModerationService
 public interface IAiService
 {
     Task<List<AiModelDto>> GetModelsAsync();
+    Task<AiMonitoringSummaryDto> GetMonitoringSummaryAsync();
     Task<List<AiTelemetryLogDto>> GetTelemetryLogsAsync(int limit = 20);
-    Task<NutritionAnalysisResponse> ParseNutritionAsync(string recipeText);
+    Task<NutritionAnalysisResponse> ParseNutritionAsync(string recipeText, int? userId = null);
 
     /// <summary>Đổi trạng thái mô hình và trả về mô hình sau cập nhật (null nếu không tồn tại).</summary>
     Task<AiModelDto?> UpdateModelStatusAsync(int id, string status);
@@ -411,21 +412,277 @@ public class AiService : IAiService
         return models.OrderBy(m => m.Id).Select(m => ToDto(m, stats.GetValueOrDefault(m.Id))).ToList();
     }
 
+    private static readonly Dictionary<string, string> FeatureLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["chatbot"] = "Chatbot AI (Gemini)",
+        ["chat_db"] = "Chatbot (Kho tri thức DB)",
+        ["meal_planner"] = "Lập thực đơn AI",
+        ["meal_planner_quick"] = "Lập thực đơn nhanh",
+        ["meal_planner_rule"] = "Lập thực đơn (Rule Engine)",
+        ["vision"] = "Quét ảnh Nguyên liệu",
+        ["vision_scan"] = "Quét ảnh Nguyên liệu",
+        ["youtube_recipe"] = "Đọc Video YouTube",
+        ["community_recipe"] = "Trích xuất Công thức Bài viết",
+        ["nutrition_parse"] = "Phân tích Dinh dưỡng",
+        ["moderation"] = "Kiểm duyệt Nội dung AI",
+        ["meal_planner_llm"] = "Lập thực đơn AI",
+    };
+
+    private static string ResolveFeatureKey(AiModelLog l)
+    {
+        if (!string.IsNullOrWhiteSpace(l.Feature)) return l.Feature.Trim().ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(l.MetricName) && FeatureLabels.ContainsKey(l.MetricName))
+            return l.MetricName.Trim().ToLowerInvariant();
+        return (l.Model?.Type ?? "chatbot").Trim().ToLowerInvariant();
+    }
+
+    private static string GetFeatureLabel(string feature) =>
+        FeatureLabels.TryGetValue(feature, out var label) ? label : feature.ToUpperInvariant();
+
+    public async Task<AiMonitoringSummaryDto> GetMonitoringSummaryAsync()
+    {
+        var db = _unitOfWork.Context;
+        var logs = await db.AiModelLogs
+            .AsNoTracking()
+            .Include(l => l.Model)
+            .Where(l => !(l.MetricName == "Accuracy" && l.Feature == null && l.QuerySummary == null))
+            .OrderByDescending(l => l.CreatedAt)
+            .Take(1000)
+            .ToListAsync();
+
+        var modules = logs
+            .GroupBy(ResolveFeatureKey)
+            .Select(g =>
+            {
+                var total = g.Count();
+                var ok = g.Count(x => x.IsSuccess);
+                var avgLat = total > 0 ? (int)Math.Round(g.Average(x => (double)(x.LatencyMs ?? 0))) : 0;
+                var tokens = g.Sum(x => x.TokensUsed ?? 0);
+                var last = g.Max(x => x.CreatedAt);
+                return new AiModuleUsageDto
+                {
+                    Feature = g.Key,
+                    Label = GetFeatureLabel(g.Key),
+                    TotalCalls = total,
+                    SuccessCalls = ok,
+                    FailedCalls = total - ok,
+                    AvgLatencyMs = avgLat,
+                    TotalTokens = tokens,
+                    LastUsedAt = last.ToString("yyyy-MM-dd HH:mm:ss"),
+                };
+            })
+            .OrderByDescending(m => m.TotalCalls)
+            .ToList();
+
+        // Bổ sung số liệu kiểm duyệt AI tự động từ ModerationLog nếu chưa ghi vào AiModelLog
+        if (!modules.Any(m => m.Feature == "moderation"))
+        {
+            var modTotal = await db.ModerationLogs.CountAsync();
+            if (modTotal > 0)
+            {
+                var modLast = await db.ModerationLogs.MaxAsync(m => m.ReviewedAt);
+                modules.Add(new AiModuleUsageDto
+                {
+                    Feature = "moderation",
+                    Label = GetFeatureLabel("moderation"),
+                    TotalCalls = modTotal,
+                    SuccessCalls = modTotal,
+                    FailedCalls = 0,
+                    AvgLatencyMs = 0,
+                    TotalTokens = 0,
+                    LastUsedAt = modLast.ToString("yyyy-MM-dd HH:mm:ss"),
+                });
+            }
+        }
+
+        var totalCalls = logs.Count;
+        var successCalls = logs.Count(l => l.IsSuccess);
+        return new AiMonitoringSummaryDto
+        {
+            Provider = _llm.ActiveProvider,
+            PrimaryModel = _llm.PrimaryModel,
+            ProviderConfigured = _llm.IsConfigured,
+            TotalCalls = totalCalls,
+            SuccessCalls = successCalls,
+            FailedCalls = totalCalls - successCalls,
+            AvgLatencyMs = totalCalls > 0 ? (int)Math.Round(logs.Average(l => (double)(l.LatencyMs ?? 0))) : 0,
+            TotalTokens = logs.Sum(l => l.TokensUsed ?? 0),
+            Modules = modules,
+        };
+    }
+
     public async Task<List<AiTelemetryLogDto>> GetTelemetryLogsAsync(int limit = 20)
     {
-        var logs = await _unitOfWork.AiModels.GetRecentLogsAsync(Math.Clamp(limit, 1, 200));
-        return logs.Select(l => new AiTelemetryLogDto
+        var take = Math.Clamp(limit, 1, 200);
+        var db = _unitOfWork.Context;
+        var rawLogs = await _unitOfWork.AiModels.GetRecentLogsAsync(take);
+        var filteredLogs = rawLogs
+            .Where(l => !(l.MetricName == "Accuracy" && l.Feature == null && l.QuerySummary == null))
+            .ToList();
+
+        var items = filteredLogs.Select(l =>
         {
-            Id = $"log-{l.Id}",
-            Timestamp = l.CreatedAt.ToString("HH:mm:ss"),
-            Tag = (l.MetricName ?? l.Model?.Type ?? "llm_call").ToUpperInvariant(),
-            Message = l.ErrorMessage
-                ?? (l.MetricName != null
-                    ? $"{l.MetricName} = {l.MetricValue}"
-                    : $"{l.Model?.Name ?? "AI"}: {(l.IsSuccess ? "thành công" : "thất bại")}, {l.LatencyMs ?? 0}ms, {l.TokensUsed ?? 0} tokens"),
-            LatencyMs = l.LatencyMs ?? 0,
-            Type = l.IsSuccess ? "success" : "error"
+            var feature = ResolveFeatureKey(l);
+            var label = GetFeatureLabel(feature);
+            var modelName = l.Model?.Name ?? "VeggieAI";
+            var sourceName = !string.IsNullOrWhiteSpace(l.MetricName) && l.MetricName != "Accuracy"
+                ? l.MetricName
+                : modelName;
+            var query = l.QuerySummary ?? string.Empty;
+            var msg = l.ErrorMessage
+                ?? (!string.IsNullOrWhiteSpace(query)
+                    ? query
+                    : $"{modelName}: {(l.IsSuccess ? "thành công" : "thất bại")} • {l.LatencyMs ?? 0}ms • {l.TokensUsed ?? 0} tokens");
+
+            return (CreatedAtUtc: l.CreatedAt, Dto: new AiTelemetryLogDto
+            {
+                Id = $"log-{l.Id}",
+                Timestamp = l.CreatedAt.ToLocalTime().ToString("HH:mm:ss"),
+                CreatedAt = l.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
+                Tag = feature.ToUpperInvariant(),
+                Feature = feature,
+                FeatureLabel = label,
+                ModelName = sourceName,
+                Provider = l.Model?.Provider ?? _llm.ActiveProvider,
+                UserName = l.User?.DisplayName ?? "Hệ thống",
+                UserEmail = l.User?.Email,
+                QuerySummary = query,
+                Message = msg,
+                TokensUsed = l.TokensUsed ?? 0,
+                LatencyMs = l.LatencyMs ?? 0,
+                Type = l.IsSuccess ? "success" : "error"
+            });
         }).ToList();
+
+        // Nếu nhật ký AiModelLog còn ít (hệ thống mới nâng cấp), bổ sung lịch sử thực thi AI thực tế từ các bảng nghiệp vụ toàn dự án
+        if (items.Count < take)
+        {
+            var need = Math.Min(25, take - items.Count);
+            var chatRows = await db.ChatMessages
+                .AsNoTracking()
+                .Include(m => m.Session!).ThenInclude(s => s.User)
+                .Where(m => m.Sender == "user")
+                .OrderByDescending(m => m.CreatedAt)
+                .Take(need)
+                .ToListAsync();
+
+            foreach (var c in chatRows)
+            {
+                var summary = c.Content.Length > 140 ? c.Content[..140] + "…" : c.Content;
+                items.Add((c.CreatedAt, new AiTelemetryLogDto
+                {
+                    Id = $"chat-{c.Id}",
+                    Timestamp = c.CreatedAt.ToLocalTime().ToString("HH:mm:ss"),
+                    CreatedAt = c.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
+                    Tag = "CHATBOT",
+                    Feature = "chatbot",
+                    FeatureLabel = GetFeatureLabel("chatbot"),
+                    ModelName = "Chat History",
+                    Provider = "VeggieAI",
+                    UserName = c.Session?.User?.DisplayName ?? $"User #{c.Session?.UserId}",
+                    UserEmail = c.Session?.User?.Email,
+                    QuerySummary = summary,
+                    Message = summary,
+                    TokensUsed = 0,
+                    LatencyMs = 0,
+                    Type = "success"
+                }));
+            }
+
+            var scanRows = await db.IngredientScans
+                .AsNoTracking()
+                .Include(s => s.User)
+                .OrderByDescending(s => s.CreatedAt)
+                .Take(Math.Min(10, need))
+                .ToListAsync();
+
+            foreach (var s in scanRows)
+            {
+                items.Add((s.CreatedAt, new AiTelemetryLogDto
+                {
+                    Id = $"scan-{s.Id}",
+                    Timestamp = s.CreatedAt.ToLocalTime().ToString("HH:mm:ss"),
+                    CreatedAt = s.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
+                    Tag = "VISION_SCAN",
+                    Feature = "vision_scan",
+                    FeatureLabel = GetFeatureLabel("vision_scan"),
+                    ModelName = "Gemini Vision",
+                    Provider = "Google Gemini",
+                    UserName = s.User?.DisplayName ?? $"User #{s.UserId}",
+                    UserEmail = s.User?.Email,
+                    QuerySummary = "Quét ảnh nguyên liệu",
+                    Message = $"Quét ảnh nguyên liệu (#{s.Id})",
+                    TokensUsed = 0,
+                    LatencyMs = 0,
+                    Type = "success"
+                }));
+            }
+
+            var planRows = await db.MealPlans
+                .AsNoTracking()
+                .Include(p => p.User)
+                .OrderByDescending(p => p.CreatedAt)
+                .Take(Math.Min(10, need))
+                .ToListAsync();
+
+            foreach (var p in planRows)
+            {
+                var summary = $"Thực đơn {p.StartDate:dd/MM} – {p.EndDate:dd/MM} (mục tiêu: {p.HealthGoal})";
+                items.Add((p.CreatedAt, new AiTelemetryLogDto
+                {
+                    Id = $"plan-{p.Id}",
+                    Timestamp = p.CreatedAt.ToLocalTime().ToString("HH:mm:ss"),
+                    CreatedAt = p.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
+                    Tag = "MEAL_PLANNER",
+                    Feature = "meal_planner",
+                    FeatureLabel = GetFeatureLabel("meal_planner"),
+                    ModelName = "Meal Planner",
+                    Provider = "VeggieAI",
+                    UserName = p.User?.DisplayName ?? $"User #{p.UserId}",
+                    UserEmail = p.User?.Email,
+                    QuerySummary = summary,
+                    Message = summary,
+                    TokensUsed = 0,
+                    LatencyMs = 0,
+                    Type = "success"
+                }));
+            }
+
+            var videoRows = await db.VideoRecipes
+                .AsNoTracking()
+                .OrderByDescending(v => v.UpdatedAt)
+                .Take(Math.Min(10, need))
+                .ToListAsync();
+
+            foreach (var v in videoRows)
+            {
+                var summary = $"Video YouTube: {v.Title ?? v.VideoTitle ?? v.VideoId}";
+                items.Add((v.UpdatedAt, new AiTelemetryLogDto
+                {
+                    Id = $"video-{v.Id}",
+                    Timestamp = v.UpdatedAt.ToLocalTime().ToString("HH:mm:ss"),
+                    CreatedAt = v.UpdatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
+                    Tag = "YOUTUBE_RECIPE",
+                    Feature = "youtube_recipe",
+                    FeatureLabel = GetFeatureLabel("youtube_recipe"),
+                    ModelName = "Gemini Video",
+                    Provider = "Google Gemini",
+                    UserName = v.CreatedBy.HasValue ? $"User #{v.CreatedBy.Value}" : "Hệ thống",
+                    UserEmail = null,
+                    QuerySummary = summary,
+                    Message = string.IsNullOrWhiteSpace(v.Error) ? summary : $"{summary} • Lỗi: {v.Error}",
+                    TokensUsed = 0,
+                    LatencyMs = 0,
+                    Type = v.Status == "failed" ? "error" : "success"
+                }));
+            }
+        }
+
+        return items
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .Take(take)
+            .Select(x => x.Dto)
+            .ToList();
     }
 
     /// <summary>
@@ -435,8 +692,9 @@ public class AiService : IAiService
     ///    trong danh mục + số gam (Source = "gemini"); Gemini không tự đưa ra số dinh dưỡng.
     /// Vẫn không khớp → Analyzed = false (FE đã có giao diện cho trường hợp này).
     /// </summary>
-    public async Task<NutritionAnalysisResponse> ParseNutritionAsync(string recipeText)
+    public async Task<NutritionAnalysisResponse> ParseNutritionAsync(string recipeText, int? userId = null)
     {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         var text = recipeText ?? string.Empty;
         if (string.IsNullOrWhiteSpace(text))
             return new NutritionAnalysisResponse { Analyzed = false, Source = "database" };
@@ -450,11 +708,16 @@ public class AiService : IAiService
         var matches = IngredientTextMatcher.Match(text, ingredients, DefaultPortionGrams);
         if (matches.Count == 0 && _llm.IsConfigured)
         {
-            matches = await MapWithLlmAsync(text, ingredients);
+            matches = await MapWithLlmAsync(text, ingredients, userId);
             if (matches.Count > 0) source = "gemini";
         }
         if (matches.Count == 0)
+        {
+            await _llm.RecordEventAsync(new AiTelemetryEvent(
+                "nutrition_parse", "nutrition_parse", userId, (int)sw.ElapsedMilliseconds, false,
+                source, text, null, "Không khớp nguyên liệu trong CSDL"));
             return new NutritionAnalysisResponse { Analyzed = false, Source = source };
+        }
 
         decimal Sum(Func<Ingredient, decimal> per100g) => matches.Sum(m => per100g(m.Ingredient) * m.Grams / 100m);
         var kcal = Sum(i => i.KcalPer100g);
@@ -476,6 +739,13 @@ public class AiService : IAiService
             .Distinct()
             .ToList();
 
+        if (source == "database")
+        {
+            await _llm.RecordEventAsync(new AiTelemetryEvent(
+                "nutrition_parse", "nutrition_parse", userId, (int)sw.ElapsedMilliseconds, true,
+                "PostgreSQL Ingredients", text));
+        }
+
         return new NutritionAnalysisResponse
         {
             Analyzed = true,
@@ -495,7 +765,7 @@ public class AiService : IAiService
         };
     }
 
-    private async Task<List<IngredientTextMatcher.Hit>> MapWithLlmAsync(string text, List<Ingredient> ingredients)
+    private async Task<List<IngredientTextMatcher.Hit>> MapWithLlmAsync(string text, List<Ingredient> ingredients, int? userId)
     {
         try
         {
@@ -503,6 +773,9 @@ public class AiService : IAiService
             var response = await _llm.GenerateAsync(new LlmRequest
             {
                 Task = AI.AiModelTypes.Chatbot,
+                Feature = "nutrition_parse",
+                QuerySummary = $"Phân tích dinh dưỡng: {text}",
+                UserId = userId,
                 Temperature = 0,
                 MaxOutputTokens = 1024,
                 JsonOutput = true,
@@ -1206,7 +1479,7 @@ public class RoleService : IRoleService
         new() { Id = "nutri_write", Label = "Thêm/Sửa danh mục", Group = "Nguồn Dinh dưỡng" },
         new() { Id = "content_approve", Label = "Duyệt bài / Công thức", Group = "Nội dung" },
         new() { Id = "content_delete", Label = "Gỡ bài vi phạm", Group = "Nội dung" },
-        new() { Id = "ops_manage", Label = "Vận hành Challenge / Reward / Scanner", Group = "Vận hành" },
+        new() { Id = "ops_manage", Label = "Vận hành Challenge / Scanner", Group = "Vận hành" },
         new() { Id = "sys_log", Label = "Xem Log hoạt động", Group = "Hệ thống" },
         new() { Id = "sys_ai", Label = "Cấu hình AI", Group = "Hệ thống" }
     };
@@ -1214,7 +1487,7 @@ public class RoleService : IRoleService
     private static List<RoleDto> GetFallbackRoles() => new()
     {
         new() { Id = "role-1", Name = "Super Admin", Description = "Quyền quản trị cao nhất, toàn quyền truy cập.", UserCount = 1, Permissions = GetFallbackPermissions().Select(p => p.Id).ToList(), IsSystem = true, Theme = "error", Icon = "admin_panel_settings" },
-        new() { Id = "role-2", Name = "Điều phối viên (Mod)", Description = "Quản lý nguồn gốc thực phẩm và vận hành nội dung.", UserCount = 1, Permissions = new List<string> { "usr_read", "nutri_read", "nutri_write", "content_approve", "content_delete", "ops_manage" }, IsSystem = true, Theme = "primary", Icon = "local_hospital" },
+        new() { Id = "role-2", Name = "Điều phối viên (Mod)", Description = "Quản lý nguồn gốc thực phẩm và vận hành nội dung.", UserCount = 1, Permissions = new List<string> { "usr_read", "usr_write", "nutri_read", "nutri_write", "content_approve", "content_delete", "ops_manage" }, IsSystem = true, Theme = "primary", Icon = "local_hospital" },
         new() { Id = "role-4", Name = "Người dùng chuẩn", Description = "Xem công thức, tra cứu AI.", UserCount = 0, Permissions = new List<string>(), IsSystem = true, Theme = "surface", Icon = "person" }
     };
 }
@@ -1222,6 +1495,7 @@ public class RoleService : IRoleService
 public interface ISystemLogService
 {
     Task<List<SystemLogDto>> GetLogsAsync(string? logType = null, string? search = null, int limit = 50);
+    Task<PagedResult<SystemLogDto>> GetLogsPagedAsync(string? logType = null, string? search = null, int page = 1, int pageSize = 10);
     Task<SystemLogDto> CreateLogAsync(CreateSystemLogRequest request, int? userId = null);
 }
 
@@ -1234,38 +1508,69 @@ public class SystemLogService : ISystemLogService
         _unitOfWork = unitOfWork;
     }
 
-    public async Task<List<SystemLogDto>> GetLogsAsync(string? logType = null, string? search = null, int limit = 50)
+    private IQueryable<SystemLog> BuildFilteredLogQuery(string? logType, string? search)
     {
         var query = _unitOfWork.Context.SystemLogs
-            .Include(l => l.User)
+            .AsNoTracking()
             .AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(logType) && logType != "ALL")
         {
-            query = query.Where(l => l.LogType.ToLower() == logType.ToLower());
+            var lt = logType.Trim().ToLower();
+            query = query.Where(l => l.LogType.ToLower() == lt);
         }
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var s = search.ToLower();
+            var s = search.Trim().ToLower();
             query = query.Where(l => l.Action.ToLower().Contains(s)
                 || (l.Target != null && l.Target.ToLower().Contains(s))
-                || (l.Details != null && l.Details.ToLower().Contains(s)));
+                || (l.Details != null && l.Details.ToLower().Contains(s))
+                || (l.User != null && (l.User.DisplayName.ToLower().Contains(s) || l.User.Email.ToLower().Contains(s))));
         }
 
-        var logs = await query.OrderByDescending(l => l.CreatedAt).Take(limit).ToListAsync();
-        return logs.Select(l => new SystemLogDto
+        return query;
+    }
+
+    private IQueryable<SystemLog> BuildLogQuery(string? logType, string? search) =>
+        BuildFilteredLogQuery(logType, search)
+            .Include(l => l.User)
+            .OrderByDescending(l => l.CreatedAt)
+            .ThenByDescending(l => l.Id);
+
+    private static SystemLogDto MapToDto(SystemLog l) => new()
+    {
+        Id = l.Id,
+        UserName = l.User?.DisplayName ?? "Hệ thống",
+        UserEmail = l.User?.Email,
+        Action = l.Action,
+        Target = l.Target,
+        Details = l.Details,
+        LogType = l.LogType,
+        CreatedAt = l.CreatedAt.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss"),
+        TimeAgo = FormatTimeAgo(l.CreatedAt)
+    };
+
+    public async Task<List<SystemLogDto>> GetLogsAsync(string? logType = null, string? search = null, int limit = 50)
+    {
+        var logs = await BuildLogQuery(logType, search).Take(Math.Clamp(limit, 1, 500)).ToListAsync();
+        return logs.Select(MapToDto).ToList();
+    }
+
+    public async Task<PagedResult<SystemLogDto>> GetLogsPagedAsync(string? logType = null, string? search = null, int page = 1, int pageSize = 10)
+    {
+        var p = Math.Max(1, page);
+        var ps = Math.Clamp(pageSize, 1, 100);
+        var totalCount = await BuildFilteredLogQuery(logType, search).CountAsync();
+        var logs = await BuildLogQuery(logType, search).Skip((p - 1) * ps).Take(ps).ToListAsync();
+
+        return new PagedResult<SystemLogDto>
         {
-            Id = l.Id,
-            UserName = l.User?.DisplayName ?? "Hệ thống",
-            UserEmail = l.User?.Email,
-            Action = l.Action,
-            Target = l.Target,
-            Details = l.Details,
-            LogType = l.LogType,
-            CreatedAt = l.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
-            TimeAgo = FormatTimeAgo(l.CreatedAt)
-        }).ToList();
+            Items = logs.Select(MapToDto).ToList(),
+            TotalCount = totalCount,
+            Page = p,
+            PageSize = ps,
+        };
     }
 
     public async Task<SystemLogDto> CreateLogAsync(CreateSystemLogRequest request, int? userId = null)

@@ -581,7 +581,16 @@ public class CommunityService : ICommunityService
     {
         try
         {
-            var score = ContentPreScreen.Score(post.Title, post.Content, post.MediaUrl);
+            var mediumThreshold = await SystemSettingReader.GetDecimalAsync(
+                _db, SystemSettingKeys.ModerationMediumRiskThreshold, 0.50m, 0.05m, 0.99m, ct);
+            var highThreshold = await SystemSettingReader.GetDecimalAsync(
+                _db, SystemSettingKeys.ModerationHighRiskThreshold, 0.80m, 0.10m, 1.00m, ct);
+
+            var score = ContentPreScreen.Score(post.Title, post.Content, post.MediaUrl, mediumThreshold, highThreshold);
+            var reason = score.RiskLevel == "high"
+                ? $"[Ưu tiên cao - vượt ngưỡng {highThreshold:0.00}] {score.Note}"
+                : score.Note;
+
             _db.ModerationLogs.Add(new ModerationLog
             {
                 PostId = post.Id,
@@ -590,7 +599,7 @@ public class CommunityService : ICommunityService
                 AiConfidence = score.Confidence,
                 RiskLevel = score.RiskLevel,
                 Decision = "pending",
-                Reason = score.Note,
+                Reason = reason,
                 ReviewedAt = DateTime.UtcNow,
             });
 
