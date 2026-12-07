@@ -17,6 +17,10 @@ import {
   ArrowRight,
   ScanLine,
   Compass,
+  Award,
+  Gift,
+  MapPin,
+  PackageCheck,
 } from "lucide-react";
 import { Button } from "./ui";
 import { VeggieMascot } from "./VeggieMascot";
@@ -42,9 +46,12 @@ export function activeTab(screen) {
       "create-post",
       "create-video",
       "user-posts",
+      "challenges",
+      "rewards",
     ].includes(screen)
   )
     return "community";
+  if (["user-product-scans", "vegan-shops"].includes(screen)) return "discover";
   if (
     ["planner", "create-plan", "create-mealplan", "meal-history"].includes(
       screen,
@@ -96,6 +103,10 @@ const groups = [
     "Khám phá thêm",
     [
       ["scan", "Quét nguyên liệu", ScanLine],
+      ["user-product-scans", "Kiểm định nhãn chay", PackageCheck],
+      ["vegan-shops", "Quán chay gần bạn", MapPin],
+      ["challenges", "Thử thách sống chay", Award],
+      ["rewards", "Đổi quà Mầm Xanh", Gift],
       ["chatbot", "Hỏi trợ lý", MessageCircle],
       ["community", "Cộng đồng", Users],
     ],

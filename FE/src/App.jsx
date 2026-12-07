@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { PortalBoundary } from "./user/PortalBoundary";
-import { getAuthToken, getStoredUser, authApi, normalizeRole } from "./api";
+import { getAuthToken, getStoredUser, authApi, moderationApi, normalizeRole } from "./api";
 import { useAuth } from "./context/AuthContext.jsx";
 const AdminView = React.lazy(() => import("./AdminView.jsx"));
 const UserPortal = React.lazy(() => import("./user/UserPortal.jsx"));
@@ -52,10 +52,21 @@ const userScreens = [
   "user-settings",
   "create-post",
   "create-video",
+  "challenges",
+  "user-product-scans",
+  "rewards",
+  "vegan-shops",
+];
+
+const SUPERADMIN_EXCLUSIVE_SCREENS = [
+  "mod-management",
+  "role-management",
+  "system-settings",
+  "system-logs",
 ];
 
 export default function App() {
-  const { user: authUser, login: authLogin, logout: authLogout } = useAuth();
+  const { user: authUser, login: authLogin, logout: authLogout, hasPermission } = useAuth();
 
   const currentUser = authUser || getStoredUser();
   const isAuthenticated = !!(currentUser && getAuthToken());
@@ -104,7 +115,9 @@ export default function App() {
       return isAdmin || isMod ? "dashboard" : "home";
     }
     if (adminScreens.includes(path)) {
-      return isAuthed && (isAdmin || isMod) ? path : "login";
+      if (!isAuthed || (!isAdmin && !isMod)) return "login";
+      if (isMod && SUPERADMIN_EXCLUSIVE_SCREENS.includes(path)) return "dashboard";
+      return path;
     }
     if (userScreens.includes(path)) {
       return path;
@@ -114,7 +127,7 @@ export default function App() {
 
   const [selectedArticleData, setSelectedArticleData] = useState(null);
   const [selectedVideoData, setSelectedVideoData] = useState(null);
-  const [pendingCount, setPendingCount] = useState(14);
+  const [pendingCount, setPendingCount] = useState(0);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isAgentModalOpen, setIsAgentModalOpen] = useState(false);
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
@@ -139,7 +152,11 @@ export default function App() {
         setCurrentScreen(isAdmin || isMod ? "dashboard" : "home");
       } else if (adminScreens.includes(path)) {
         if (isAuthed && (isAdmin || isMod)) {
-          setCurrentScreen(path);
+          if (isMod && SUPERADMIN_EXCLUSIVE_SCREENS.includes(path)) {
+            setCurrentScreen("dashboard");
+          } else {
+            setCurrentScreen(path);
+          }
         } else {
           setCurrentScreen("login");
         }
@@ -167,6 +184,27 @@ export default function App() {
     }
   }, [isAuthenticated, userRole, currentScreen]);
 
+  // Nạp số lượng bài chờ duyệt thực tế cho phiên Admin/Mod (không gọi ở Guest/User)
+  useEffect(() => {
+    if (!isAuthenticated || (userRole !== "admin" && userRole !== "mod")) {
+      setPendingCount(0);
+      return;
+    }
+    let cancelled = false;
+    moderationApi
+      .getPendingCount()
+      .then((res) => {
+        if (!cancelled) {
+          const count = typeof res === "number" ? res : (res?.count ?? 0);
+          setPendingCount(Number(count) || 0);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, userRole]);
+
   const handleNavigate = (screen, data = null, overrideUser = null) => {
     let target = screen;
     // Map screen aliases
@@ -190,30 +228,15 @@ export default function App() {
         window.scrollTo(0, 0);
         return;
       }
-      // Mod không truy cập được màn hình của Admin
-      if (
-        isMod &&
-        ["user-management", "ai-model-monitoring", "role-management"].includes(
-          target,
-        )
-      ) {
+      // Mod không truy cập được các màn hình quản trị hệ thống độc quyền của SuperAdmin
+      if (isMod && SUPERADMIN_EXCLUSIVE_SCREENS.includes(target)) {
         setCurrentScreen("dashboard");
         window.history.pushState({}, "", "/dashboard");
         window.scrollTo(0, 0);
         return;
       }
-      // Admin không truy cập được màn hình của Mod
-      if (
-        isAdmin &&
-        [
-          "category-management",
-          "ingredient-management",
-          "content-moderation",
-          "recipe-management",
-          "challenge-management",
-          "product-scanner",
-        ].includes(target)
-      ) {
+      // Mod cần quyền usr_read mới vào Quản lý Tài khoản
+      if (isMod && target === "user-management" && !overrideUser && !hasPermission("usr_read")) {
         setCurrentScreen("dashboard");
         window.history.pushState({}, "", "/dashboard");
         window.scrollTo(0, 0);
@@ -255,36 +278,6 @@ export default function App() {
     handleNavigate("home");
   };
 
-  const handleToggleRole = () => {
-    const nextRole = userRole === "admin" ? "mod" : "admin";
-    const updatedUser = {
-      ...authUser,
-      role: nextRole === "admin" ? "Admin" : "Moderator",
-      roleLabel: nextRole === "admin" ? "Admin" : "Moderator",
-    };
-    authLogin(updatedUser);
-    if (
-      nextRole === "mod" &&
-      ["user-management", "ai-model-monitoring", "role-management"].includes(
-        currentScreen,
-      )
-    ) {
-      handleNavigate("dashboard");
-    } else if (
-      nextRole === "admin" &&
-      [
-        "category-management",
-        "ingredient-management",
-        "content-moderation",
-        "recipe-management",
-        "challenge-management",
-        "product-scanner",
-      ].includes(currentScreen)
-    ) {
-      handleNavigate("dashboard");
-    }
-  };
-
   const isAdminView =
     adminScreens.includes(currentScreen) &&
     isAuthenticated &&
@@ -308,7 +301,6 @@ export default function App() {
           isMobileSidebarOpen={isMobileSidebarOpen}
           setIsMobileSidebarOpen={setIsMobileSidebarOpen}
           setIsDocModalOpen={setIsDocModalOpen}
-          handleToggleRole={handleToggleRole}
           currentUser={currentUser}
           handleLogout={handleLogout}
           setIsSearchOpen={setIsSearchOpen}
