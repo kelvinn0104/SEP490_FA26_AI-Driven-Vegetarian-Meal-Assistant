@@ -31,7 +31,7 @@ export default function App() {
       new QueryClient({
         defaultOptions: {
           queries: {
-            retry: (count, error) => ![400, 401, 403, 404].includes(error.status) && count < 1,
+            retry: (count, error) => ![400, 401, 403, 404, 409, 422, 429].includes(error?.status) && count < 1,
             staleTime: 45_000,
             gcTime: 300_000,
           },
@@ -58,7 +58,7 @@ export default function App() {
       <KeyboardProvider enabled={Platform.OS !== 'web'}>
         <QueryClientProvider client={client}>
           <StatusBar style="dark" />
-          <AppNavigator key={token ? 'user' : 'guest'} fontsReady={fontsLoaded || !!fontError} />
+          <AppNavigator fontsReady={fontsLoaded || !!fontError} />
         </QueryClientProvider>
       </KeyboardProvider>
     </SafeAreaProvider>

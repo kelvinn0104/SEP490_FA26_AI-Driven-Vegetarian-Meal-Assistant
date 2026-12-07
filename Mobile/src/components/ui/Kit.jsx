@@ -15,7 +15,7 @@ import {
 import { KeyboardAvoidingView, KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CalendarDays, ChevronRight, CircleAlert, CircleCheck, Info, Leaf, Search, X } from 'lucide-react-native';
-import { c, font, r, sh } from '../../styles/theme';
+import { c, font, r, type } from '../../styles/theme';
 import { initialsOf, today, validDate } from '../../styles/content.mjs';
 import { imgUrl } from '../../api/client';
 import { Header } from './Header';
@@ -62,24 +62,30 @@ export function FormScroll({ ref, ...props }) {
   );
 }
 
-export function Sheet({ title, visible, close, children }) {
+export function Sheet({ title, visible, close, onShow, children }) {
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
-      <View style={ui.modalBackdrop}>
-        <Pressable accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill} onPress={close} />
-        <SafeAreaView edges={['bottom', 'left', 'right']} style={[ui.modalSheet, { maxHeight: '84%', paddingBottom: 16 }]}
-          accessibilityViewIsModal>
-          <View style={ui.between}>
-            <Text accessibilityRole="header" style={[ui.h2, ui.fill]}>{title}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={close}
-              style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
-              <X size={21} color={c.ink} />
-            </Pressable>
-          </View>
-          {children}
-        </SafeAreaView>
-      </View>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={close} onShow={onShow} statusBarTranslucent navigationBarTranslucent>
+      <SheetPanel title={title} close={close}>{children}</SheetPanel>
     </Modal>
+  );
+}
+
+export function SheetPanel({ title, close, children }) {
+  return (
+    <View style={ui.modalBackdrop}>
+      <Pressable accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill} onPress={close} />
+      <SafeAreaView edges={['bottom', 'left', 'right']} style={[ui.modalSheet, { maxHeight: '84%', paddingBottom: 16 }]}
+        accessibilityViewIsModal>
+        <View style={ui.between}>
+          <Text accessibilityRole="header" style={[ui.h2, ui.fill]}>{title}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={close}
+            style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
+            <X size={21} color={c.ink} />
+          </Pressable>
+        </View>
+        {children}
+      </SafeAreaView>
+    </View>
   );
 }
 
@@ -299,7 +305,7 @@ export function QueryState({ query, skeletonCount = 0, children }) {
   if (query.isError && (query.data === undefined || [401, 403, 404].includes(query.error.status))) {
     return (
       <Empty title="Chưa tải được dữ liệu" detail={query.error.message} icon={CircleAlert}>
-        <Button title="Thử lại" variant="secondary" onPress={() => query.refetch()} />
+        <Button title="Thử lại" variant="secondary" loading={query.isFetching} onPress={() => query.refetch()} />
       </Empty>
     );
   }
@@ -308,7 +314,7 @@ export function QueryState({ query, skeletonCount = 0, children }) {
       {query.isError ? (
         <View style={ui.group}>
           <Notice error>Chưa cập nhật được dữ liệu mới. Đang hiển thị bản tải trước.</Notice>
-          <Button title="Tải lại" variant="outline" size="sm" onPress={() => query.refetch()} />
+          <Button title="Tải lại" variant="outline" size="sm" loading={query.isFetching} onPress={() => query.refetch()} />
         </View>
       ) : null}
       {children}
@@ -494,10 +500,11 @@ export function DateField({
   );
 }
 
-export function Chip({ label, selected = false, onPress, disabled, icon: Icon }) {
+export function Chip({ label, accessibilityLabel = label, selected = false, onPress, disabled, icon: Icon }) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected, disabled: !!disabled }}
       disabled={disabled}
       hitSlop={5}
@@ -595,78 +602,25 @@ export const ui = StyleSheet.create({
     paddingBottom: 34,
     gap: 16,
   },
-  // Lora Serif Display Heading
-  hero: {
-    fontFamily: font.serifBold,
-    fontSize: 27,
-    lineHeight: 35,
-    color: c.ink,
-    letterSpacing: -0.3,
-    includeFontPadding: false,
-  },
-  h2: {
-    fontFamily: font.semi,
-    fontSize: 18,
-    lineHeight: 25,
-    color: c.ink,
-    letterSpacing: -0.2,
-    includeFontPadding: false,
-  },
-  h3: {
-    fontFamily: font.serif,
-    fontSize: 16.5,
-    lineHeight: 23,
-    color: c.ink,
-    includeFontPadding: false,
-  },
-  label: {
-    fontFamily: font.medium,
-    fontSize: 14,
-    lineHeight: 20,
-    color: c.ink,
-    includeFontPadding: false,
-  },
-  // Calm italic kicker instead of SaaS uppercase tracked eyebrow
-  kicker: {
-    fontFamily: font.serifItalic,
-    fontSize: 13.5,
-    lineHeight: 19,
-    color: c.terracotta,
-    includeFontPadding: false,
-  },
-  eyebrow: {
-    fontFamily: font.medium,
-    fontSize: 12,
-    color: c.muted,
-    includeFontPadding: false,
-  },
-  body: {
-    fontFamily: font.regular,
-    fontSize: 14.5,
-    color: c.muted,
-    lineHeight: 22,
-    includeFontPadding: false,
-  },
-  small: {
-    fontFamily: font.regular,
-    fontSize: 12.5,
-    color: c.muted,
-    lineHeight: 18,
-    includeFontPadding: false,
-  },
+  hero: { ...type.display, color: c.ink },
+  h2: { ...type.section, color: c.ink },
+  h3: { ...type.item, color: c.ink },
+  label: { ...type.control, color: c.ink },
+  kicker: { ...type.caption, color: c.terracotta },
+  eyebrow: { ...type.caption, color: c.muted },
+  body: { ...type.body, color: c.inkSoft },
+  small: { ...type.caption, color: c.muted },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   group: { gap: 6 },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: c.line },
-  // Single elevated focal block per screen
   card: {
     backgroundColor: c.surfaceElevated,
     borderRadius: r.lg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: c.line,
-    padding: 16,
-    gap: 12,
-    ...sh.card,
+    padding: 14,
+    gap: 10,
   },
   // Flat paper section (zero card box)
   flatSection: {
@@ -708,10 +662,8 @@ export const ui = StyleSheet.create({
   },
   noticeText: {
     flex: 1,
+    ...type.control,
     fontFamily: font.regular,
-    fontSize: 13.5,
-    lineHeight: 20,
-    includeFontPadding: false,
   },
   empty: {
     alignItems: 'center',
@@ -745,9 +697,8 @@ export const ui = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     minHeight: 44,
-    fontFamily: font.regular,
+    ...type.body,
     color: c.ink,
-    fontSize: 15,
     paddingVertical: 7,
     includeFontPadding: false,
     outlineStyle: 'none',
@@ -788,8 +739,7 @@ export const ui = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     minHeight: 42,
-    fontFamily: font.regular,
-    fontSize: 14.5,
+    ...type.body,
     color: c.ink,
     paddingVertical: 7,
     includeFontPadding: false,
@@ -810,7 +760,7 @@ export const ui = StyleSheet.create({
     gap: 16,
   },
   segmentItem: {
-    minHeight: 40,
+    minHeight: 48,
     paddingBottom: 9,
     paddingHorizontal: 2,
     borderBottomWidth: 2,
@@ -821,9 +771,7 @@ export const ui = StyleSheet.create({
     borderBottomColor: c.ink,
   },
   segmentLabel: {
-    fontFamily: font.regular,
-    fontSize: 14,
-    lineHeight: 19,
+    ...type.control,
     color: c.muted,
     includeFontPadding: false,
   },
@@ -873,8 +821,7 @@ export const ui = StyleSheet.create({
     includeFontPadding: false,
   },
   countText: {
-    fontFamily: font.regular,
-    fontSize: 12.5,
+    ...type.caption,
     color: c.muted,
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
@@ -901,15 +848,13 @@ export const ui = StyleSheet.create({
     borderColor: c.line,
   },
   rowLabel: {
-    fontFamily: font.regular,
-    fontSize: 15,
-    lineHeight: 21,
+    ...type.body,
     color: c.ink,
     includeFontPadding: false,
   },
   rowRightText: {
+    ...type.caption,
     fontFamily: font.medium,
-    fontSize: 12.5,
     color: c.terracotta,
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,

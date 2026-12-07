@@ -7,6 +7,7 @@ import {
   ImageUploadField,
 } from '../../components/ui/OperationalHelpers';
 import { useDialog } from '../../components/ui/DialogProvider';
+import { AdminPageHeader, SectionSwitch } from '../../components/admin/AdminPrimitives';
 
 const CHECKIN_STATUS_META = {
   pending: { label: 'Chờ duyệt', cls: 'bg-amber-100 text-amber-800 border-amber-200' },
@@ -268,76 +269,19 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
       <SuperAdminReadOnlyBanner readOnly={isReadOnly} />
       <ApiErrorBanner error={error} onDismiss={() => setError('')} onRetry={fetchData} />
 
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-linear-to-r from-emerald-900/10 via-emerald-800/5 to-transparent p-6 rounded-2xl border border-emerald-500/20">
-        <div>
-          <h1 className="text-2xl font-bold text-on-surface tracking-tight">
-            Quản Lý Thử Thách Lối Sống Thuần Chay (Vegan Challenge)
-          </h1>
-          <p className="text-sm text-on-surface-variant mt-1 max-w-3xl">
-            Quản lý chiến dịch thử thách, tiến độ tham gia và duyệt check-in mâm cơm hàng ngày trên bảng VeganChallenge & ChallengeCheckin.
-          </p>
-        </div>
-
-        {!isReadOnly && (
-          <button
-            onClick={handleOpenCreate}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-on-primary font-semibold text-sm hover:opacity-90 cursor-pointer shrink-0"
-          >
-            <span className="material-symbols-outlined text-[20px]">add_circle</span>
-            <span>Thiết Lập Thử Thách Mới</span>
-          </button>
-        )}
-      </div>
-
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container-high/60 shadow-xs">
-          <div className="text-xs font-medium text-on-surface-variant uppercase">Đang hoạt động</div>
-          <div className="text-2xl font-bold text-on-surface mt-1 font-mono">
-            {stats.activeChallenges} / {stats.totalChallenges}
-          </div>
-        </div>
-        <div className="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container-high/60 shadow-xs">
-          <div className="text-xs font-medium text-on-surface-variant uppercase">Lượt tham gia</div>
-          <div className="text-2xl font-bold text-on-surface mt-1 font-mono">
-            {(stats.totalParticipants || 0).toLocaleString('vi-VN')}
-          </div>
-        </div>
-        <div className="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container-high/60 shadow-xs">
-          <div className="text-xs font-medium text-on-surface-variant uppercase">Check-in chờ duyệt</div>
-          <div className="text-2xl font-bold text-amber-600 mt-1 font-mono">
-            {stats.pendingCheckins || 0}
-          </div>
-        </div>
-        <div className="bg-surface-container-lowest p-5 rounded-2xl border border-surface-container-high/60 shadow-xs">
-          <div className="text-xs font-medium text-on-surface-variant uppercase">Tỷ lệ hoàn thành</div>
-          <div className="text-2xl font-bold text-emerald-600 mt-1 font-mono">
-            {stats.avgCompletionRate || 0}%
-          </div>
-        </div>
-      </div>
-
-      <div className="flex border-b border-surface-container-high">
-        <button
-          onClick={() => setMainTab('challenges')}
-          className={`px-5 py-3 border-b-2 text-sm font-semibold cursor-pointer ${
-            mainTab === 'challenges'
-              ? 'border-primary text-primary'
-              : 'border-transparent text-on-surface-variant'
-          }`}
-        >
-          Danh Sách Thử Thách ({challenges.length})
+      <AdminPageHeader title="Thử thách" actions={!isReadOnly && (
+        <button type="button" onClick={handleOpenCreate} className="va-button">
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
+          Tạo thử thách
         </button>
-        <button
-          onClick={() => setMainTab('checkins')}
-          className={`px-5 py-3 border-b-2 text-sm font-semibold cursor-pointer ${
-            mainTab === 'checkins'
-              ? 'border-primary text-primary'
-              : 'border-transparent text-on-surface-variant'
-          }`}
-        >
-          Hàng Đợi Check-in ({checkins.length})
-        </button>
-      </div>
+      )} />
+
+      <SectionSwitch label="Thử thách và bài check-in" selected={mainTab} onSelect={setMainTab}
+        items={[
+          { id: 'challenges', label: 'Thử thách' },
+          { id: 'checkins', label: 'Bài check-in', count: !loading && !error ? stats.pendingCheckins : null },
+        ]}
+      />
 
       <div className="bg-surface-container-lowest p-4 rounded-xl border border-surface-container-high/60 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <form

@@ -17,6 +17,7 @@ public class ModerationItemDto
     public int NutritionalScore { get; set; }
     public int PlantBasedScore { get; set; }
     public string? FlagReason { get; set; }
+    public bool HasRecipeNutrition { get; set; }
     public int Calories { get; set; }
     public string Protein { get; set; } = string.Empty;
     public string Carbs { get; set; } = string.Empty;

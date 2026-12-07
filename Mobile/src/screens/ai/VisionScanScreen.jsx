@@ -1,13 +1,16 @@
-import React, { useEffect, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { BackHandler, Image, Linking, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
   CalendarDays,
+  ChevronDown,
+  ChevronUp,
   Camera,
   Check,
-  GalleryHorizontal,
+  Images,
   History,
   MessageCircle,
   ScanLine,
@@ -19,7 +22,6 @@ import { imgUrl } from '../../api/client';
 import { Button } from '../../components/ui/Button';
 import { IconButton } from '../../components/ui/Header';
 import {
-  Badge,
   Empty,
   Notice,
   Page,
@@ -27,10 +29,11 @@ import {
   QueryState,
   RowLink,
   SectionHeader,
+  Sheet,
   ui,
 } from '../../components/ui/Kit';
 import { RecipeCard } from '../../components/recipe/RecipeCard';
-import { c, font, r, sh } from '../../styles/theme';
+import { c, r, type } from '../../styles/theme';
 import {
   allowedIngredient,
   duplicateImageUrls,
@@ -52,15 +55,23 @@ function photoError(photo) {
 }
 
 export function VisionScanScreen({ navigation }) {
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / Math.max(1, fontScale) < 315;
   const client = useQueryClient();
   const [photo, setPhoto] = useState(null);
   const [result, setResult] = useState(null);
+  const [detected, setDetected] = useState([]);
   const [selected, setSelected] = useState([]);
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [choosing, setChoosing] = useState(false);
+  const [cameraBlocked, setCameraBlocked] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [showNutrition, setShowNutrition] = useState(false);
+  const picking = useRef(false);
+  const submitting = useRef(false);
 
   const history = useQuery({
     queryKey: ['scan-history', page],
@@ -69,32 +80,44 @@ export function VisionScanScreen({ navigation }) {
   });
 
   const action = useMutation({
-    mutationFn: ({ type, id }) =>
-      type === 'scan'
-        ? scanService.uploadScan(photo)
-        : type === 'confirm'
-          ? scanService.confirmScan(result.scanId, [...new Set(selected)])
-          : scanService.getScanById(id),
-    onSuccess: (data, { type }) => {
+    mutationFn: async ({ type, id }) => {
+      const data = type === 'scan' ? await scanService.uploadScan(photo)
+        : type === 'confirm' ? await scanService.confirmScan(result.scanId, selected)
+        : await scanService.getScanById(id);
       if (!data?.scanId || !Array.isArray(data.detectedItems)) {
-        throw new Error('Chưa nhận được kết quả nhận diện.');
+        throw new Error('Chưa tải được kết quả. Hãy thử lại.');
       }
+      if (type === 'scan' && /^(Không gọi được AI nhận diện|AI trả về kết quả không đọc được|Chưa cấu hình API key)/i.test(data.message)) {
+        throw new Error('Veggie chưa đọc được ảnh lúc này. Hãy thử lại.');
+      }
+      return data;
+    },
+    onSuccess: (data, { type }) => {
       setResult(data);
       setConfirmed(type === 'confirm');
       if (type !== 'confirm') {
-        setSelected(
-          data.detectedItems
-            .filter(item => allowedIngredient(item) && (item.confidence == null || item.confidence >= 0.4))
-            .map(item => item.ingredientId)
-        );
+        setShowNutrition(false);
+        setDetected(data.detectedItems);
+        setSelected([...new Set(data.detectedItems
+          .filter(item => allowedIngredient(item) && (item.confidence == null || item.confidence >= 0.4))
+          .map(item => item.ingredientId))]);
       }
       if (type === 'history') {
         setPhoto(null);
         setHistoryOpen(false);
       }
-      if (type === 'scan') client.invalidateQueries({ queryKey: ['scan-history'] });
+      if (type === 'scan' || type === 'confirm') client.invalidateQueries({ queryKey: ['scan-history'] });
     },
+    onSettled: () => { submitting.current = false; },
   });
+
+  function run(type, id) {
+    if (submitting.current || picking.current || (type === 'scan' && !photo)
+      || (type === 'confirm' && !selected.length)) return;
+    submitting.current = true;
+    setError('');
+    action.mutate({ type, id });
+  }
 
   function accept(next) {
     const message = photoError(next);
@@ -105,13 +128,17 @@ export function VisionScanScreen({ navigation }) {
     setResult(null);
     setConfirmed(false);
     setSelected([]);
+    setDetected([]);
+    setShowNutrition(false);
   }
 
   useEffect(() => {
     let live = true;
     ImagePicker.getPendingResultAsync()
       .then(pending => {
-        if (live && pending?.assets?.[0]) accept(pending.assets[0]);
+        if (!live) return;
+        if (pending?.assets?.[0]) accept(pending.assets[0]);
+        if (pending?.code) setError('Chưa khôi phục được ảnh đã chọn. Hãy chọn lại.');
       })
       .catch(() => {});
     return () => {
@@ -120,13 +147,21 @@ export function VisionScanScreen({ navigation }) {
   }, []);
 
   async function choose(camera) {
-    if (choosing || action.isPending) return;
+    if (picking.current || submitting.current) return;
+    picking.current = true;
     setChoosing(true);
+    setSourcesOpen(false);
     setError('');
+    setCameraBlocked(false);
     try {
-      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
-        setError('Cho phép VeggieAI dùng máy ảnh trong Cài đặt, hoặc chọn ảnh từ thư viện.');
-        return;
+      if (camera) {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) {
+          setCameraBlocked(!permission.canAskAgain);
+          setError(permission.canAskAgain ? 'Chưa có quyền dùng máy ảnh. Bạn có thể chọn ảnh từ thư viện.'
+            : 'Bật quyền máy ảnh trong Cài đặt hoặc chọn ảnh từ thư viện.');
+          return;
+        }
       }
       const pick = camera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
       const next = await pick({ mediaTypes: ['images'], quality: 0.85, allowsEditing: false });
@@ -134,13 +169,17 @@ export function VisionScanScreen({ navigation }) {
     } catch {
       setError('Chưa mở được ảnh. Vui lòng thử lại.');
     } finally {
+      picking.current = false;
       setChoosing(false);
     }
   }
 
   const busy = action.isPending || choosing;
-  const validDetected = (result?.detectedItems || []).filter(allowedIngredient);
+  const validDetected = detected.filter(allowedIngredient);
+  const validIds = [...new Set(validDetected.map(item => item.ingredientId))];
   const canConfirm = validDetected.length > 0;
+  const confirmedNames = confirmed ? validDetected.filter(item => selected.includes(item.ingredientId))
+    .map(item => (item.nameVi || item.name)?.trim()).filter(Boolean) : [];
   const ready = result && (confirmed || !canConfirm);
   const recipes = (result?.suggestedRecipes || []).filter(recipe => recipe.recipeId && !isDemo(recipe));
   const dupes = duplicateImageUrls(recipes);
@@ -149,6 +188,27 @@ export function VisionScanScreen({ navigation }) {
   );
   const photoUri = photo?.uri || imgUrl(result?.imageUrl);
   const isScanning = action.isPending && action.variables?.type === 'scan';
+  const isConfirming = action.isPending && action.variables?.type === 'confirm';
+  const requestError = action.error?.message;
+  const friendlyError = error || (/Unsupported FormDataPart/i.test(requestError ?? '')
+    ? 'Chưa tải được ảnh. Hãy chọn lại rồi thử quét.' : requestError);
+  const resultNotice = result?.message?.replace(/^Đã cập nhật danh sách nguyên liệu[.\s]*/, '').trim();
+  const closeHistory = useCallback(() => {
+    if (!submitting.current) {
+      setError('');
+      action.reset();
+      setHistoryOpen(false);
+    }
+  }, [action.reset]);
+
+  useFocusEffect(useCallback(() => {
+    if (!historyOpen) return;
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+      closeHistory();
+      return true;
+    });
+    return () => listener.remove();
+  }, [historyOpen, closeHistory]));
 
   const toTab = (screen, params) => {
     navigation.popTo('MainTabs', { screen, params });
@@ -156,31 +216,17 @@ export function VisionScanScreen({ navigation }) {
 
   return (
     <Page
-      title={historyOpen ? 'Lịch sử quét ảnh' : 'Quét nguyên liệu'}
-      back={historyOpen ? () => setHistoryOpen(false) : navigation.goBack}
-      action={
-        <IconButton
-          label={historyOpen ? 'Quay về quét ảnh' : 'Xem lịch sử quét'}
-          icon={History}
-          tone="surface"
-          disabled={busy}
-          onPress={() => {
-            action.reset();
-            setError('');
-            setHistoryOpen(!historyOpen);
-          }}
-        />
-      }
+      title={historyOpen ? 'Lịch sử quét ảnh' : compact ? 'Quét ảnh' : 'Quét nguyên liệu'}
+      back={historyOpen ? closeHistory : navigation.goBack}
+      action={!historyOpen && <IconButton label="Xem lịch sử quét" icon={History} disabled={busy}
+        onPress={() => {
+          action.reset();
+          setError('');
+          setHistoryOpen(true);
+        }} />}
     >
-      {!historyOpen ? (
-        <Text style={ui.small}>Chụp rõ nguyên liệu, đủ ánh sáng.</Text>
-      ) : null}
-
-      <Notice error>{error || action.error?.message}</Notice>
-      {action.isPending ? (
-        <Pending label={isScanning ? 'Đang nhận diện nguyên liệu trên ảnh…' : 'Đang tải kết quả…'} />
-      ) : null}
-
+      {historyOpen && <Notice error>{friendlyError}</Notice>}
+      {historyOpen && action.isPending && <Pending label="Đang mở lượt quét…" />}
       {historyOpen ? (
         <QueryState query={history} skeletonCount={4}>
           {!listOf(history.data).length ? (
@@ -198,7 +244,7 @@ export function VisionScanScreen({ navigation }) {
                     key={entry.id}
                     accessibilityRole="button"
                     disabled={busy}
-                    onPress={() => action.mutate({ type: 'history', id: entry.id })}
+                    onPress={() => run('history', entry.id)}
                     style={({ pressed }) => [
                       s.historyRow,
                       idx < arr.length - 1 && s.historyBorder,
@@ -251,199 +297,149 @@ export function VisionScanScreen({ navigation }) {
         </QueryState>
       ) : (
         <>
-          {/* Single Focal Surface: Viewfinder Stage */}
-          <View style={s.stageCard}>
-            <View style={s.photoWrap}>
-              <Image
-                source={photoUri ? { uri: photoUri } : require('../../../assets/editorial-pantry.webp')}
-                style={s.photo}
-                resizeMode="cover"
-              />
-              {photoUri || isScanning ? (
-                <View pointerEvents="none" style={s.viewfinder}>
-                  <View style={[s.corner, s.tl]} />
-                  <View style={[s.corner, s.tr]} />
-                  <View style={[s.corner, s.bl]} />
-                  <View style={[s.corner, s.br]} />
+          {!result ? (
+            <View style={s.capture}>
+              {photoUri ? (
+                <Image source={{ uri: photoUri }} accessibilityLabel="Ảnh đã chọn"
+                  style={s.preview} resizeMode="contain" />
+              ) : (
+                <View style={s.placeholder}>
+                  <View style={s.scanMark}><ScanLine size={26} color={c.primary} strokeWidth={1.75} /></View>
+                  <Text accessibilityRole="header" style={ui.h2}>Chọn ảnh để quét</Text>
+                  <Text style={s.hint}>Ảnh rõ, đủ sáng để Veggie nhận diện nguyên liệu.</Text>
                 </View>
-              ) : null}
-
-              <View style={s.photoBadgeWrap}>
-                <Badge
-                  label={
-                    isScanning
-                      ? 'Đang phân tích…'
-                      : confirmed
-                        ? 'Đã xác nhận'
-                        : result
-                          ? 'Đã nhận diện'
-                          : photoUri
-                            ? 'Sẵn sàng quét'
-                            : 'Ảnh minh họa'
-                  }
-                  tone={confirmed ? 'done' : result ? 'soft' : 'neutral'}
-                />
-              </View>
+              )}
+              {isScanning && <Text accessibilityLiveRegion="polite" style={ui.small}>Veggie đang đọc ảnh…</Text>}
+              <Notice error>{friendlyError}</Notice>
+              {cameraBlocked && <Button title="Mở cài đặt máy ảnh" variant="ghost"
+                onPress={() => Linking.openSettings().catch(() => setError('Mở Cài đặt để bật quyền máy ảnh.'))} />}
+              {photo ? (
+                <View style={s.actionRow}>
+                  <Button title="Đổi ảnh" icon={Images} style={s.actionItem} variant="outline"
+                    disabled={busy} onPress={() => setSourcesOpen(true)} />
+                  <Button title={action.isError ? 'Thử lại' : 'Quét ảnh'} icon={ScanLine} style={s.actionItem}
+                    loading={isScanning} disabled={choosing} onPress={() => run('scan')} />
+                </View>
+              ) : (
+                <View style={s.actionRow}>
+                  <Button title="Chụp ảnh" icon={Camera} style={s.actionItem} disabled={busy} onPress={() => choose(true)} />
+                  <Button title="Thư viện" icon={Images} style={s.actionItem} variant="outline"
+                    disabled={busy} onPress={() => choose(false)} />
+                </View>
+              )}
             </View>
-
-            <View style={s.stageActions}>
-              <View style={ui.row}>
-                <Button
-                  title="Chụp ảnh"
-                  icon={Camera}
-                  style={ui.fill}
-                  variant={photo && !result ? 'secondary' : 'primary'}
-                  disabled={busy}
-                  onPress={() => choose(true)}
-                />
-                <Button
-                  title="Thư viện"
-                  icon={GalleryHorizontal}
-                  style={ui.fill}
-                  variant="outline"
-                  disabled={busy}
-                  onPress={() => choose(false)}
-                />
-              </View>
-              {photo && !result ? (
-                <Button
-                  title="Nhận diện nguyên liệu"
-                  icon={ScanLine}
-                  variant="primary"
-                  loading={isScanning}
-                  disabled={choosing}
-                  onPress={() => action.mutate({ type: 'scan' })}
-                />
-              ) : null}
-            </View>
-          </View>
-
-          {result && (
+          ) : (
             <>
-              <Notice>{result.message}</Notice>
-
-              {result.dishName ? (
-                <View style={ui.flatSection}>
-                  <Text style={ui.kicker}>Món ăn nhận diện từ ảnh</Text>
-                  <Text style={ui.h2}>{result.dishName}</Text>
-                  {result.dishDescription ? <Text style={ui.body}>{result.dishDescription}</Text> : null}
-                  {result.estimatedDishNutrition ? (
-                    <View style={s.metricStrip}>
-                      {[
-                        ['Năng lượng', 'kcal', 'kcal'],
-                        ['Chất đạm', 'proteinG', 'g'],
-                        ['Tinh bột', 'carbG', 'g'],
-                        ['Chất béo', 'fatG', 'g'],
-                      ].map(([label, field, unit], idx, arr) => (
-                        <View key={field} style={[s.metricCell, idx < arr.length - 1 && s.metricCellBorder]}>
-                          <Text style={ui.small}>{label}</Text>
-                          <Text style={s.metricNum}>{number(result.estimatedDishNutrition[field], unit)}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  ) : null}
-                </View>
-              ) : null}
-
-              <View style={ui.flatSection}>
-                <SectionHeader
-                  title="Kiểm tra nguyên liệu"
-                  count={
-                    canConfirm ? `${selected.length}/${validDetected.length} đã chọn` : undefined
-                  }
-                  actionLabel={
-                    canConfirm && selected.length < validDetected.length ? 'Chọn hết' : undefined
-                  }
-                  onAction={() => {
-                    setConfirmed(false);
-                    setSelected(validDetected.map(i => i.ingredientId));
-                  }}
-                />
-
-                {!result.detectedItems.length ? (
-                  <Text style={ui.body}>
-                    Chưa nhận diện được nguyên liệu rõ ràng. Hãy thử chụp gần và đủ ánh sáng hơn.
-                  </Text>
-                ) : (
-                  <View>
-                    {result.detectedItems.map((item, index) => {
-                      const allowed = allowedIngredient(item);
-                      const checked = allowed && selected.includes(item.ingredientId);
-                      const label = item.nameVi || item.name;
-                      const warningHint =
-                        item.freshness === 'spoiled'
-                          ? 'Có dấu hiệu hỏng'
-                          : item.isVegetarian === false
-                            ? 'Không phải đồ chay'
-                            : item.ingredientId == null
-                              ? 'Ngoài danh mục'
-                              : '';
-                      const confPct =
-                        item.confidence != null && item.confidence > 0
-                          ? `${Math.round(item.confidence * 100)}%`
-                          : null;
-                      const Icon = checked ? SquareCheck : Square;
-
-                      return (
-                        <Pressable
-                          key={index}
-                          accessibilityRole="checkbox"
-                          accessibilityLabel={warningHint ? `${label}, ${warningHint}` : label}
-                          accessibilityState={{ checked, disabled: !allowed || busy }}
-                          disabled={!allowed || busy}
-                          style={[s.ingredientRow, checked && s.ingredientChecked]}
-                          onPress={() => {
-                            setConfirmed(false);
-                            setSelected(previous =>
-                              checked
-                                ? previous.filter(id => id !== item.ingredientId)
-                                : [...previous, item.ingredientId]
-                            );
-                          }}
-                        >
-                          <Icon size={20} color={checked ? c.ink : allowed ? c.muted : c.subtle} strokeWidth={1.9} />
-                          <View style={ui.fill}>
-                            <Text style={[ui.label, !allowed && { color: c.muted }]}>{label}</Text>
-                            {item.estimatedQuantityG > 0 ? (
-                              <Text style={ui.small}>Ước tính ~{number(item.estimatedQuantityG, 'g')}</Text>
-                            ) : null}
-                          </View>
-                          {warningHint ? (
-                            <Badge
-                              label={warningHint}
-                              tone={item.ingredientId == null ? 'neutral' : 'error'}
-                            />
-                          ) : item.freshness === 'fresh' ? (
-                            <Badge label={confPct ? `Tươi · ${confPct}` : 'Tươi'} tone="soft" />
-                          ) : confPct ? (
-                            <Badge label={confPct} tone="neutral" />
-                          ) : null}
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                )}
-
-                {canConfirm ? (
-                  <Button
-                    title={confirmed ? 'Đã xác nhận nguyên liệu' : 'Xác nhận nguyên liệu đã chọn'}
-                    icon={confirmed ? Check : undefined}
-                    variant={confirmed ? 'done' : 'primary'}
-                    loading={action.isPending && action.variables?.type === 'confirm'}
-                    disabled={busy || confirmed || !selected.length}
-                    onPress={() => action.mutate({ type: 'confirm' })}
-                  />
-                ) : null}
-                <Text style={ui.small}>
-                  Lưu ý: hãy kiểm tra trực tiếp độ tươi và khả năng dị ứng trước khi chế biến.
-                </Text>
+              <View style={s.summary}>
+                {photoUri && <Image source={{ uri: photoUri }} style={s.summaryPhoto} accessible={false} />}
+                <Text style={[ui.h3, ui.fill]} accessibilityRole="header">{result.dishName || 'Ảnh đã quét'}</Text>
+                <Button title="Đổi ảnh" size="sm" variant="outline" disabled={busy}
+                  onPress={() => setSourcesOpen(true)} />
               </View>
+
+              <Notice error>{friendlyError}</Notice>
+              {cameraBlocked && <Button title="Mở cài đặt máy ảnh" variant="ghost"
+                onPress={() => Linking.openSettings().catch(() => setError('Mở Cài đặt để bật quyền máy ảnh.'))} />}
+              {resultNotice && <Notice warning>{resultNotice}</Notice>}
+
+              {(result.dishDescription || result.estimatedDishNutrition) && (
+                <View style={s.disclosure}>
+                  <Pressable accessibilityRole="button" accessibilityState={{ expanded: showNutrition }}
+                    onPress={() => setShowNutrition(!showNutrition)} style={s.disclosureAction}>
+                    <Text style={[ui.label, ui.fill]}>{result.estimatedDishNutrition ? 'Dinh dưỡng ước tính' : 'Chi tiết món ăn'}</Text>
+                    {showNutrition ? <ChevronUp size={17} color={c.primary} /> : <ChevronDown size={17} color={c.primary} />}
+                  </Pressable>
+                  {showNutrition && <>
+                    {result.dishDescription && <Text style={ui.body}>{result.dishDescription}</Text>}
+                    {result.estimatedDishNutrition && (
+                      <View style={s.metrics}>
+                        {[
+                          ['Năng lượng', 'kcal', 'kcal'],
+                          ['Chất đạm', 'proteinG', 'g'],
+                          ['Tinh bột', 'carbG', 'g'],
+                          ['Chất béo', 'fatG', 'g'],
+                        ].map(([label, field, unit]) => (
+                          <View key={field} style={s.metric}>
+                            <Text style={ui.small}>{label}</Text>
+                            <Text style={s.metricNum}>{number(result.estimatedDishNutrition[field], unit)}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    )}
+                  </>}
+                </View>
+              )}
+
+              {confirmed ? (
+                <View style={s.summary}>
+                  <Check size={20} color={c.primary} />
+                  <Text style={[ui.label, ui.fill]}>{selected.length} nguyên liệu đã xác nhận</Text>
+                  <Button title="Chỉnh lại" size="sm" variant="ghost" onPress={() => {
+                    setConfirmed(false);
+                    action.reset();
+                  }} />
+                </View>
+              ) : (
+                <View style={ui.flatSection}>
+                  <SectionHeader title="Nguyên liệu"
+                    count={validIds.length ? `${selected.length}/${validIds.length} đã chọn` : undefined}
+                    actionLabel={!busy && selected.length < validIds.length ? 'Chọn hết' : undefined}
+                    onAction={() => setSelected(validIds)} />
+
+                  {detected.length ? detected.map((item, index) => {
+                    const allowed = allowedIngredient(item);
+                    const checked = allowed && selected.includes(item.ingredientId);
+                    const label = item.nameVi || item.name || 'Chưa rõ tên';
+                    const hint = item.freshness === 'spoiled' ? 'Có dấu hiệu hỏng'
+                      : item.isVegetarian === false ? 'Không phải đồ chay'
+                      : item.ingredientId == null ? 'Ngoài danh mục'
+                      : item.confidence != null && item.confidence < 0.4 ? 'Cần kiểm tra lại'
+                      : '';
+                    const Mark = checked ? SquareCheck : Square;
+
+                    return (
+                      <Pressable key={index} accessibilityRole="checkbox"
+                        accessibilityLabel={hint ? `${label}, ${hint}` : label}
+                        accessibilityState={{ checked, disabled: !allowed || busy }}
+                        disabled={!allowed || busy} style={s.ingredientRow}
+                        onPress={() => {
+                          action.reset();
+                          setSelected(previous => checked
+                            ? previous.filter(id => id !== item.ingredientId)
+                            : [...previous, item.ingredientId]);
+                        }}>
+                        <Mark size={21} color={checked ? c.primary : c.muted} strokeWidth={1.8} />
+                        <View style={ui.fill}>
+                          <Text style={ui.label}>{label}</Text>
+                          {hint && <Text style={[ui.small, !allowed && { color: c.terracotta }]}>{hint}</Text>}
+                        </View>
+                        {item.estimatedQuantityG > 0 && (
+                          <Text style={s.quantity}>~{number(item.estimatedQuantityG, 'g')}</Text>
+                        )}
+                      </Pressable>
+                    );
+                  }) : <Text style={ui.body}>Chưa nhận diện được nguyên liệu. Hãy thử ảnh rõ hơn.</Text>}
+                  {canConfirm && <Button title={selected.length ? `Xác nhận (${selected.length})` : 'Xác nhận'}
+                    loading={isConfirming} icon={Check} disabled={choosing || !selected.length}
+                    onPress={() => run('confirm')} />}
+                  {detected.length > 0 && <Text style={ui.small}>Kiểm tra độ tươi và dị ứng trước khi dùng.</Text>}
+                </View>
+              )}
+
+              {confirmed && <View style={s.actionRow}>
+                {confirmedNames.length > 0 && <Button title="Hỏi Veggie" icon={MessageCircle} style={s.actionItem}
+                  onPress={() => toTab('ChatTab', {
+                    scanAttachment: { id: result.scanId, ingredients: confirmedNames },
+                  })} />}
+                <Button title="Lên thực đơn" icon={CalendarDays} style={s.actionItem} variant="outline"
+                  onPress={() => toTab('PlannerTab', { scanId: result.scanId, createRequestedAt: Date.now() })} />
+              </View>}
 
               {ready && (
                 <>
                   {recipes.length > 0 ? (
                     <View style={ui.flatSection}>
-                      <SectionHeader title="Món chay có thể nấu ngay" count={`${recipes.length} món`} />
+                      <SectionHeader title="Món gợi ý" count={`${recipes.length} món`} />
                       {recipes.map(recipe => (
                         <RecipeCard
                           key={recipe.recipeId}
@@ -451,7 +447,7 @@ export function VisionScanScreen({ navigation }) {
                           recipe={{ ...recipe, id: recipe.recipeId }}
                           suppressPhoto={dupes.has(String(recipe.imageUrl ?? '').trim())}
                           reason={recipe.reason}
-                          onPress={() => navigation.navigate('RecipeDetail', { recipeId: recipe.recipeId })}
+                          onPress={() => navigation.navigate('RecipePreview', { recipeId: recipe.recipeId })}
                         />
                       ))}
                     </View>
@@ -459,7 +455,7 @@ export function VisionScanScreen({ navigation }) {
 
                   {menu.length > 0 ? (
                     <View style={ui.flatSection}>
-                      <SectionHeader title="Gợi ý phối bữa ăn" />
+                      <SectionHeader title="Gợi ý bữa ăn" />
                       {result.suggestedMenu.notes ? (
                         <Text style={ui.body}>{result.suggestedMenu.notes}</Text>
                       ) : null}
@@ -469,108 +465,43 @@ export function VisionScanScreen({ navigation }) {
                           border={idx < menu.length - 1}
                           label={meal.recipeTitle}
                           detail={`${mealNames[meal.mealType] || 'Bữa ăn'} · ${number(meal.nutrition?.kcal, 'kcal')}`}
-                          onPress={() => navigation.navigate('RecipeDetail', { recipeId: meal.recipeId })}
+                          onPress={() => navigation.navigate('RecipePreview', { recipeId: meal.recipeId })}
                         />
                       ))}
                     </View>
                   ) : null}
 
-                  {!recipes.length && !menu.length ? (
-                    <Empty
-                      title="Chưa tìm thấy món khớp hoàn toàn"
-                      detail="Bạn vẫn có thể hỏi Trợ lý bếp cách kết hợp các nguyên liệu vừa quét."
-                      icon={ScanLine}
-                    />
-                  ) : null}
-
-                  {confirmed ? (
-                    <View style={{ gap: 10 }}>
-                      <Button
-                        title="Hỏi trợ lý cách nấu nguyên liệu này"
-                        icon={MessageCircle}
-                        onPress={() => {
-                          const ingredients = result.detectedItems
-                            .filter(allowedIngredient)
-                            .filter(item => selected.includes(item.ingredientId))
-                            .map(item => (item.nameVi || item.name)?.trim())
-                            .filter(Boolean);
-                          toTab('ChatTab', {
-                            scanAttachment: {
-                              id: result.scanId,
-                              ingredients: ingredients.length
-                                ? ingredients
-                                : result.detectedItems
-                                    .filter(allowedIngredient)
-                                    .map(item => (item.nameVi || item.name)?.trim())
-                                    .filter(Boolean),
-                            },
-                          });
-                        }}
-                      />
-                      <Button
-                        title="Lên thực đơn tuần ưu tiên nguyên liệu này"
-                        icon={CalendarDays}
-                        variant="outline"
-                        onPress={() =>
-                          toTab('PlannerTab', {
-                            scanId: result.scanId,
-                            createRequestedAt: Date.now(),
-                          })
-                        }
-                      />
-                    </View>
-                  ) : null}
+                  {confirmed && !recipes.length && !menu.length && (
+                    <Text style={ui.small}>Chưa có món khớp trong kho.</Text>
+                  )}
                 </>
               )}
             </>
           )}
         </>
       )}
+      <Sheet title="Đổi ảnh" visible={sourcesOpen} close={() => setSourcesOpen(false)}>
+        <View style={s.actionRow}>
+          <Button title="Chụp ảnh" icon={Camera} style={s.actionItem} onPress={() => choose(true)} />
+          <Button title="Thư viện" icon={Images} style={s.actionItem} variant="outline" onPress={() => choose(false)} />
+        </View>
+      </Sheet>
     </Page>
   );
 }
 
 const s = StyleSheet.create({
-  stageCard: {
-    overflow: 'hidden',
-    borderRadius: r.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: c.line,
-    backgroundColor: c.surfaceElevated,
-    ...sh.card,
-  },
-  photoWrap: {
-    width: '100%',
-    height: 214,
-    backgroundColor: c.surfaceMuted,
-  },
-  photo: {
-    width: '100%',
-    height: '100%',
-  },
-  viewfinder: {
-    ...StyleSheet.absoluteFillObject,
-    margin: 18,
-  },
-  corner: {
-    position: 'absolute',
-    width: 22,
-    height: 22,
-    borderColor: '#FFFEFA',
-  },
-  tl: { top: 0, left: 0, borderTopWidth: 2.5, borderLeftWidth: 2.5, borderTopLeftRadius: 6 },
-  tr: { top: 0, right: 0, borderTopWidth: 2.5, borderRightWidth: 2.5, borderTopRightRadius: 6 },
-  bl: { bottom: 0, left: 0, borderBottomWidth: 2.5, borderLeftWidth: 2.5, borderBottomLeftRadius: 6 },
-  br: { bottom: 0, right: 0, borderBottomWidth: 2.5, borderRightWidth: 2.5, borderBottomRightRadius: 6 },
-  photoBadgeWrap: {
-    position: 'absolute',
-    top: 12,
-    left: 12,
-  },
-  stageActions: {
-    padding: 14,
-    gap: 10,
-  },
+  capture: { padding: 12, gap: 12, borderRadius: r.lg, borderWidth: 1, borderColor: c.line, backgroundColor: c.surfaceElevated },
+  placeholder: { alignItems: 'center', gap: 8, padding: 16, borderRadius: r.md, backgroundColor: c.primarySoft },
+  scanMark: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: r.md, backgroundColor: c.primaryLight },
+  hint: { ...type.caption, color: c.muted, textAlign: 'center', maxWidth: 270 },
+  preview: { width: '100%', aspectRatio: 4 / 3, maxHeight: 276, borderRadius: r.md, backgroundColor: c.surfaceMuted },
+  actionRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
+  actionItem: { flex: 1, minWidth: 0, paddingHorizontal: 8 },
+  summary: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 64, padding: 8, borderRadius: r.md, backgroundColor: c.primarySoft },
+  summaryPhoto: { width: 48, height: 48, borderRadius: r.sm, backgroundColor: c.surfaceMuted },
+  disclosure: { paddingHorizontal: 12, paddingBottom: 4, borderRadius: r.md, backgroundColor: c.surfaceElevated },
+  disclosureAction: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 },
   historyList: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -597,39 +528,11 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   ingredientRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    minHeight: 50,
-    paddingVertical: 8,
-    paddingHorizontal: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: c.line,
+    flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line,
   },
-  ingredientChecked: {
-    backgroundColor: c.surface,
-  },
-  metricStrip: {
-    flexDirection: 'row',
-    paddingVertical: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: c.line,
-  },
-  metricCell: {
-    flex: 1,
-    paddingHorizontal: 6,
-    gap: 2,
-  },
-  metricCellBorder: {
-    borderRightWidth: StyleSheet.hairlineWidth,
-    borderRightColor: c.line,
-  },
-  metricNum: {
-    fontFamily: font.semi,
-    fontSize: 13.5,
-    color: c.ink,
-    fontVariant: ['tabular-nums'],
-    includeFontPadding: false,
-  },
+  quantity: { ...type.caption, color: c.muted, textAlign: 'right', fontVariant: ['tabular-nums'], maxWidth: '25%' },
+  metrics: { flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 8, rowGap: 8 },
+  metric: { width: '50%', paddingRight: 8 },
+  metricNum: { ...type.item, color: c.ink, fontVariant: ['tabular-nums'] },
 });

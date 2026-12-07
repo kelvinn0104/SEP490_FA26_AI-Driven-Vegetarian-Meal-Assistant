@@ -32,7 +32,8 @@ public class ModerationService : IModerationService
 
     public async Task<List<ModerationItemDto>> GetPendingItemsAsync(string? type = null)
     {
-        var posts = await _unitOfWork.Moderation.GetPendingModerationPostsAsync(type);
+        var normalizedType = string.IsNullOrWhiteSpace(type) ? "all" : type.Trim().ToLowerInvariant();
+        var posts = await _unitOfWork.Moderation.GetPendingModerationPostsAsync(normalizedType);
         var result = posts.Select(p =>
         {
             var log = p.ModerationLogs.OrderByDescending(l => l.ReviewedAt).FirstOrDefault();
@@ -44,35 +45,23 @@ public class ModerationService : IModerationService
                 AuthorAvatar = $"https://ui-avatars.com/api/?name={Uri.EscapeDataString(p.User?.DisplayName ?? "Author")}&background=006948&color=ffffff",
                 Category = p.Recipe?.Category?.Name ?? (p.PostType == "video" ? "Video Thực dưỡng" : "Blog Chia sẻ"),
                 SubmittedAt = p.CreatedAt.ToString("yyyy-MM-dd HH:mm"),
-                Type = p.PostType == "video" ? "video" : (p.PostType == "report" || p.Title.Contains("Báo cáo") || p.Title.Contains("Bình luận") || p.Title.Contains("vi phạm") ? "report" : "recipe"),
+                Type = p.PostType,
                 Status = p.Status,
-                AiScore = (int)((log?.AiConfidence ?? 0.95m) * 100),
-                NutritionalScore = log?.RiskLevel == "high" ? 0 : 92,
-                PlantBasedScore = log?.RiskLevel == "high" ? 0 : 100,
+                AiScore = log?.AiConfidence is { } confidence ? (int)(confidence * 100) : 0,
                 FlagReason = log?.Reason,
-                Calories = (int)(p.Recipe?.KcalPerServing ?? 320),
-                Protein = $"{p.Recipe?.ProteinG ?? 16.5m}g",
-                Carbs = $"{p.Recipe?.CarbG ?? 45.0m}g",
-                Fat = $"{p.Recipe?.FatG ?? 8.0m}g",
+                HasRecipeNutrition = p.Recipe?.KcalPerServing > 0,
+                Calories = (int)Math.Round(p.Recipe?.KcalPerServing ?? 0),
+                Protein = p.Recipe != null ? $"{p.Recipe.ProteinG}g" : "",
+                Carbs = p.Recipe != null ? $"{p.Recipe.CarbG}g" : "",
+                Fat = p.Recipe != null ? $"{p.Recipe.FatG}g" : "",
                 Content = p.Content,
                 MediaUrl = p.MediaUrl
             };
         }).ToList();
 
-        var normalizedType = (type ?? "all").Trim().ToLowerInvariant();
-        if (normalizedType is "all" or "" or "recipe")
+        if (normalizedType is "all" or "recipe")
         {
-            var pendingPostRecipeIds = posts
-                .Where(p => p.RecipeId.HasValue)
-                .Select(p => p.RecipeId!.Value)
-                .ToHashSet();
-
-            var unlinkedRecipes = await _unitOfWork.Context.Recipes
-                .Include(r => r.Creator)
-                .Include(r => r.Category)
-                .Where(r => r.Status == "pending_verification" && !pendingPostRecipeIds.Contains(r.Id))
-                .OrderByDescending(r => r.CreatedAt)
-                .ToListAsync();
+            var unlinkedRecipes = await _unitOfWork.Moderation.GetPendingStandaloneRecipesAsync();
 
             foreach (var r in unlinkedRecipes)
             {
@@ -86,9 +75,7 @@ public class ModerationService : IModerationService
                     SubmittedAt = r.CreatedAt.ToString("yyyy-MM-dd HH:mm"),
                     Type = "recipe",
                     Status = "pending",
-                    AiScore = 95,
-                    NutritionalScore = 90,
-                    PlantBasedScore = 100,
+                    HasRecipeNutrition = r.KcalPerServing > 0,
                     Calories = (int)Math.Round(r.KcalPerServing),
                     Protein = $"{r.ProteinG}g",
                     Carbs = $"{r.CarbG}g",
@@ -99,7 +86,7 @@ public class ModerationService : IModerationService
             }
         }
 
-        return result;
+        return result.OrderByDescending(item => item.SubmittedAt, StringComparer.Ordinal).ToList();
     }
 
     public async Task<List<ModerationItemDto>> GetModerationHistoryAsync(int limit = 30)
@@ -119,7 +106,6 @@ public class ModerationService : IModerationService
         return logs.Where(l => l.Post != null).Select(l =>
         {
             var p = l.Post!;
-            var log = p.ModerationLogs.OrderByDescending(x => x.ReviewedAt).FirstOrDefault();
             return new ModerationItemDto
             {
                 Id = $"mod-{p.Id}",
@@ -128,19 +114,17 @@ public class ModerationService : IModerationService
                 AuthorAvatar = $"https://ui-avatars.com/api/?name={Uri.EscapeDataString(p.User?.DisplayName ?? "User")}&background=006948&color=ffffff",
                 Category = p.Recipe?.Category?.Name ?? (p.PostType == "video" ? "Video Thực dưỡng" : "Bài viết Cộng đồng"),
                 SubmittedAt = p.CreatedAt.ToString("yyyy-MM-dd HH:mm"),
-                Type = p.PostType == "video" ? "video" : "recipe",
+                Type = p.PostType,
                 Status = p.Status,
                 Decision = l.Decision,
                 FlagReason = l.Reason,
                 ReviewedBy = l.Reviewer?.DisplayName ?? "Điều phối viên (Mod)",
                 ReviewedAt = l.ReviewedAt.ToString("yyyy-MM-dd HH:mm"),
-                AiScore = (int)((log?.AiConfidence ?? 0.90m) * 100),
-                NutritionalScore = log?.RiskLevel == "high" ? 0 : 90,
-                PlantBasedScore = log?.RiskLevel == "high" ? 0 : 100,
-                Calories = (int)(p.Recipe?.KcalPerServing ?? 0),
-                Protein = p.Recipe != null ? $"{p.Recipe.ProteinG}g" : "0g",
-                Carbs = p.Recipe != null ? $"{p.Recipe.CarbG}g" : "0g",
-                Fat = p.Recipe != null ? $"{p.Recipe.FatG}g" : "0g",
+                HasRecipeNutrition = p.Recipe?.KcalPerServing > 0,
+                Calories = (int)Math.Round(p.Recipe?.KcalPerServing ?? 0),
+                Protein = p.Recipe != null ? $"{p.Recipe.ProteinG}g" : "",
+                Carbs = p.Recipe != null ? $"{p.Recipe.CarbG}g" : "",
+                Fat = p.Recipe != null ? $"{p.Recipe.FatG}g" : "",
                 Content = p.Content,
                 MediaUrl = p.MediaUrl
             };
@@ -150,8 +134,13 @@ public class ModerationService : IModerationService
     public async Task<bool> ModerateAsync(string id, ModerationActionRequest request, int reviewerId)
     {
         var postId = ParseId(id);
-        var post = await _unitOfWork.Moderation.GetPostByIdAsync(postId);
-        if (post == null) return false;
+        var post = await _unitOfWork.Moderation.GetPendingPostByIdAsync(postId);
+        if (post == null)
+        {
+            if (await _unitOfWork.Context.Posts.AnyAsync(p => p.Id == postId))
+                throw AppException.Conflict("Bài viết không còn chờ duyệt. Hãy tải lại hàng đợi.");
+            return false;
+        }
 
         var decision = (request.Decision ?? "").Trim().ToLowerInvariant();
         if (decision is not ("approved" or "rejected" or "revision"))
@@ -303,7 +292,7 @@ public class ModerationService : IModerationService
                 Notifier.Queue(db, sib.ReporterId, NotificationTypes.ReportResult, $"Báo cáo #{sib.Id} của bạn đã được xử lý. Cảm ơn bạn đã giúp cộng đồng VeggieAI an toàn hơn.");
             }
         }
-        else if (status == "dismissed" && siblings.Count == 0)
+        else if (siblings.Count == 0)
         {
             // Không còn báo cáo nào mở: khôi phục nội dung đã bị tự động ẩn
             if (report.TargetType == "post")
@@ -355,10 +344,7 @@ public class ModerationService : IModerationService
         return text is { Length: > 160 } ? text[..160] + "…" : text;
     }
 
-    public async Task<int> GetPendingCountAsync()
-    {
-        return await _unitOfWork.Context.Posts.CountAsync(p => p.Status == "pending");
-    }
+    public Task<int> GetPendingCountAsync() => _unitOfWork.Moderation.GetPendingCountAsync();
 
     private static int ParseId(string id)
     {
@@ -972,7 +958,7 @@ public class DashboardService : IDashboardService
         var blogsPrev30 = await db.Posts.CountAsync(p => p.PostType == "blog" && p.CreatedAt >= sixtyDaysAgo && p.CreatedAt < thirtyDaysAgo);
         var videosLast30 = await db.Posts.CountAsync(p => p.PostType == "video" && p.CreatedAt >= thirtyDaysAgo);
         var videosPrev30 = await db.Posts.CountAsync(p => p.PostType == "video" && p.CreatedAt >= sixtyDaysAgo && p.CreatedAt < thirtyDaysAgo);
-        var pendingCount = await db.Posts.CountAsync(p => p.Status == "pending");
+        var pendingCount = await _unitOfWork.Moderation.GetPendingCountAsync();
         var openFeedbacks = await db.Reports.CountAsync(r => r.Status == "open");
         var activeChallenges = await db.VeganChallenges.CountAsync(c => c.Status == "active");
         var pendingScans = await db.VeganProductScans.CountAsync(s => s.VeganStatus == "pending_review");
@@ -1081,7 +1067,7 @@ public class DashboardService : IDashboardService
         var db = _unitOfWork.Context;
         var todayVn = DateOnly.FromDateTime(DateTime.UtcNow + VnOffset);
         var firstDay = todayVn.AddDays(-(days - 1));
-        var fromUtc = firstDay.ToDateTime(TimeOnly.MinValue) - VnOffset;
+        var fromUtc = firstDay.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) - VnOffset;
 
         var userDates = await db.Users.Where(u => u.CreatedAt >= fromUtc).Select(u => u.CreatedAt).ToListAsync();
         var recipeDates = await db.Recipes.Where(r => r.CreatedAt >= fromUtc).Select(r => r.CreatedAt).ToListAsync();
@@ -1319,7 +1305,7 @@ public class RoleService : IRoleService
             .Distinct()
             .ToListAsync();
 
-        if (dbPerms.Count > 0)
+        if (dbPerms.Count > 0 || await _unitOfWork.Context.Roles.AnyAsync(r => candidateRoleIds.Contains(r.Id)))
         {
             return dbPerms;
         }
@@ -1344,14 +1330,12 @@ public class RoleService : IRoleService
             role.Name = request.Name;
             role.Description = request.Description;
 
-            // Remove existing permissions
-            var existingPerms = await _unitOfWork.Context.RolePermissions
-                .Where(rp => rp.RoleId == role.Id)
-                .ToListAsync();
-            _unitOfWork.Context.RolePermissions.RemoveRange(existingPerms);
+            var requestedPermissions = request.Permissions.ToHashSet();
+            var existingPermissions = role.RolePermissions.Select(p => p.PermissionId).ToHashSet();
+            _unitOfWork.Context.RolePermissions.RemoveRange(
+                role.RolePermissions.Where(p => !requestedPermissions.Contains(p.PermissionId)));
 
-            // Add new permissions
-            foreach (var permId in request.Permissions)
+            foreach (var permId in requestedPermissions.Except(existingPermissions))
             {
                 _unitOfWork.Context.RolePermissions.Add(new RolePermission
                 {
@@ -1360,9 +1344,6 @@ public class RoleService : IRoleService
                 });
             }
 
-            _unitOfWork.Context.Roles.Update(role);
-
-            // Audit Log
             await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
             {
                 Action = "Cập nhật vai trò",

@@ -1,17 +1,17 @@
 /**
  * VeggieAI API Client
- * Enterprise-grade HTTP Client connecting to ASP.NET Core 8 Backend
- * Compliant with VeggieAI_API_Frontend_Guide.md
+ * Enterprise-grade HTTP Client connecting to ASP.NET Core Backend
  */
 
-export const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://veggieai-api.onrender.com/api';
+export const API_BASE_URL =
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) ||
+  'https://veggieai-api.onrender.com/api';
 
 // Resolve image path to absolute backend URL
 export const imgUrl = (path) => {
   if (!path) return undefined;
   if (path.startsWith('http://') || path.startsWith('https://')) return path;
-  
-  // Strip trailing /api if present to get server host
+
   const host = API_BASE_URL.startsWith('http')
     ? API_BASE_URL.replace(/\/api\/?$/, '')
     : (typeof window !== 'undefined' ? window.location.origin : '');
@@ -26,7 +26,8 @@ export const imgUrl = (path) => {
  */
 export const recipeImageUrl = (path, fallback) => {
   if (!path) return fallback;
-  const p = String(path);
+  const p = String(path).trim();
+  if (!p) return fallback;
   if (p.startsWith('http://') || p.startsWith('https://') || p.startsWith('data:')) return p;
   if (p.startsWith('/') || p.startsWith('uploads/')) return imgUrl(p);
   return imgUrl(`/uploads/${p}`);
@@ -79,14 +80,10 @@ export const clearAuthStorage = () => {
 
 /**
  * Unwrap backend response helper.
- * Seamlessly handles:
- * 1. Standard ASP.NET Core DTO: { id: 1, ... } or [ ... ]
- * 2. Wrapped ApiResponse<T>: { success: true, data: T, message: "..." }
  */
 export function unwrap(res) {
   if (res === null || res === undefined) return null;
   if (typeof res === 'object') {
-    // If wrapped in { success: true, data: ... }
     if ('data' in res && ('success' in res || 'message' in res)) {
       return res.data;
     }
@@ -98,7 +95,6 @@ export function unwrap(res) {
  * Core API Request function with auto JWT, timeout, multipart handling & error normalization
  */
 export async function apiRequest(endpoint, options = {}) {
-  // Normalize endpoint to prevent double slashes
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const url = `${API_BASE_URL}${cleanEndpoint}`;
   const token = getAuthToken();
@@ -111,7 +107,7 @@ export async function apiRequest(endpoint, options = {}) {
     ...options.headers,
   };
 
-  // Configure timeout controller (150 seconds for AI operations & cold starts)
+  // Configure timeout controller (150 seconds default for AI operations & cold starts)
   const timeoutMs = options.timeout || 150000;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -125,38 +121,58 @@ export async function apiRequest(endpoint, options = {}) {
 
     clearTimeout(timeoutId);
 
-    // 204 No Content
     if (response.status === 204) {
       return null;
     }
 
     const contentType = response.headers.get('content-type') || '';
+    const rawText = await response.text();
     let data = null;
-    if (contentType.includes('application/json') || contentType.includes('application/problem+json')) {
-      data = await response.json();
+    if (
+      (contentType.includes('application/json') || contentType.includes('application/problem+json')) &&
+      rawText.trim().length > 0
+    ) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = rawText;
+      }
     } else {
-      data = await response.text();
+      data = rawText || null;
     }
 
     if (!response.ok) {
-      // 401 Unauthorized handling
-      if (response.status === 401) {
-        console.warn('[VeggieAI API] Token hết hạn hoặc không hợp lệ (401).');
+      const normalizedPath = cleanEndpoint.toLowerCase();
+      const isAuthEndpoint =
+        normalizedPath.startsWith('/auth/login') || normalizedPath.startsWith('/auth/refresh');
+
+      if (response.status === 401 && token && !isAuthEndpoint) {
+        clearAuthStorage();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('veggie:session-expired'));
+        }
       }
 
-      // Format error message from ProblemDetails, ApiResponse, or ASP.NET validation errors
+      // Format error message from ProblemDetails or ASP.NET ApiResponse
       let errorMessage = 'Lỗi máy chủ';
+      let errorCode = undefined;
+
       if (data && typeof data === 'object') {
+        errorCode = Array.isArray(data.errors)
+          ? data.errors[0]
+          : data.errorCode || data.code;
+
         if (data.detail) {
           errorMessage = data.detail;
         } else if (data.errors && !Array.isArray(data.errors) && typeof data.errors === 'object') {
-          errorMessage = Object.values(data.errors).flat().join('\n');
+          const fieldMsgs = Object.values(data.errors).flat().filter(Boolean).join('\n');
+          errorMessage = fieldMsgs || data.message || data.title || errorMessage;
         } else if (data.message) {
           errorMessage = data.message;
+        } else if (Array.isArray(data.errors) && data.errors.length > 0) {
+          errorMessage = data.errors.filter(Boolean).join('\n');
         } else if (data.title) {
           errorMessage = data.title;
-        } else if (Array.isArray(data.errors) && data.errors.length > 0) {
-          errorMessage = data.errors.join('\n');
         }
       } else if (typeof data === 'string' && data.length > 0) {
         errorMessage = data;
@@ -165,6 +181,7 @@ export async function apiRequest(endpoint, options = {}) {
       const error = new Error(errorMessage);
       error.status = response.status;
       error.data = data;
+      if (errorCode) error.code = errorCode;
       throw error;
     }
 
@@ -173,7 +190,9 @@ export async function apiRequest(endpoint, options = {}) {
     clearTimeout(timeoutId);
     if (err.name === 'AbortError') {
       const timeoutSec = Math.round(timeoutMs / 1000);
-      const timeoutErr = new Error(`Quá thời gian phản hồi từ máy chủ (${timeoutSec}s). Hệ thống AI đang xử lý khối lượng lớn hoặc máy chủ khởi động chậm, vui lòng thử lại.`);
+      const timeoutErr = new Error(
+        `Quá thời gian phản hồi từ máy chủ (${timeoutSec}s). Hệ thống AI đang xử lý khối lượng lớn hoặc máy chủ khởi động chậm, vui lòng thử lại.`
+      );
       timeoutErr.status = 408;
       throw timeoutErr;
     }
@@ -189,6 +208,7 @@ export default {
   setAuthToken,
   getStoredUser,
   setStoredUser,
+  clearAuthStorage,
   unwrap,
   apiRequest,
 };

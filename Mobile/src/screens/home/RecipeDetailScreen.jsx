@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { BackHandler, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   Bookmark,
@@ -20,9 +20,9 @@ import { Empty, Notice, Page, QueryState, SectionHeader, ui } from '../../compon
 import { StepProgress } from '../../components/ui/Gauges';
 import { Readable } from '../../components/ui/Readable';
 import { recipeService } from '../../api/services/recipeService';
-import { imgUrl } from '../../api/client';
+import { FoodImage } from '../../components/recipe/RecipeCard';
 import { useAuthStore } from '../../store/useAuthStore';
-import { c, font, r, sh } from '../../styles/theme';
+import { c, font, r, sh, type } from '../../styles/theme';
 import {
   categoryName,
   duplicateImageUrls,
@@ -48,6 +48,8 @@ const micronutrients = [
 ];
 
 export function RecipeDetailScreen({ route, navigation }) {
+  const { width, fontScale } = useWindowDimensions();
+  const splitNutrition = width < 430 || fontScale >= 1.25;
   const id = route.params?.recipeId;
   const client = useQueryClient();
   const signedIn = useAuthStore(state => !!state.token);
@@ -67,7 +69,6 @@ export function RecipeDetailScreen({ route, navigation }) {
   const [checkedIngredients, setCheckedIngredients] = useState([]);
   const [doneSteps, setDoneSteps] = useState([]);
   const [micros, setMicros] = useState(false);
-  const [imgFailed, setImgFailed] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -87,8 +88,7 @@ export function RecipeDetailScreen({ route, navigation }) {
   const ingredients = recipe?.ingredients || [];
   const steps = useMemo(() => parseSteps(recipe?.instructions), [recipe?.instructions]);
   const rawPhoto = recipe?.imageUrl ? String(recipe.imageUrl).trim() : '';
-  const photoUri = rawPhoto && !dupes.has(rawPhoto) ? imgUrl(rawPhoto) : undefined;
-  const hasPhoto = !!photoUri && !imgFailed;
+  const photoUri = rawPhoto && !dupes.has(rawPhoto) ? rawPhoto : undefined;
 
   const favorite = useMutation({
     mutationFn: next => recipeService.favorite(id, next),
@@ -113,15 +113,7 @@ export function RecipeDetailScreen({ route, navigation }) {
       subtitle={cooking && recipe?.title ? recipe.title : undefined}
       back={cooking ? () => setCooking(false) : navigation.goBack}
       action={
-        isPublished && !cooking ? (
-          <IconButton
-            label={recipe.isFavorite ? 'Bỏ lưu công thức' : 'Lưu công thức'}
-            icon={recipe.isFavorite ? Check : Bookmark}
-            tone={recipe.isFavorite ? 'soft' : 'plain'}
-            disabled={favorite.isPending}
-            onPress={() => (signedIn ? favorite.mutate(!recipe.isFavorite) : navigation.navigate('Login'))}
-          />
-        ) : cooking && (checkedIngredients.length > 0 || doneSteps.length > 0) ? (
+        cooking && (checkedIngredients.length > 0 || doneSteps.length > 0) ? (
           <IconButton
             label="Đặt lại tiến độ nấu"
             icon={RotateCcw}
@@ -139,6 +131,7 @@ export function RecipeDetailScreen({ route, navigation }) {
               title={recipe.isFavorite ? 'Đã lưu' : 'Lưu món'}
               icon={recipe.isFavorite ? Check : Bookmark}
               variant={recipe.isFavorite ? 'done' : 'outline'}
+              style={s.barAction}
               loading={favorite.isPending}
               onPress={() => (signedIn ? favorite.mutate(!recipe.isFavorite) : navigation.navigate('Login'))}
             />
@@ -146,7 +139,7 @@ export function RecipeDetailScreen({ route, navigation }) {
               title="Vào bếp"
               icon={CookingPot}
               variant="primary"
-              style={ui.fill}
+              style={s.barAction}
               disabled={!recipe.instructions}
               onPress={() => setCooking(true)}
             />
@@ -180,22 +173,14 @@ export function RecipeDetailScreen({ route, navigation }) {
                 />
               ) : null}
 
-              {!cooking && hasPhoto ? (
-                <View style={s.photoFrame}>
-                  <Image
-                    source={{ uri: photoUri }}
-                    style={s.photo}
-                    resizeMode="cover"
-                    onError={() => setImgFailed(true)}
-                  />
-                </View>
-              ) : null}
+              {!cooking && <FoodImage uri={photoUri} title={recipe.title} hideFallback
+                accessibilityLabel={'Ảnh ' + recipe.title} style={s.photoFrame} />}
 
               <Notice error>{favorite.error?.message}</Notice>
 
               {/* Self-explanatory single-line Portion Stepper (zero redundant explanation) */}
               <View style={s.portionRow}>
-                <Text style={ui.label}>
+                <Text style={[ui.label, ui.fill]}>
                   Khẩu phần{scaled ? ` (gốc ${original})` : ''}
                 </Text>
                 <View style={s.stepper}>
@@ -222,9 +207,10 @@ export function RecipeDetailScreen({ route, navigation }) {
               {/* Flat Tabular Nutrition Strip (Normal Mode) */}
               {!cooking ? (
                 <View style={ui.flatSection}>
+                  <Text accessibilityRole="header" style={ui.h3}>Dinh dưỡng mỗi phần</Text>
                   <View style={s.macroStrip}>
                     {macros.map(([label, key, unit], idx) => (
-                      <View key={key} style={[s.macroCol, idx < macros.length - 1 && s.colBorder]}>
+                      <View key={key} style={[s.macroCol, splitNutrition && s.macroHalf, (splitNutrition ? idx % 2 === 0 : idx < macros.length - 1) && s.colBorder]}>
                         <Text style={ui.small}>{label}</Text>
                         <Text style={s.numValue}>{number(recipe[key], unit)}</Text>
                       </View>
@@ -234,7 +220,7 @@ export function RecipeDetailScreen({ route, navigation }) {
                   {micros ? (
                     <View style={s.macroStrip}>
                       {micronutrients.map(([label, key, unit], idx) => (
-                        <View key={key} style={[s.macroCol, idx < micronutrients.length - 1 && s.colBorder]}>
+                        <View key={key} style={[s.macroCol, splitNutrition && s.macroHalf, (splitNutrition ? idx % 2 === 0 : idx < micronutrients.length - 1) && s.colBorder]}>
                           <Text style={ui.small}>{label}</Text>
                           <Text style={s.numValue}>{number(recipe[key], unit)}</Text>
                         </View>
@@ -248,7 +234,7 @@ export function RecipeDetailScreen({ route, navigation }) {
                     style={s.microToggle}
                   >
                     <Text style={ui.linkText}>
-                      {micros ? 'Thu gọn vi chất' : 'Vi chất mỗi phần (Sắt, B12, Canxi, Kẽm)'}
+                      {micros ? 'Thu gọn vi chất' : 'Vi chất mỗi phần'}
                     </Text>
                     {micros ? (
                       <ChevronUp size={15} color={c.terracotta} />
@@ -378,14 +364,8 @@ export function RecipeDetailScreen({ route, navigation }) {
 }
 
 const s = StyleSheet.create({
-  recipeHeadline: {
-    fontFamily: font.serifBold,
-    fontSize: 28,
-    lineHeight: 36,
-    color: c.ink,
-    letterSpacing: -0.3,
-    includeFontPadding: false,
-  },
+  recipeHeadline: { ...type.display, color: c.ink },
+  barAction: { flex: 1, minWidth: 0, paddingHorizontal: 8 },
   photoFrame: {
     width: '100%',
     height: 196,
@@ -393,7 +373,6 @@ const s = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: c.surfaceMuted,
   },
-  photo: { width: '100%', height: '100%' },
   portionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -417,15 +396,9 @@ const s = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
   },
-  macroStrip: {
-    flexDirection: 'row',
-    paddingVertical: 4,
-  },
-  macroCol: {
-    flex: 1,
-    paddingHorizontal: 6,
-    gap: 3,
-  },
+  macroStrip: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, paddingVertical: 4 },
+  macroCol: { width: '25%', paddingHorizontal: 8, gap: 2 },
+  macroHalf: { width: '50%' },
   colBorder: {
     borderRightWidth: StyleSheet.hairlineWidth,
     borderRightColor: c.line,

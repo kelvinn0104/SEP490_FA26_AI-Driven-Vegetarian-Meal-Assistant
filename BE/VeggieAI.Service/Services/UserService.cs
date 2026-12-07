@@ -136,7 +136,8 @@ public class UserService : IUserService
             }
         }
 
-        var existing = await _unitOfWork.Users.GetByEmailAsync(request.Email);
+        var email = request.Email.Trim().ToLowerInvariant();
+        var existing = await _unitOfWork.Users.GetByEmailAsync(email);
         if (existing != null)
         {
             throw new InvalidOperationException("Email này đã được sử dụng trên hệ thống.");
@@ -149,7 +150,7 @@ public class UserService : IUserService
 
         var user = new User
         {
-            Email = request.Email.Trim().ToLowerInvariant(),
+            Email = email,
             DisplayName = request.Name.Trim(),
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
             Role = targetRole,
@@ -158,20 +159,6 @@ public class UserService : IUserService
         };
 
         await _unitOfWork.Users.AddAsync(user);
-        await _unitOfWork.CommitAsync();
-
-        var hp = new HealthProfile
-        {
-            UserId = user.Id,
-            Gender = "female",
-            DateOfBirth = new DateOnly(2000, 1, 1),
-            HeightCm = 165m,
-            WeightKg = 55m,
-            ActivityLevel = "moderate",
-            HealthGoal = MapDietTypeToHealthGoal(request.DietType)
-        };
-        await _unitOfWork.Context.HealthProfiles.AddAsync(hp);
-
         await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
         {
             UserId = actorId > 0 ? actorId : null,
@@ -184,7 +171,6 @@ public class UserService : IUserService
 
         await _unitOfWork.CommitAsync();
 
-        user.HealthProfile = hp;
         return AuthService.MapUserToDto(user, null, 0);
     }
 
@@ -240,20 +226,7 @@ public class UserService : IUserService
         {
             var nextGoal = MapDietTypeToHealthGoal(request.DietType);
             if (user.HealthProfile == null)
-            {
-                user.HealthProfile = new HealthProfile
-                {
-                    UserId = user.Id,
-                    Gender = "female",
-                    DateOfBirth = new DateOnly(2000, 1, 1),
-                    HeightCm = 165m,
-                    WeightKg = 55m,
-                    ActivityLevel = "moderate",
-                    HealthGoal = nextGoal
-                };
-                await _unitOfWork.Context.HealthProfiles.AddAsync(user.HealthProfile);
-                changes.Add($"Chế độ ăn: {request.DietType.Trim()}");
-            }
+                throw new ArgumentException("Người dùng cần lập hồ sơ sức khỏe trước.");
             else if (!string.Equals(user.HealthProfile.HealthGoal, nextGoal, StringComparison.OrdinalIgnoreCase))
             {
                 user.HealthProfile.HealthGoal = nextGoal;

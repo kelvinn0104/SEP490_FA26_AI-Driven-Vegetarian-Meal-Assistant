@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { c, font } from '../../styles/theme';
+import { c, font, type } from '../../styles/theme';
 
 function RichText({ text, style, accessibilityLabel }) {
   const parts = String(text ?? '').split(/(\*\*[^*]+\*\*)/g);
@@ -122,20 +122,15 @@ const s = StyleSheet.create({
   spacer: { height: 4 },
   fill: { flex: 1, minWidth: 0 },
   body: {
-    fontFamily: font.regular,
-    fontSize: 15,
-    lineHeight: 23,
+    ...type.body,
     color: c.ink,
-    includeFontPadding: false,
   },
   bold: {
     fontFamily: font.semi,
     color: c.ink,
   },
   heading: {
-    fontFamily: font.serifBold,
-    fontSize: 18,
-    lineHeight: 25,
+    ...type.section,
     color: c.ink,
     marginTop: 6,
     includeFontPadding: false,

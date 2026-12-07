@@ -1,20 +1,54 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  Activity,
+  Bot,
+  Database,
+  FlaskConical,
+  Loader2,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react';
 import { aiApi } from '../../api';
 import { useAuth } from '../../context/AuthContext';
+import {
+  cn,
+  formatVnNumber,
+} from '../../utils/adminHelpers';
+import {
+  AdminPageHeader,
+  ApiErrorBanner,
+  DataTable,
+  EmptyState,
+  StatusPill,
+  ToastBanner,
+} from '../../components/admin/AdminPrimitives';
+
+const TELEMETRY_TYPE_FILTERS = [
+  { id: 'all', label: 'Tất cả' },
+  { id: 'success', label: 'Thành công' },
+  { id: 'error', label: 'Lỗi' },
+];
 
 export const AiMonitoringScreen = () => {
   const { isSuperAdmin } = useAuth();
   const [models, setModels] = useState([]);
-  const [summary, setSummary] = useState(null);
   const [logs, setLogs] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [autoRefresh, setAutoRefresh] = useState(false);
   const [health, setHealth] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshingLogs, setRefreshingLogs] = useState(false);
+  const [updatingModelId, setUpdatingModelId] = useState(null);
   const [error, setError] = useState('');
-  const [filterTag, setFilterTag] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [toast, setToast] = useState('');
 
+  // Telemetry filters
+  const [filterType, setFilterType] = useState('all');
+  const [filterTag, setFilterTag] = useState('ALL');
+  const [logSearch, setLogSearch] = useState('');
+
+  // Macro Parser Sandbox
   const [recipeInput, setRecipeInput] = useState(
     '200g đậu hũ non, 100g nấm bào ngư, 50g hạt điều'
   );
@@ -26,23 +60,31 @@ export const AiMonitoringScreen = () => {
     try {
       if (!silent) setLoading(true);
       setError('');
-      const [modelsRes, telemetryRes, summaryRes, healthRes] = await Promise.allSettled([
+      const [modelsRes, telemetryRes, healthRes, summaryRes] = await Promise.allSettled([
         aiApi.getModels(),
         aiApi.getTelemetry(80),
-        aiApi.getSummary(),
         aiApi.getHealth(),
+        aiApi.getSummary(),
       ]);
 
-      if (modelsRes.status === 'fulfilled') setModels(modelsRes.value || []);
-      if (telemetryRes.status === 'fulfilled') setLogs(telemetryRes.value || []);
+      if (modelsRes.status === 'fulfilled') {
+        setModels(Array.isArray(modelsRes.value) ? modelsRes.value : []);
+      }
+      if (telemetryRes.status === 'fulfilled') {
+        setLogs(Array.isArray(telemetryRes.value) ? telemetryRes.value : []);
+      }
       if (summaryRes.status === 'fulfilled') setSummary(summaryRes.value || null);
-      if (healthRes.status === 'fulfilled') setHealth(healthRes.value || null);
+      if (healthRes.status === 'fulfilled') {
+        setHealth(healthRes.value || null);
+      }
       if (
         modelsRes.status === 'rejected' &&
-        telemetryRes.status === 'rejected' &&
-        summaryRes.status === 'rejected'
+        telemetryRes.status === 'rejected'
       ) {
-        setError(modelsRes.reason?.message || 'Không thể tải dữ liệu giám sát AI từ Backend.');
+        setError(
+          modelsRes.reason?.message ||
+            'Không thể tải dữ liệu giám sát AI từ Backend.'
+        );
       }
     } catch (err) {
       setError(err.message || 'Lỗi tải dữ liệu giám sát AI.');
@@ -56,29 +98,49 @@ export const AiMonitoringScreen = () => {
   }, [fetchAiData]);
 
   useEffect(() => {
-    if (!autoRefresh) return undefined;
+    if (!autoRefresh) return;
     const timer = setInterval(() => {
-      fetchAiData({ silent: true });
+      if (!document.hidden) fetchAiData({ silent: true });
     }, 10000);
     return () => clearInterval(timer);
   }, [autoRefresh, fetchAiData]);
 
-  const handleStatusChange = async (modelId, newStatus) => {
-    if (!isSuperAdmin) return;
+  const handleRefreshTelemetry = async () => {
     try {
-      setError('');
-      const updated = await aiApi.updateModelStatus(modelId, newStatus);
-      if (updated) {
-        setModels((prev) => prev.map((m) => (m.id === modelId ? updated : m)));
-      }
+      setRefreshingLogs(true);
+      const data = await aiApi.getTelemetry(80);
+      setLogs(Array.isArray(data) ? data : []);
     } catch (err) {
-      setError(err.message || 'Cập nhật trạng thái mô hình AI thất bại.');
+      setError(err.message || 'Không thể làm mới telemetry.');
+    } finally {
+      setRefreshingLogs(false);
     }
   };
 
-  const handleRunPlayground = async () => {
+  const handleStatusChange = useCallback(
+    async (modelId, newStatus) => {
+      if (!isSuperAdmin) return;
+      try {
+        setUpdatingModelId(modelId);
+        setError('');
+        const updated = await aiApi.updateModelStatus(modelId, newStatus);
+        if (updated) {
+          setModels((prev) => prev.map((m) => (m.id === modelId ? updated : m)));
+          setToast(`Đã cập nhật trạng thái mô hình "${updated.name}" sang ${updated.status}.`);
+        }
+      } catch (err) {
+        setError(err.message || 'Cập nhật trạng thái mô hình AI thất bại.');
+      } finally {
+        setUpdatingModelId(null);
+      }
+    },
+    [isSuperAdmin]
+  );
+
+  const handleRunPlayground = async (e) => {
+    if (e) e.preventDefault();
     if (!recipeInput.trim()) {
-      setAnalysisError('Vui lòng nhập danh sách nguyên liệu cần phân tích.');
+      setAnalysisError('Vui lòng nhập danh sách nguyên liệu kèm định lượng.');
       return;
     }
     setIsCalculating(true);
@@ -87,532 +149,530 @@ export const AiMonitoringScreen = () => {
     try {
       const result = await aiApi.parseNutrition(recipeInput.trim());
       setAnalysisOutput(result);
-      await fetchAiData({ silent: true });
+      try {
+        const updatedTelemetry = await aiApi.getTelemetry(80);
+        setLogs(Array.isArray(updatedTelemetry) ? updatedTelemetry : []);
+      } catch {
+        // Ignore telemetry refresh failure after successful parse
+      }
     } catch (err) {
-      setAnalysisError(err.message || 'Không thể phân tích dinh dưỡng từ Backend.');
+      setAnalysisError(
+        err.message || 'Không thể phân tích dinh dưỡng từ Backend.'
+      );
     } finally {
       setIsCalculating(false);
     }
   };
 
-  const totalCalls = summary?.totalCalls ?? models.reduce((sum, m) => sum + (m.totalCalls || 0), 0);
-  const avgLatency =
-    summary?.avgLatencyMs ??
-    (models.length > 0
-      ? Math.round(models.reduce((sum, m) => sum + (m.avgLatencyMs || 0), 0) / models.length)
-      : 0);
-  const successRate =
-    summary && summary.totalCalls > 0
-      ? ((summary.successCalls / summary.totalCalls) * 100).toFixed(1)
-      : models.length > 0
-        ? (models.reduce((sum, m) => sum + Number(m.accuracy || 0), 0) / models.length).toFixed(1)
-        : '0.0';
-  const totalTokens = summary?.totalTokens ?? 0;
+  const uniqueTags = useMemo(
+    () => [
+      'ALL',
+      ...Array.from(new Set(logs.map((l) => l.tag).filter(Boolean))),
+    ],
+    [logs]
+  );
 
-  const uniqueTags = ['ALL', ...Array.from(new Set(logs.map((l) => l.tag).filter(Boolean)))];
-  const q = searchQuery.trim().toLowerCase();
-  const filteredLogs = logs.filter((l) => {
-    if (filterTag !== 'ALL' && l.tag !== filterTag) return false;
-    if (statusFilter !== 'ALL' && l.type !== statusFilter) return false;
-    if (q) {
-      const hay = `${l.featureLabel || ''} ${l.userName || ''} ${l.userEmail || ''} ${l.modelName || ''} ${l.querySummary || ''} ${l.message || ''}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
+  const filteredLogs = useMemo(() => {
+    const q = logSearch.trim().toLowerCase();
+    return logs.filter((l) => {
+      if (filterType !== 'all' && String(l.type || '').toLowerCase() !== filterType) {
+        return false;
+      }
+      if (filterTag !== 'ALL' && l.tag !== filterTag) {
+        return false;
+      }
+      if (q) {
+        const hay = [l.tag, l.featureLabel, l.userName, l.userEmail, l.modelName, l.querySummary, l.message, l.timestamp].filter(Boolean).join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [logs, filterType, filterTag, logSearch]);
 
-  const modules = Array.isArray(summary?.modules) ? summary.modules : [];
-
-  return (
-    <div className="flex flex-col w-full gap-space-lg">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-secondary text-xs font-bold uppercase tracking-wider">
-            <span className="w-2 h-2 rounded-full bg-secondary animate-pulse"></span>
-            <span>
-              {isSuperAdmin ? 'Giám sát Hệ thống AI (SuperAdmin)' : 'Theo dõi Vận hành AI (Mod)'}
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight mt-1">
-            {isSuperAdmin ? 'Giám sát AI Toàn Dự Án' : 'Theo dõi Vận hành & Phân tích AI'}
-          </h1>
-          <p className="text-xs sm:text-sm text-on-surface-variant font-medium">
-            Theo dõi đồng bộ toàn bộ truy vấn AI trên VeggieAI: Chatbot, Lập thực đơn, Vision Scan, Video YouTube, Trích xuất công thức & Phân tích dinh dưỡng.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setAutoRefresh((v) => !v)}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-              autoRefresh
-                ? 'bg-primary text-on-primary border-primary'
-                : 'bg-surface-container-lowest text-on-surface-variant border-surface-container-high'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[16px]">
-              {autoRefresh ? 'sync' : 'sync_disabled'}
-            </span>
-            <span>{autoRefresh ? 'Tự cập nhật (10s)' : 'Tự cập nhật: Tắt'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => fetchAiData()}
-            disabled={loading}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface text-xs font-bold cursor-pointer"
-          >
-            <span className={`material-symbols-outlined text-[16px] ${loading ? 'animate-spin' : ''}`}>
-              refresh
-            </span>
-            <span>Làm mới</span>
-          </button>
-        </div>
-      </div>
-
-      {error && (
-        <div className="p-3.5 rounded-xl bg-error-container/40 border border-error/30 text-error text-xs font-semibold">
-          {error}
-        </div>
-      )}
-
-      {/* Provider & Runtime Infrastructure Strip */}
-      <div className="p-4 rounded-2xl bg-surface-container-lowest border border-surface-container-high/50 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-container text-on-primary-container font-bold">
-            <span className="material-symbols-outlined text-[15px]">neurology</span>
-            <span>Provider: {summary?.provider || 'Google Gemini'}</span>
-          </span>
-          <span className="font-mono font-semibold text-on-surface">
-            Model: {summary?.primaryModel || 'gemini-2.0-flash'}
-          </span>
-          <span
-            className={`px-2.5 py-1 rounded-full font-bold ${
-              (summary?.providerConfigured ?? health?.aiConfigured)
-                ? 'bg-secondary-container text-on-secondary-container'
-                : 'bg-amber-100 text-amber-800'
-            }`}
-          >
-            {(summary?.providerConfigured ?? health?.aiConfigured)
-              ? 'API Key AI đã cấu hình'
-              : 'Chưa cấu hình API Key (đang chạy Rule/DB fallback)'}
-          </span>
-        </div>
-        <div className="flex items-center gap-3 font-mono text-[11px] text-outline">
-          <span>DB: {health?.database || 'postgresql'}</span>
-          <span>•</span>
-          <span>Status: {health?.status || 'healthy'}</span>
-        </div>
-      </div>
-
-      {!isSuperAdmin && (
-        <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-300/70 text-sky-900 text-xs flex items-center gap-2.5">
-          <span className="material-symbols-outlined text-[20px] text-sky-600 shrink-0">
-            visibility
-          </span>
-          <div>
-            <span className="font-bold">Chế độ Theo dõi Vận hành AI (Mod - Chỉ xem cấu hình mô hình):</span>{' '}
-            <span>
-              Bạn được phép theo dõi thông số thực thi AI và kiểm tra công cụ phân tích dinh dưỡng phục vụ duyệt bài. Quyền bật/tắt hoặc cấu hình trạng thái mô hình AI chỉ dành riêng cho <b>SuperAdmin</b>.
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Real DB Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-space-md">
-        <div className="p-5 rounded-2xl bg-surface-container-lowest border border-surface-container-high/40 shadow-xs">
-          <span className="text-xs text-outline font-semibold uppercase">Tổng lượt thực thi AI</span>
-          <p className="text-2xl font-bold font-mono text-secondary mt-2">
-            {totalCalls.toLocaleString('vi-VN')}
-          </p>
-          <span className="text-[11px] text-outline block mt-1">
-            {summary ? `${summary.successCalls} thành công • ${summary.failedCalls} lỗi` : `${models.length} mô hình`}
-          </span>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-surface-container-lowest border border-surface-container-high/40 shadow-xs">
-          <span className="text-xs text-outline font-semibold uppercase">Tỉ lệ thành công</span>
-          <p className="text-2xl font-bold font-mono text-primary mt-2">{successRate}%</p>
-          <span className="text-[11px] text-outline block mt-1">Trên toàn bộ module AI</span>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-surface-container-lowest border border-surface-container-high/40 shadow-xs">
-          <span className="text-xs text-outline font-semibold uppercase">Độ trễ trung bình</span>
-          <p className="text-2xl font-bold font-mono text-tertiary mt-2">{avgLatency} ms</p>
-          <span className="text-[11px] text-outline block mt-1">Đo trực tiếp trên từng request</span>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-surface-container-lowest border border-surface-container-high/40 shadow-xs">
-          <span className="text-xs text-outline font-semibold uppercase">Tổng Token đã dùng</span>
-          <p className="text-2xl font-bold font-mono text-on-surface mt-2">
-            {totalTokens.toLocaleString('vi-VN')}
-          </p>
-          <span className="text-[11px] text-outline block mt-1">
-            {models.filter((m) => m.status === 'active').length}/{models.length} model đang bật
-          </span>
-        </div>
-      </div>
-
-      {/* Project-wide AI Module Breakdown */}
-      {modules.length > 0 && (
-        <div className="rounded-2xl bg-surface-container-lowest border border-surface-container-high/40 shadow-xs p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-on-surface">
-              Lưu lượng theo Module AI Toàn Dự Án
-            </h2>
-            {filterTag !== 'ALL' && (
-              <button
-                type="button"
-                onClick={() => setFilterTag('ALL')}
-                className="text-xs font-semibold text-primary hover:underline cursor-pointer"
-              >
-                Hiện tất cả module
-              </button>
+  const modelColumns = useMemo(() => {
+    const cols = [
+      {
+        key: 'name',
+        label: 'Mô hình AI',
+        render: (m) => (
+          <div className="space-y-0.5">
+            <p className="font-semibold text-on-surface">{m.name}</p>
+            {m.provider && (
+              <p className="text-[11px] font-mono text-on-surface-variant">
+                {m.provider}
+              </p>
             )}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {modules.map((mod) => {
-              const tag = (mod.feature || '').toUpperCase();
-              const selected = filterTag === tag;
-              return (
-                <button
-                  key={mod.feature}
-                  type="button"
-                  onClick={() => setFilterTag(selected ? 'ALL' : tag)}
-                  className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    selected
-                      ? 'border-primary bg-primary-container/30 shadow-xs'
-                      : 'border-surface-container-high/60 bg-surface-container-low/40 hover:bg-surface-container-low'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-on-surface truncate">{mod.label}</span>
-                    <span className="px-2 py-0.5 rounded-full bg-surface-container font-mono text-[11px] font-bold text-primary shrink-0">
-                      {mod.totalCalls}
-                    </span>
-                  </div>
-                  <div className="mt-2 flex items-center justify-between text-[11px] font-mono text-outline">
-                    <span>TB: {mod.avgLatencyMs}ms</span>
-                    <span>{mod.totalTokens > 0 ? `${mod.totalTokens.toLocaleString('vi-VN')} tok` : 'DB / Rule'}</span>
-                  </div>
-                  {mod.failedCalls > 0 && (
-                    <span className="mt-1 inline-block text-[10px] font-bold text-error">
-                      {mod.failedCalls} lỗi
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+        ),
+      },
+      {
+        key: 'type',
+        label: 'Loại / Phiên bản',
+        render: (m) => (
+          <span className="font-mono text-xs text-on-surface-variant">
+            {m.type} • v{m.version}
+          </span>
+        ),
+      },
+      {
+        key: 'accuracy',
+        label: 'Lượt gọi thành công',
+        align: 'right',
+        render: (m) => (
+          <span className="font-semibold tabular-nums">
+            {m.totalCalls > 0 && m.accuracy != null ? `${m.accuracy}%` : '—'}
+          </span>
+        ),
+      },
+      {
+        key: 'avgLatencyMs',
+        label: 'Độ trễ TB',
+        align: 'right',
+        render: (m) => (
+          <span className="font-mono text-on-surface tabular-nums">
+            {m.totalCalls > 0 && m.avgLatencyMs != null ? `${formatVnNumber(m.avgLatencyMs)} ms` : '—'}
+          </span>
+        ),
+      },
+      {
+        key: 'totalCalls',
+        label: 'Lượt gọi',
+        align: 'right',
+        render: (m) => (
+          <span className="font-mono text-on-surface tabular-nums">
+            {formatVnNumber(m.totalCalls ?? 0)}
+          </span>
+        ),
+      },
+      {
+        key: 'status',
+        label: 'Trạng thái',
+        render: (m) => <StatusPill status={m.status} size="xs" />,
+      },
+    ];
+
+    if (isSuperAdmin) {
+      cols.push({
+        key: 'actions',
+        label: 'Điều khiển',
+        align: 'right',
+        render: (m) => (
+          <select
+            value={m.status}
+            disabled={updatingModelId === m.id}
+            aria-label={`Trạng thái mô hình ${m.name}`}
+            onChange={(e) => handleStatusChange(m.id, e.target.value)}
+            className="h-8 px-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant text-xs font-semibold text-on-surface cursor-pointer focus:outline-none focus:border-primary disabled:opacity-50"
+          >
+            <option value="active">Hoạt động</option>
+            <option value="inactive">Tắt</option>
+            <option value="retraining">Huấn luyện lại</option>
+          </select>
+        ),
+      });
+    }
+
+    return cols;
+  }, [isSuperAdmin, updatingModelId, handleStatusChange]);
+
+  return (
+    <div className="space-y-6">
+      <AdminPageHeader
+        title="Giám sát AI"
+        actions={
+          <>
+          <button type="button" className="va-button" aria-pressed={autoRefresh}
+            onClick={() => setAutoRefresh((active) => !active)}>
+            Tự cập nhật
+          </button>
+          <button
+            type="button"
+            onClick={fetchAiData}
+            disabled={loading}
+            className="h-9 px-3.5 rounded-xl border border-outline-variant bg-surface hover:bg-surface-container-low text-on-surface text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw
+              className={cn('w-3.5 h-3.5', loading && 'animate-spin')}
+              aria-hidden="true"
+            />
+            <span>Làm mới</span>
+          </button>
+          </>
+        }
+      />
+
+      <ToastBanner message={toast} onClose={() => setToast('')} />
+      <ApiErrorBanner error={error} onDismiss={() => setError('')} onRetry={fetchAiData} />
+
+      <section className="va-surface space-y-3 p-4 sm:p-5" aria-labelledby="ai-service-status">
+        <h2 id="ai-service-status" className="flex items-center gap-2 text-base font-semibold">
+          <Activity className="size-4 text-primary" aria-hidden="true" /> Trạng thái dịch vụ
+        </h2>
+        {health ? (
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-container-low p-3 text-sm">
+              <Database className="size-4 text-outline" aria-hidden="true" />
+              <span className="flex-1">Cơ sở dữ liệu</span>
+              <StatusPill status={health.databaseReachable ? 'active' : 'error'} label={health.databaseReachable ? 'Đã kết nối' : 'Mất kết nối'} />
+            </div>
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-container-low p-3 text-sm">
+              <Bot className="size-4 text-outline" aria-hidden="true" />
+              <span className="flex-1">Gemini</span>
+              <StatusPill status={health.aiConfigured ? 'active' : 'pending'} label={health.aiConfigured ? 'Đã cấu hình' : 'Chưa cấu hình'} />
+            </div>
           </div>
-        </div>
+        ) : (
+          <p role="status" className="text-sm text-on-surface-variant">
+            {loading ? 'Đang kiểm tra dịch vụ…' : 'Không lấy được trạng thái dịch vụ.'}
+          </p>
+        )}
+      </section>
+
+      {summary?.modules?.length > 0 && (
+        <details className="va-surface p-4">
+          <summary className="cursor-pointer text-sm font-semibold">Lượt gọi theo tính năng</summary>
+          <ul className="mt-3 divide-y divide-outline-variant">
+            {summary.modules.map((module) => (
+              <li key={module.feature} className="flex justify-between gap-3 py-2 text-sm">
+                <span>{module.label}</span>
+                <span className="text-on-surface-variant tabular-nums">{formatVnNumber(module.totalCalls)} lượt</span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
       {/* Registered AI Models Table */}
-      <div className="rounded-2xl bg-surface-container-lowest border border-surface-container-high/40 shadow-xs p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold text-on-surface">Danh sách Mô hình AI</h2>
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-editorial text-lg font-semibold text-on-surface">
+            Mô hình
+          </h2>
           {!isSuperAdmin && (
-            <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-surface-container text-outline font-semibold">
-              Chế độ theo dõi vận hành (Chỉ SuperAdmin thay đổi trạng thái mô hình)
+            <span className="text-[11px] px-2.5 py-1 rounded-full bg-surface-container-low border border-outline-variant text-on-surface-variant font-medium">
+              Chỉ xem
             </span>
           )}
         </div>
 
-        {loading ? (
-          <div className="py-8 text-center text-xs text-outline">Đang tải danh sách mô hình...</div>
-        ) : models.length === 0 ? (
-          <div className="py-8 text-center text-xs text-outline">
-            Chưa có mô hình AI nào trong cơ sở dữ liệu.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="bg-surface-container-low/60 text-outline uppercase font-semibold">
-                  <th className="py-2.5 px-3">Tên mô hình</th>
-                  <th className="py-2.5 px-3">Loại / Phiên bản</th>
-                  <th className="py-2.5 px-3">Nhà cung cấp</th>
-                  <th className="py-2.5 px-3">Tỉ lệ thành công</th>
-                  <th className="py-2.5 px-3">Độ trễ TB</th>
-                  <th className="py-2.5 px-3">Lượt gọi</th>
-                  <th className="py-2.5 px-3">Trạng thái</th>
-                  {isSuperAdmin && <th className="py-2.5 px-3 text-right">Điều khiển</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-container-high/30">
-                {models.map((m) => (
-                  <tr key={m.id} className="hover:bg-surface-container-low/40">
-                    <td className="py-3 px-3 font-bold text-on-surface">{m.name}</td>
-                    <td className="py-3 px-3 font-mono text-outline">
-                      {m.type} • {m.version}
-                    </td>
-                    <td className="py-3 px-3 font-medium text-on-surface-variant">{m.provider || 'VeggieAI'}</td>
-                    <td className="py-3 px-3 font-mono font-bold text-primary">{m.accuracy}%</td>
-                    <td className="py-3 px-3 font-mono">{m.avgLatencyMs} ms</td>
-                    <td className="py-3 px-3 font-mono">{(m.totalCalls || 0).toLocaleString('vi-VN')}</td>
-                    <td className="py-3 px-3">
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono ${
-                          m.status === 'active'
-                            ? 'bg-secondary-container text-on-secondary-container'
-                            : m.status === 'retraining'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-surface-container-high text-outline'
-                        }`}
-                      >
-                        {m.status}
-                      </span>
-                    </td>
-                    {isSuperAdmin && (
-                      <td className="py-3 px-3 text-right">
-                        <select
-                          value={m.status}
-                          onChange={(e) => handleStatusChange(m.id, e.target.value)}
-                          className="h-8 px-2.5 rounded-lg bg-surface-container-low border border-surface-container-high/60 text-xs font-semibold cursor-pointer"
-                        >
-                          <option value="active">active</option>
-                          <option value="inactive">inactive</option>
-                          <option value="retraining">retraining</option>
-                        </select>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+        <DataTable
+          columns={modelColumns}
+          rows={models}
+          keyField="id"
+          loading={loading}
+          emptyTitle="Chưa có mô hình AI nào"
+          emptyDescription=""
+        />
+      </section>
 
-      {/* Telemetry Logs + Real Backend Nutrition Sandbox */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-space-lg">
-        <div className="xl:col-span-8 rounded-2xl bg-surface-container-lowest p-5 sm:p-6 border border-surface-container-high/50 shadow-xs flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-container-high/50 pb-3">
+      {/* Telemetry Terminal + Nutrition Macro Parser Sandbox */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+        {/* Filterable Telemetry Terminal */}
+        <section className="xl:col-span-7 min-w-0 va-surface p-4 sm:p-5 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-outline-variant">
+            <h2 className="text-base font-semibold">Nhật ký AI</h2>
             <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-primary text-[22px]">terminal</span>
-              <div>
-                <h2 className="font-bold text-base text-on-surface">
-                  Nhật ký Truy vấn AI Toàn Hệ Thống
-                </h2>
-                <p className="text-xs text-outline">
-                  Ghi nhận thời gian thực mọi truy vấn AI (người dùng, module, nội dung tóm tắt, token và độ trễ)
-                </p>
-              </div>
-            </div>
-            <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-surface-container text-on-surface">
-              {filteredLogs.length} bản ghi
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm theo người dùng, nội dung truy vấn hoặc model..."
-              className="flex-1 min-w-[200px] h-9 px-3 rounded-xl bg-surface-container-low border border-surface-container-high/60 text-xs text-on-surface placeholder:text-outline focus:outline-none focus:ring-1 focus:ring-primary"
-            />
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-9 px-3 rounded-xl bg-surface-container-low border border-surface-container-high/60 text-xs font-semibold text-on-surface cursor-pointer"
-            >
-              <option value="ALL">Mọi trạng thái</option>
-              <option value="success">Thành công</option>
-              <option value="error">Lỗi</option>
-            </select>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5 text-[11px] font-mono">
-            {uniqueTags.map((tag) => (
+              <span className="text-[11px] font-mono text-on-surface-variant tabular-nums">
+                {filteredLogs.length}/{logs.length} dòng
+              </span>
               <button
-                key={tag}
                 type="button"
-                onClick={() => setFilterTag(tag)}
-                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                  filterTag === tag
-                    ? 'bg-primary text-on-primary font-bold'
-                    : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'
-                }`}
+                onClick={handleRefreshTelemetry}
+                disabled={refreshingLogs}
+                aria-label="Làm mới nhật ký"
+                className="h-7 px-2.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
               >
-                {tag}
+                <RefreshCw
+                  className={cn('w-3 h-3', refreshingLogs && 'animate-spin')}
+                  aria-hidden="true"
+                />
+                <span>Làm mới</span>
               </button>
-            ))}
+            </div>
           </div>
 
-          <div className="overflow-x-auto max-h-[430px] overflow-y-auto border border-surface-container-high/40 rounded-xl">
-            {filteredLogs.length === 0 ? (
-              <div className="py-12 text-center text-outline text-xs">
-                Chưa có bản ghi truy vấn AI nào khớp bộ lọc hiện tại.
-              </div>
-            ) : (
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 bg-surface-container-low text-outline uppercase font-semibold z-10">
-                  <tr>
-                    <th className="py-2.5 px-3">Thời gian</th>
-                    <th className="py-2.5 px-3">Module</th>
-                    <th className="py-2.5 px-3">Người dùng</th>
-                    <th className="py-2.5 px-3">Nội dung truy vấn / Kết quả</th>
-                    <th className="py-2.5 px-3 text-right">Tokens</th>
-                    <th className="py-2.5 px-3 text-right">Độ trễ</th>
-                    <th className="py-2.5 px-3 text-center">Trạng thái</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-surface-container-high/30">
-                  {filteredLogs.map((log) => (
-                    <tr key={log.id} className="hover:bg-surface-container-low/40 align-top">
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-outline whitespace-nowrap">
-                        {log.timestamp}
-                      </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        <span className="inline-block px-2 py-0.5 rounded bg-primary-container/60 text-on-primary-container font-semibold text-[11px]">
-                          {log.featureLabel || log.tag}
-                        </span>
-                        <span className="block text-[10px] font-mono text-outline mt-0.5">
-                          {log.modelName}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        <span className="font-semibold text-on-surface block">{log.userName || 'Hệ thống'}</span>
-                        {log.userEmail && (
-                          <span className="text-[10px] text-outline block">{log.userEmail}</span>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3 max-w-[320px]">
-                        <p className="text-xs text-on-surface line-clamp-2 break-words">
-                          {log.querySummary || log.message}
-                        </p>
-                        {log.type === 'error' && log.message && log.message !== log.querySummary && (
-                          <p className="text-[11px] text-error mt-0.5 line-clamp-2">{log.message}</p>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-[11px] whitespace-nowrap">
-                        {log.tokensUsed > 0 ? log.tokensUsed.toLocaleString('vi-VN') : '—'}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-[11px] whitespace-nowrap">
-                        {log.latencyMs > 0 ? `${log.latencyMs}ms` : '—'}
-                      </td>
-                      <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            log.type === 'error'
-                              ? 'bg-error-container text-on-error-container'
-                              : 'bg-secondary-container text-on-secondary-container'
-                          }`}
-                        >
-                          {log.type === 'error' ? 'Lỗi' : 'OK'}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </div>
-
-        <div className="xl:col-span-4 rounded-2xl bg-surface-container-lowest p-5 sm:p-6 border border-surface-container-high/50 shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center gap-2 border-b border-surface-container-high/50 pb-3">
-              <span className="material-symbols-outlined text-primary text-[22px]">science</span>
-              <div>
-                <h3 className="font-bold text-base text-on-surface">
-                  Kiểm thử Phân tích Dinh dưỡng AI
-                </h3>
-                <p className="text-xs text-outline">
-                  Gọi POST /api/ai/recipe/parse-macros và ghi trực tiếp vào Nhật ký AI
-                </p>
-              </div>
+          {/* Filter controls: type + search + tags */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <div
+              className="inline-flex p-1 rounded-xl bg-surface-container-low border border-outline-variant shrink-0"
+              role="group"
+              aria-label="Lọc trạng thái log"
+            >
+              {TELEMETRY_TYPE_FILTERS.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setFilterType(t.id)}
+                  className={cn(
+                    'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer',
+                    filterType === t.id
+                      ? 'bg-primary text-[#203b2c] font-bold'
+                      : 'text-on-surface/70 hover:text-on-surface'
+                  )}
+                >
+                  {t.label}
+                </button>
+              ))}
             </div>
 
-            <div className="mt-4 space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-on-surface mb-1">
-                  Nhập danh sách nguyên liệu kèm định lượng:
-                </label>
-                <textarea
-                  rows={3}
-                  value={recipeInput}
-                  onChange={(e) => setRecipeInput(e.target.value)}
-                  className="w-full p-3 rounded-xl bg-surface-container-low border border-surface-container-high/60 text-xs text-on-surface focus:outline-none focus:ring-1 focus:ring-primary font-mono"
-                />
-              </div>
-
-              <div className="flex justify-end">
+            <div className="relative flex-1">
+              <Search
+                className="w-3.5 h-3.5 text-on-surface/45 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={logSearch}
+                onChange={(e) => setLogSearch(e.target.value)}
+                placeholder="Tìm theo tag, thông điệp, thời gian..."
+                className="w-full h-8 pl-8 pr-7 rounded-xl bg-surface-container-low border border-outline-variant text-xs text-on-surface placeholder:text-on-surface/40 focus:outline-none focus:border-[#b9d899]"
+              />
+              {logSearch && (
                 <button
                   type="button"
-                  disabled={isCalculating}
-                  onClick={handleRunPlayground}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary font-bold text-xs hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
+                  onClick={() => setLogSearch('')}
+                  aria-label="Xóa tìm kiếm nhật ký"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface cursor-pointer"
                 >
-                  {isCalculating && (
-                    <span className="material-symbols-outlined text-[16px] animate-spin">
-                      progress_activity
-                    </span>
-                  )}
-                  <span>{isCalculating ? 'Đang phân tích...' : 'Chạy phân tích & ghi log'}</span>
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
-              </div>
-
-              {analysisError && (
-                <div className="p-3 rounded-xl bg-error-container/40 border border-error/20 text-error text-xs font-medium">
-                  {analysisError}
-                </div>
-              )}
-
-              {analysisOutput && (
-                <div className="p-4 rounded-xl bg-surface-container-low border border-surface-container-high/50 space-y-2 text-xs">
-                  {!analysisOutput.analyzed ? (
-                    <div className="text-amber-700 font-medium space-y-1">
-                      <p className="font-bold">Không thể phân tích tự động nguyên liệu này</p>
-                      <p className="text-[11px]">
-                        Không tìm thấy nguyên liệu tương ứng trong CSDL và khóa Gemini chưa được bật trên Backend.
-                      </p>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="flex items-center justify-between pb-1 border-b border-surface-container-high/40">
-                        <span className="font-bold text-primary uppercase">
-                          Nguồn: {analysisOutput.source === 'gemini' ? 'Gemini AI' : 'PostgreSQL Ingredients'}
-                        </span>
-                        <span className="font-mono text-xs font-bold text-on-surface">
-                          {analysisOutput.calories} kcal
-                        </span>
-                      </div>
-                      <div className="space-y-1.5 pt-1 text-[11px]">
-                        <div className="flex justify-between">
-                          <span className="text-outline">Đạm thực vật:</span>
-                          <span className="font-semibold text-on-surface">{analysisOutput.protein}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-outline">Carbs / Chất béo:</span>
-                          <span className="font-semibold text-on-surface">
-                            {analysisOutput.carbs} / {analysisOutput.fat}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-outline">Vitamin B12 / Sắt:</span>
-                          <span className="font-semibold text-secondary">
-                            {analysisOutput.b12Percent} • {analysisOutput.ironPercent}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-outline">Độ thuần chay:</span>
-                          <span className="font-bold text-primary">{analysisOutput.veganPurity}</span>
-                        </div>
-                        <div className="p-2 rounded bg-surface-container text-outline font-medium mt-1">
-                          Dị ứng: {analysisOutput.allergenAlert}
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </div>
               )}
             </div>
           </div>
-        </div>
+
+          {uniqueTags.length > 1 && (
+            <div className="flex flex-wrap gap-1.5 text-[11px] font-mono">
+              {uniqueTags.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setFilterTag(tag)}
+                  className={cn(
+                    'px-2 py-0.5 rounded-md border transition-colors cursor-pointer',
+                    filterTag === tag
+                      ? 'bg-[#b9d899] text-[#111a15] border-[#b9d899] font-bold'
+                      : 'bg-surface-container-low text-on-surface/70 border-outline-variant hover:bg-surface-container-low'
+                  )}
+                >
+                  {tag}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="space-y-1.5 font-mono text-xs max-h-[380px] overflow-y-auto pr-1">
+            {filteredLogs.length === 0 ? (
+              <div className="py-12 text-center text-on-surface-variant text-xs">
+                Không có bản ghi telemetry phù hợp bộ lọc.
+              </div>
+            ) : (
+              filteredLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="p-2.5 rounded-xl bg-surface-container-low border border-outline-variant flex items-baseline justify-between gap-2.5"
+                >
+                  <div className="flex items-baseline gap-2 min-w-0">
+                    <span className="text-on-surface/45 text-[11px] shrink-0 tabular-nums">
+                      [{log.timestamp}]
+                    </span>
+                    <span
+                      className={cn(
+                        'text-[11px] font-bold shrink-0',
+                        log.type === 'error' ? 'text-[#efab88]' : 'text-primary'
+                      )}
+                    >
+                      {log.tag}:
+                    </span>
+                    <span className="text-on-surface text-xs break-words">
+                      {log.querySummary || log.message}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-on-surface-variant shrink-0 tabular-nums">
+                    {log.latencyMs}ms
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+
+        {/* Nutrition Macro Parser Sandbox */}
+        <section className="xl:col-span-5 min-w-0 va-surface p-4 sm:p-5 flex flex-col gap-3">
+          <div className="flex items-start gap-2.5 pb-3 border-b border-outline-variant">
+            <div className="w-9 h-9 rounded-xl bg-surface-container-low border border-outline-variant flex items-center justify-center text-primary shrink-0">
+              <FlaskConical className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="font-editorial text-base font-semibold text-on-surface">
+                Kiểm thử tính dinh dưỡng
+              </h2>
+              <p className="text-xs text-on-surface-variant">
+                Đối chiếu nguyên liệu và định lượng trước khi duyệt công thức.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleRunPlayground} className="space-y-3">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="ai-macro-input"
+                className="block text-xs font-semibold text-on-surface"
+              >
+                Văn bản nguyên liệu kèm định lượng
+              </label>
+              <textarea
+                id="ai-macro-input"
+                rows={3}
+                value={recipeInput}
+                onChange={(e) => setRecipeInput(e.target.value)}
+                placeholder="VD: 200g đậu hũ non, 100g nấm bào ngư, 50g hạt điều"
+                className="w-full p-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-xs text-on-surface font-mono focus:outline-none focus:border-primary"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setRecipeInput('150g đậu phụ, 120g bông cải xanh, 80g gạo lứt');
+                  setAnalysisError('');
+                }}
+                className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+              >
+                Điền mẫu thử
+              </button>
+              <button
+                type="submit"
+                disabled={isCalculating}
+                className="h-9 px-4 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {isCalculating && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                )}
+                <span>{isCalculating ? 'Đang phân tích...' : 'Phân tích Macro'}</span>
+              </button>
+            </div>
+          </form>
+
+          {analysisError && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-error-container border border-error/25 text-on-error-container text-xs font-medium"
+            >
+              {analysisError}
+            </div>
+          )}
+
+          {analysisOutput ? (
+            <div className="p-4 rounded-2xl bg-surface-container-low/60 border border-outline-variant space-y-3 text-xs">
+              {!analysisOutput.analyzed ? (
+                <EmptyState
+                  title="Không khớp được nguyên liệu"
+                  description="Không tìm thấy nguyên liệu tương ứng trong CSDL hoặc dịch vụ LLM chưa phản hồi."
+                />
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-outline-variant">
+                    <StatusPill
+                      status="active"
+                      label={
+                        analysisOutput.source === 'gemini'
+                          ? 'Nguồn: Gemini AI + DB'
+                          : 'Nguồn: PostgreSQL Ingredients'
+                      }
+                      size="xs"
+                    />
+                    <span className="font-mono text-base font-bold text-primary tabular-nums">
+                      {formatVnNumber(analysisOutput.calories)} kcal
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-center font-mono tabular-nums">
+                    <div className="p-2 rounded-xl bg-surface border border-outline-variant">
+                      <span className="text-[10px] text-on-surface-variant font-sans block">
+                        Đạm
+                      </span>
+                      <strong className="text-xs text-on-surface">
+                        {analysisOutput.protein}
+                      </strong>
+                    </div>
+                    <div className="p-2 rounded-xl bg-surface border border-outline-variant">
+                      <span className="text-[10px] text-on-surface-variant font-sans block">
+                        Carbs
+                      </span>
+                      <strong className="text-xs text-on-surface">
+                        {analysisOutput.carbs}
+                      </strong>
+                    </div>
+                    <div className="p-2 rounded-xl bg-surface border border-outline-variant">
+                      <span className="text-[10px] text-on-surface-variant font-sans block">
+                        Chất béo
+                      </span>
+                      <strong className="text-xs text-on-surface">
+                        {analysisOutput.fat}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 text-[11px]">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-on-surface-variant">Vitamin B12:</span>
+                      <strong className="font-mono text-on-surface text-right">
+                        {analysisOutput.b12Percent}
+                      </strong>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-on-surface-variant">Sắt (Iron):</span>
+                      <strong className="font-mono text-on-surface text-right">
+                        {analysisOutput.ironPercent}
+                      </strong>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-on-surface-variant">Đánh giá hấp thu:</span>
+                      <span className="font-medium text-on-surface text-right">
+                        {analysisOutput.absorptionRating}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-on-surface-variant">Độ thuần chay:</span>
+                      <strong className="text-primary text-right">
+                        {analysisOutput.veganPurity}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-surface border border-outline-variant text-[11px] text-on-surface-variant">
+                    <strong className="text-on-surface">Cảnh báo dị ứng:</strong>{' '}
+                    {analysisOutput.allergenAlert}
+                  </div>
+
+                  {Array.isArray(analysisOutput.matchedIngredients) &&
+                    analysisOutput.matchedIngredients.length > 0 && (
+                      <div className="space-y-1.5">
+                        <span className="text-[11px] font-semibold text-on-surface-variant block">
+                          Nguyên liệu đã khớp ({analysisOutput.matchedIngredients.length}):
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {analysisOutput.matchedIngredients.map((ing, idx) => (
+                            <span
+                              key={idx}
+                              className="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-medium"
+                            >
+                              {ing}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="p-4 rounded-2xl bg-surface-container-low/40 border border-dashed border-outline-variant text-xs text-on-surface-variant text-center">
+              Nhập danh sách nguyên liệu rồi nhấn <b>Phân tích Macro</b> để kiểm tra bộ phân giải dinh dưỡng.
+            </div>
+          )}
+        </section>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, Text, StyleSheet, ActivityIndicator } from 'react-native';
-import { c, font, r } from '../../styles/theme';
+import { c, font, r, type } from '../../styles/theme';
 
 const VARIANTS = {
   primary: { bg: c.primary, ink: c.surfaceElevated, border: 'transparent', ripple: 'rgba(255,255,255,0.16)' },
@@ -15,6 +15,7 @@ const VARIANTS = {
 
 export function Button({
   title,
+  accessibilityLabel = title,
   onPress,
   variant = 'primary',
   size = 'md',
@@ -29,7 +30,7 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ busy: loading, disabled: disabled || loading }}
       disabled={disabled || loading}
       onPress={onPress}
@@ -54,7 +55,7 @@ export function Button({
       ) : (
         <>
           {Icon ? <Icon size={compact ? 15 : 17} color={tone.ink} strokeWidth={1.9} /> : null}
-          <Text style={[s.label, compact && s.labelSm, { color: tone.ink }]}>
+          <Text textBreakStrategy="simple" style={[s.label, compact && s.labelSm, { color: tone.ink }]}>
             {title}
           </Text>
           {TrailingIcon ? <TrailingIcon size={compact ? 14 : 16} color={tone.ink} strokeWidth={1.9} /> : null}
@@ -77,7 +78,7 @@ const s = StyleSheet.create({
     overflow: 'hidden',
   },
   sm: {
-    minHeight: 36,
+    minHeight: 40,
     paddingVertical: 6,
     paddingHorizontal: 13,
     borderRadius: r.pill,
@@ -87,16 +88,15 @@ const s = StyleSheet.create({
     borderRadius: r.pill,
   },
   label: {
+    ...type.control,
     fontFamily: font.semi,
-    fontSize: 14,
-    lineHeight: 20,
     includeFontPadding: false,
     textAlign: 'center',
     flexShrink: 1,
   },
   labelSm: {
-    fontSize: 12.5,
-    lineHeight: 17,
+    ...type.caption,
+    fontFamily: font.semi,
   },
   pressed: {
     opacity: 0.86,

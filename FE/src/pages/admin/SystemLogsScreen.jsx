@@ -1,303 +1,395 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Download, Eye, RefreshCw } from 'lucide-react';
 import { logsApi } from '../../api';
 import { exportToCsv } from '../../utils/exportUtils';
+import { cn } from '../../utils/adminHelpers';
+import {
+  AdminPageHeader,
+  ApiErrorBanner,
+  AvatarBadge,
+  DataTable,
+  Drawer,
+  FilterToolbar,
+  PaginationBar,
+  SectionSwitch,
+  StatusPill,
+  ActionIcon,
+} from '../../components/admin/AdminPrimitives';
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 15;
+
+const BASE_LOG_CHIPS = [
+  { id: 'all', label: 'Tất cả' },
+  { id: 'auth', label: 'Xác thực' },
+  { id: 'user_management', label: 'Tài khoản' },
+  { id: 'role_management', label: 'Phân quyền' },
+  { id: 'moderation', label: 'Kiểm duyệt' },
+  { id: 'system', label: 'Hệ thống' },
+  { id: 'ai', label: 'AI' },
+];
+
+const LOG_TYPE_TONE = {
+  auth: 'active',
+  user_management: 'pending',
+  role_management: 'retraining',
+  moderation: 'pending_review',
+  ai: 'published',
+  error: 'error',
+  system: 'draft',
+};
 
 export const SystemLogsScreen = () => {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [logType, setLogType] = useState('ALL');
+  const [logType, setLogType] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedLog, setSelectedLog] = useState(null);
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
+  const requestSequence = useRef(0);
+  const [knownExtraTypes, setKnownExtraTypes] = useState([]);
 
-  const fetchLogs = async (type = logType, search = searchQuery, targetPage = page) => {
+  const fetchLogs = useCallback(async (type = logType, search = searchQuery, targetPage = page) => {
+    const request = ++requestSequence.current;
     try {
       setLoading(true);
       setError('');
+      const apiType = !type || type === 'all' ? 'ALL' : type;
       const data = await logsApi.getPagedSystemLogs({
-        type,
-        search,
+        type: apiType,
+        search: search.trim(),
         page: targetPage,
         pageSize: PAGE_SIZE,
+      }).catch(async (err) => {
+        if (err.status !== 404) throw err;
+        const older = await logsApi.getSystemLogs({ type: apiType, search: search.trim(), limit: 100 });
+        const entries = Array.isArray(older) ? older : [];
+        return {
+          items: entries.slice((targetPage - 1) * PAGE_SIZE, targetPage * PAGE_SIZE),
+          totalCount: entries.length,
+        };
       });
-      const items = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : [];
-      const count = typeof data?.totalCount === 'number' ? data.totalCount : items.length;
-      const pages = Math.max(1, typeof data?.totalPages === 'number' ? data.totalPages : Math.ceil(count / PAGE_SIZE) || 1);
-      setLogs(items);
-      setTotalCount(count);
-      setTotalPages(pages);
-      if (targetPage > pages) setPage(pages);
+      if (request !== requestSequence.current) return;
+      const list = Array.isArray(data?.items) ? data.items : [];
+      setLogs(list);
+      setTotalCount(data?.totalCount ?? list.length);
+
+      if (apiType === 'ALL') {
+        const baseIds = new Set(BASE_LOG_CHIPS.map((c) => c.id));
+        const extras = Array.from(
+          new Set(
+            list
+              .map((l) => String(l.logType || '').trim().toLowerCase())
+              .filter((t) => t && !baseIds.has(t))
+          )
+        );
+        setKnownExtraTypes((known) => [...new Set([...known, ...extras])]);
+      }
     } catch (err) {
-      setError(err.message || 'Không thể tải nhật ký kiểm toán hệ thống.');
+      if (request === requestSequence.current) setError(err.message || 'Không thể tải nhật ký kiểm toán hệ thống.');
     } finally {
-      setLoading(false);
+      if (request === requestSequence.current) setLoading(false);
     }
-  };
+  }, [logType, searchQuery, page]);
 
   useEffect(() => {
-    fetchLogs(logType, searchQuery, page);
-  }, [logType, page]);
+    const timer = setTimeout(() => {
+      fetchLogs(logType, searchQuery);
+    }, 200);
+    return () => { clearTimeout(timer); requestSequence.current++; };
+  }, [logType, searchQuery, fetchLogs]);
 
-  const handleSelectLogType = (nextType) => {
-    setPage(1);
-    setLogType(nextType);
-  };
+  const filterChips = useMemo(() => {
+    if (knownExtraTypes.length === 0) return BASE_LOG_CHIPS;
+    return [
+      ...BASE_LOG_CHIPS,
+      ...knownExtraTypes.map((t) => ({ id: t, label: t })),
+    ];
+  }, [knownExtraTypes]);
 
   const handleExportCsv = async () => {
+    if (logs.length === 0) return;
+    let entries;
     try {
-      const allData = await logsApi.getSystemLogs({ type: logType, search: searchQuery, limit: 500 });
-      exportToCsv(
-        'veggieai-system-logs',
-        [
-          { key: 'id', label: 'ID' },
-          { key: 'createdAt', label: 'Thời gian' },
-          { key: 'userName', label: 'Người thực hiện' },
-          { key: 'userEmail', label: 'Email' },
-          { key: 'logType', label: 'Phân loại' },
-          { key: 'action', label: 'Hành động' },
-          { key: 'target', label: 'Đối tượng' },
-          { key: 'details', label: 'Chi tiết' },
-        ],
-        Array.isArray(allData) && allData.length > 0 ? allData : logs
-      );
+      entries = await logsApi.getSystemLogs({ type: logType === 'all' ? 'ALL' : logType, search: searchQuery.trim(), limit: 500 });
     } catch (err) {
-      setError(err.message || 'Không thể xuất file CSV.');
+      setError(err.message || 'Không thể xuất nhật ký.');
+      return;
     }
+    exportToCsv(
+      'veggieai-system-logs',
+      [
+        { key: 'id', label: 'ID' },
+        { key: 'createdAt', label: 'Thời gian' },
+        { key: 'userName', label: 'Người thực hiện' },
+        { key: 'userEmail', label: 'Email' },
+        { key: 'logType', label: 'Phân loại' },
+        { key: 'action', label: 'Hành động' },
+        { key: 'target', label: 'Đối tượng' },
+        { key: 'details', label: 'Chi tiết' },
+      ],
+      entries
+    );
   };
 
-  const getLogTypeBadge = (type) => {
-    switch (type) {
-      case 'auth':
-        return 'bg-primary/10 text-primary border-primary/20';
-      case 'user_management':
-        return 'bg-secondary/10 text-secondary border-secondary/20';
-      case 'role_management':
-        return 'bg-tertiary/10 text-tertiary border-tertiary/20';
-      case 'moderation':
-        return 'bg-amber-500/10 text-amber-700 border-amber-500/20';
-      case 'error':
-        return 'bg-error-container text-on-error-container border-error/20';
-      default:
-        return 'bg-surface-container-high text-on-surface-variant border-transparent';
-    }
-  };
+  const columns = useMemo(
+    () => [
+      {
+        key: 'createdAt',
+        label: 'Thời gian',
+        render: (log) => (
+          <div className="font-mono whitespace-nowrap tabular-nums">
+            <p className="text-xs font-semibold text-on-surface">
+              {log.timeAgo || log.createdAt}
+            </p>
+            <p className="text-[11px] text-on-surface-variant">{log.createdAt}</p>
+          </div>
+        ),
+      },
+      {
+        key: 'userName',
+        label: 'Người thực hiện',
+        render: (log) => (
+          <div className="flex items-center gap-2.5 min-w-[160px]">
+            <AvatarBadge name={log.userName || 'Hệ thống'} size="sm" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-on-surface truncate">
+                {log.userName || 'Hệ thống'}
+              </p>
+              {log.userEmail && (
+                <p className="text-[11px] font-mono text-on-surface-variant truncate">
+                  {log.userEmail}
+                </p>
+              )}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'logType',
+        label: 'Phân loại',
+        render: (log) => {
+          const t = String(log.logType || 'system').toLowerCase();
+          return (
+            <StatusPill
+              status={LOG_TYPE_TONE[t] || 'draft'}
+              label={log.logType || 'system'}
+              size="xs"
+            />
+          );
+        },
+      },
+      {
+        key: 'action',
+        label: 'Hành động',
+        render: (log) => (
+          <span className="text-xs font-semibold text-on-surface">
+            {log.action}
+          </span>
+        ),
+      },
+      {
+        key: 'target',
+        label: 'Đối tượng',
+        render: (log) => (
+          <span className="text-xs font-mono text-primary">
+            {log.target || '—'}
+          </span>
+        ),
+      },
+      {
+        key: 'details',
+        label: 'Chi tiết',
+        render: (log) => (
+          <span className="text-xs text-on-surface-variant line-clamp-2 max-w-md">
+            {log.details || '—'}
+          </span>
+        ),
+      },
+      {
+        key: 'inspect',
+        label: '',
+        align: 'right',
+        render: (log) => (
+          <ActionIcon
+            icon={<Eye className="w-4 h-4" aria-hidden="true" />}
+            label="Xem chi tiết log"
+            tone="primary"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelectedLog(log);
+            }}
+          />
+        ),
+      },
+    ],
+    []
+  );
 
   return (
-    <div className="flex flex-col w-full gap-space-lg">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-primary text-xs font-bold uppercase tracking-wider">
-            <span className="material-symbols-outlined text-[16px]">receipt_long</span>
-            <span>Kiểm toán Bảo mật • SuperAdmin</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight mt-1">
-            Nhật ký Hệ thống (System Logs)
-          </h1>
-          <p className="text-xs sm:text-sm text-on-surface-variant font-medium">
-            Theo dõi toàn bộ lịch sử xác thực, phân quyền, cấu hình và thao tác quản trị trên PostgreSQL.
-          </p>
-        </div>
+    <div className="space-y-6">
+      <AdminPageHeader
+        title="Nhật ký hệ thống"
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => fetchLogs(logType, searchQuery)}
+              disabled={loading}
+              className="h-9 px-3.5 rounded-xl border border-outline-variant bg-surface hover:bg-surface-container-low text-on-surface text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw
+                className={cn('w-3.5 h-3.5', loading && 'animate-spin')}
+                aria-hidden="true"
+              />
+              <span>Làm mới</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={logs.length === 0}
+              className="h-9 px-3.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Xuất CSV</span>
+            </button>
+          </>
+        }
+      />
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => fetchLogs(logType, searchQuery, page)}
-            disabled={loading}
-            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface text-xs font-bold cursor-pointer"
-          >
-            <span className={`material-symbols-outlined text-[16px] ${loading ? 'animate-spin' : ''}`}>
-              refresh
-            </span>
-            <span>Làm mới</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            disabled={logs.length === 0}
-            className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-bold shadow-xs hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px]">download</span>
-            <span>Xuất CSV</span>
-          </button>
-        </div>
-      </div>
+      <ApiErrorBanner
+        error={error}
+        onDismiss={() => setError('')}
+        onRetry={() => fetchLogs(logType, searchQuery)}
+      />
 
-      {error && (
-        <div className="p-3.5 rounded-xl bg-error-container/40 border border-error/30 text-error text-xs font-semibold">
-          {error}
-        </div>
+      <SectionSwitch
+        label="Loại nhật ký"
+        items={filterChips}
+        selected={logType}
+        onSelect={(value) => { setLogType(value); setPage(1); }}
+      />
+      <FilterToolbar
+        search={searchQuery}
+        onSearchChange={(value) => { setSearchQuery(value); setPage(1); }}
+        searchPlaceholder="Tìm hoạt động hoặc đối tượng"
+        resultCount={!loading && !error ? totalCount : undefined}
+        onReset={() => {
+          setSearchQuery('');
+          setLogType('all');
+          setPage(1);
+        }}
+      />
+
+      <DataTable
+        columns={columns}
+        rows={logs}
+        keyField="id"
+        loading={loading}
+        onRowClick={(log) => setSelectedLog(log)}
+        emptyTitle="Chưa có bản ghi nhật ký phù hợp"
+        emptyDescription="Thử đổi từ khóa hoặc loại nhật ký."
+      />
+
+      {totalCount > PAGE_SIZE && (
+        <PaginationBar page={page} pageSize={PAGE_SIZE} totalCount={totalCount} onPageChange={setPage} />
       )}
 
-      <div className="p-4 rounded-xl bg-surface-container-lowest border border-surface-container-high/40 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (page !== 1) {
-              setPage(1);
-            } else {
-              fetchLogs(logType, searchQuery, 1);
-            }
-          }}
-          className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]"
-        >
-          <div className="relative flex-1 min-w-[200px]">
-            <span className="material-symbols-outlined absolute left-3 top-2.5 text-outline text-[18px]">
-              search
-            </span>
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm hành động, đối tượng, chi tiết..."
-              className="w-full h-9 pl-9 pr-3 rounded-lg bg-surface-container-low text-xs text-on-surface border border-surface-container-high/50 focus:outline-none focus:ring-1 focus:ring-primary"
+      {/* Log Detail Drawer */}
+      <Drawer
+        isOpen={Boolean(selectedLog)}
+        onClose={() => setSelectedLog(null)}
+        title={selectedLog?.action || 'Chi tiết Nhật ký'}
+        subtitle={
+          selectedLog
+            ? `ID #${selectedLog.id} • ${selectedLog.createdAt}`
+            : ''
+        }
+        headerBadge={
+          selectedLog ? (
+            <StatusPill
+              status={
+                LOG_TYPE_TONE[String(selectedLog.logType || '').toLowerCase()] ||
+                'draft'
+              }
+              label={selectedLog.logType}
+              size="xs"
             />
-          </div>
+          ) : null
+        }
+        footer={
           <button
-            type="submit"
-            className="h-9 px-3.5 rounded-lg bg-primary text-on-primary text-xs font-bold cursor-pointer"
+            type="button"
+            onClick={() => setSelectedLog(null)}
+            className="h-9 px-4 rounded-xl border border-outline-variant bg-surface hover:bg-surface-container text-xs font-semibold text-on-surface cursor-pointer"
           >
-            Tìm
+            Đóng
           </button>
-        </form>
+        }
+      >
+        {selectedLog && (
+          <div className="space-y-4 text-xs">
+            <div className="p-4 rounded-2xl bg-surface-container-low border border-outline-variant flex items-center gap-3">
+              <AvatarBadge
+                name={selectedLog.userName || 'Hệ thống'}
+                size="lg"
+              />
+              <div className="min-w-0">
+                <p className="text-[11px] uppercase tracking-wider font-semibold text-on-surface-variant">
+                  Tài khoản thực hiện
+                </p>
+                <p className="text-sm font-bold text-on-surface truncate">
+                  {selectedLog.userName || 'Hệ thống'}
+                </p>
+                <p className="text-xs font-mono text-on-surface-variant truncate">
+                  {selectedLog.userEmail || 'Không có email liên kết'}
+                </p>
+              </div>
+            </div>
 
-        <div className="flex flex-wrap items-center gap-1">
-          {[
-            { id: 'ALL', label: 'Tất cả' },
-            { id: 'auth', label: 'Xác thực' },
-            { id: 'user_management', label: 'Tài khoản' },
-            { id: 'role_management', label: 'Phân quyền' },
-            { id: 'system', label: 'Hệ thống' },
-            { id: 'moderation', label: 'Kiểm duyệt' },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => handleSelectLogType(item.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                logType === item.id
-                  ? 'bg-primary text-on-primary'
-                  : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="rounded-2xl bg-surface-container-lowest border border-surface-container-high/40 shadow-xs overflow-hidden">
-        {loading ? (
-          <div className="py-12 text-center text-xs text-outline">Đang tải nhật ký kiểm toán...</div>
-        ) : logs.length === 0 ? (
-          <div className="py-12 text-center text-xs text-outline space-y-2">
-            <span className="material-symbols-outlined text-[32px] block opacity-50">inbox</span>
-            <p>Chưa có bản ghi nhật ký phù hợp với bộ lọc hiện tại.</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-surface-container-high/40 bg-surface-container-low/50 text-outline uppercase font-semibold">
-                  <th className="py-3 px-4">Thời gian</th>
-                  <th className="py-3 px-4">Người thực hiện</th>
-                  <th className="py-3 px-4">Loại</th>
-                  <th className="py-3 px-4">Hành động</th>
-                  <th className="py-3 px-4">Đối tượng</th>
-                  <th className="py-3 px-4">Chi tiết</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-container-high/30">
-                {logs.map((log) => (
-                  <tr key={log.id} className="hover:bg-surface-container-low/40">
-                    <td className="py-3.5 px-4 font-mono text-outline whitespace-nowrap">
-                      <div>{log.timeAgo || log.createdAt}</div>
-                      <div className="text-[10px] opacity-70">{log.createdAt}</div>
-                    </td>
-                    <td className="py-3.5 px-4 font-bold text-on-surface whitespace-nowrap">
-                      <div>{log.userName || 'Hệ thống'}</div>
-                      {log.userEmail && (
-                        <div className="text-[10px] font-mono text-outline font-normal">
-                          {log.userEmail}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <span
-                        className={`px-2 py-0.5 rounded border text-[11px] font-bold ${getLogTypeBadge(
-                          log.logType
-                        )}`}
-                      >
-                        {log.logType}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 font-bold text-on-surface">{log.action}</td>
-                    <td className="py-3.5 px-4 font-semibold text-secondary">{log.target || '—'}</td>
-                    <td className="py-3.5 px-4 text-on-surface-variant max-w-md">{log.details || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {!loading && totalCount > 0 && (
-          <div className="px-4 py-3 border-t border-surface-container-high/40 bg-surface-container-low/40 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <span className="text-outline font-medium">
-              Hiển thị <b>{(page - 1) * PAGE_SIZE + 1}</b>–<b>{Math.min(page * PAGE_SIZE, totalCount)}</b> /{' '}
-              <b>{totalCount.toLocaleString('vi-VN')}</b> nhật ký (10 dòng/trang)
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1.5 rounded-lg border border-surface-container-high bg-surface-container-lowest font-semibold text-on-surface hover:bg-surface-container disabled:opacity-40 cursor-pointer"
-              >
-                Trang trước
-              </button>
-              {Array.from({ length: totalPages }, (_, idx) => idx + 1)
-                .filter((pNum) => pNum === 1 || pNum === totalPages || Math.abs(pNum - page) <= 1)
-                .reduce((acc, pNum, idx, arr) => {
-                  if (idx > 0 && pNum - arr[idx - 1] > 1) acc.push(`gap-${pNum}`);
-                  acc.push(pNum);
-                  return acc;
-                }, [])
-                .map((token) =>
-                  typeof token === 'string' ? (
-                    <span key={token} className="px-1.5 text-outline">
-                      …
-                    </span>
-                  ) : (
-                    <button
-                      key={token}
-                      type="button"
-                      onClick={() => setPage(token)}
-                      className={`min-w-8 h-8 px-2 rounded-lg font-mono font-bold transition-colors cursor-pointer ${
-                        token === page
-                          ? 'bg-primary text-on-primary'
-                          : 'bg-surface-container-lowest border border-surface-container-high text-on-surface hover:bg-surface-container'
-                      }`}
-                    >
-                      {token}
-                    </button>
-                  )
-                )}
-              <button
-                type="button"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="px-3 py-1.5 rounded-lg border border-surface-container-high bg-surface-container-lowest font-semibold text-on-surface hover:bg-surface-container disabled:opacity-40 cursor-pointer"
-              >
-                Trang sau
-              </button>
+            <div className="rounded-2xl border border-outline-variant divide-y divide-outline-variant/60">
+              <div className="p-3.5 flex items-center justify-between gap-3">
+                <span className="text-on-surface-variant font-medium">Mã Log</span>
+                <span className="font-mono font-bold text-on-surface tabular-nums">
+                  #{selectedLog.id}
+                </span>
+              </div>
+              <div className="p-3.5 flex items-center justify-between gap-3">
+                <span className="text-on-surface-variant font-medium">Thời điểm (UTC)</span>
+                <span className="font-mono text-on-surface tabular-nums">
+                  {selectedLog.createdAt} ({selectedLog.timeAgo})
+                </span>
+              </div>
+              <div className="p-3.5 flex items-center justify-between gap-3">
+                <span className="text-on-surface-variant font-medium">Phân loại</span>
+                <StatusPill
+                  status={
+                    LOG_TYPE_TONE[String(selectedLog.logType || '').toLowerCase()] ||
+                    'draft'
+                  }
+                  label={selectedLog.logType}
+                  size="xs"
+                />
+              </div>
+              <div className="p-3.5 space-y-1">
+                <span className="text-on-surface-variant font-medium block">Đối tượng</span>
+                <p className="font-mono font-semibold text-primary break-all">
+                  {selectedLog.target || '—'}
+                </p>
+              </div>
+              <div className="p-3.5 space-y-1">
+                <span className="text-on-surface-variant font-medium block">
+                  Nội dung chi tiết
+                </span>
+                <p className="text-on-surface leading-relaxed whitespace-pre-wrap break-words">
+                  {selectedLog.details || 'Không có thông tin bổ sung.'}
+                </p>
+              </div>
             </div>
           </div>
         )}
-      </div>
+      </Drawer>
     </div>
   );
 };

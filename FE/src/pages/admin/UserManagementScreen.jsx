@@ -1,782 +1,768 @@
-import React, { useState, useEffect } from 'react';
-import { usersApi, getRoleDisplayLabel } from '../../api';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  Download,
+  Lock,
+  MoreHorizontal,
+  Trash2,
+  Unlock,
+  UserPlus,
+  RefreshCw,
+} from 'lucide-react';
+import { usersApi, getRoleDisplayLabel, normalizeRole } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import { exportToCsv } from '../../utils/exportUtils';
-import { useDialog } from '../../components/ui/DialogProvider';
+import {
+  AdminPageHeader,
+  FilterToolbar,
+  DataTable,
+  PaginationBar,
+  Drawer,
+  Modal,
+  ConfirmDialog,
+  StatusPill,
+  AvatarBadge,
+  ApiErrorBanner,
+  ToastBanner,
+  ActionIcon,
+} from '../../components/admin/AdminPrimitives';
+import { formatVnNumber } from '../../utils/adminHelpers';
+
+const ACCOUNT_PAGE_SIZE = 20;
+
+const getStatusLabel = (status) => {
+  const s = String(status || '').toLowerCase();
+  if (s === 'active') return 'Hoạt động';
+  if (s === 'locked' || s === 'suspended') return 'Đã khóa';
+  if (s === 'pending') return 'Chờ xác thực OTP';
+  return status || '—';
+};
 
 export const UserManagementScreen = ({ mode = 'users' }) => {
-  const { isSuperAdmin, isMod, hasPermission, currentUser } = useAuth();
-  const { confirm } = useDialog();
+  const { isSuperAdmin, hasPermission, currentUser } = useAuth();
   const isModManagement = mode === 'mods';
   const canWriteUsers = isSuperAdmin || hasPermission('usr_write');
-  const canModManageUsers = !isModManagement && isMod && (canWriteUsers || hasPermission('usr_read'));
+  const canCreateAccount = isSuperAdmin || (!isModManagement && canWriteUsers);
 
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [toast, setToast] = useState(null);
+
   const [searchQuery, setSearchQuery] = useState('');
-  const [dietFilter, setDietFilter] = useState('all');
   const [roleFilter, setRoleFilter] = useState(isModManagement ? 'Mod' : 'all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
 
+  // Detail Drawer
   const [selectedUser, setSelectedUser] = useState(null);
-  const [userToEdit, setUserToEdit] = useState(null);
-  const [editUserName, setEditUserName] = useState('');
-  const [editUserDiet, setEditUserDiet] = useState('vegan');
-  const [editUserRole, setEditUserRole] = useState('User');
-  const [userToLock, setUserToLock] = useState(null);
-  const [lockReason, setLockReason] = useState('Vi phạm tiêu chuẩn cộng đồng VeggieAI');
-  const [isAddUserOpen, setIsAddUserOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [editingName, setEditingName] = useState(null);
+  const [nameError, setNameError] = useState('');
+  const [savingName, setSavingName] = useState(false);
 
-  // Create form state
+  // Lock Confirm / Reason Dialog
+  const [userToLock, setUserToLock] = useState(null);
+  const [lockError, setLockError] = useState('');
+  const [locking, setLocking] = useState(false);
+
+  // Unlock Confirm Dialog
+  const [userToUnlock, setUserToUnlock] = useState(null);
+  const [unlockError, setUnlockError] = useState('');
+
+  // Role Change Confirm Dialog
+  const [roleChangeTarget, setRoleChangeTarget] = useState(null); // { user, nextRole }
+  const [roleChangeError, setRoleChangeError] = useState('');
+  const [changingRole, setChangingRole] = useState(false);
+
+  // Delete Confirm Dialog
+  const [userToDelete, setUserToDelete] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
+  // Create User Modal
+  const [isAddUserOpen, setIsAddUserOpen] = useState(false);
   const [newUserName, setNewUserName] = useState('');
   const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserPassword, setNewUserPassword] = useState('');
-  const [newUserDiet, setNewUserDiet] = useState('vegan');
   const [newUserRole, setNewUserRole] = useState(isModManagement ? 'Mod' : 'User');
+  const [createError, setCreateError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     setRoleFilter(isModManagement ? 'Mod' : 'all');
     setNewUserRole(isModManagement ? 'Mod' : 'User');
   }, [isModManagement]);
 
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
       const data = await usersApi.getUsers(isModManagement ? { role: 'Mod' } : {});
-      setUsers(Array.isArray(data) ? data : []);
+      const next = Array.isArray(data) ? data : [];
+      setUsers(next);
+      setSelectedUser((current) => current ? next.find((user) => user.id === current.id) || null : null);
     } catch (err) {
       setError(err.message || 'Không thể tải danh sách tài khoản.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [isModManagement]);
 
   useEffect(() => {
     fetchUsers();
-  }, [isModManagement]);
+  }, [fetchUsers]);
 
-  const filteredUsers = users.filter((u) => {
-    if (isModManagement && u.role !== 'Mod') return false;
+  const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      (u.name || '').toLowerCase().includes(q) ||
-      (u.email || '').toLowerCase().includes(q) ||
-      String(u.id || '').toLowerCase().includes(q);
-    const matchesDiet = dietFilter === 'all' || u.dietType === dietFilter;
-    const matchesRole = roleFilter === 'all' || u.role === roleFilter;
-    const matchesStatus = statusFilter === 'all' || u.status === statusFilter;
-    return matchesSearch && matchesDiet && matchesRole && matchesStatus;
-  });
-
-  const handleToggleLock = async (user, reason = '') => {
-    const isLocked = user.status === 'locked' || user.status === 'suspended';
-    try {
-      setError('');
-      if (isLocked) {
-        await usersApi.unlockUser(user.id);
-      } else {
-        await usersApi.lockUser(user.id, reason);
-      }
-      await fetchUsers();
-    } catch (err) {
-      setError(err.message || 'Không thể thay đổi trạng thái khóa tài khoản.');
-    }
-  };
-
-  const handleDeleteUser = async (user) => {
-    const canDeleteTarget = isSuperAdmin || (canModManageUsers && user.role === 'User');
-    if (!canDeleteTarget) return;
-    const ok = await confirm({
-      title: 'Xóa vĩnh viễn tài khoản',
-      message: `Xóa vĩnh viễn tài khoản ${user.email}? Hành động này không thể hoàn tác.`,
-      confirmText: 'Xóa vĩnh viễn',
-      tone: 'danger',
-      icon: 'person_remove',
+    return users.filter((u) => {
+      const userRole = normalizeRole(u.role) || u.role;
+      if (isModManagement && userRole !== 'Mod') return false;
+      const matchesSearch =
+        !q ||
+        (u.name || '').toLowerCase().includes(q) ||
+        (u.email || '').toLowerCase().includes(q) ||
+        String(u.id || '').toLowerCase().includes(q);
+      const matchesRole = roleFilter === 'all' || userRole === roleFilter;
+      const uStatus = String(u.status || '').toLowerCase();
+      const matchesStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'locked'
+          ? uStatus === 'locked' || uStatus === 'suspended'
+          : uStatus === statusFilter);
+      return matchesSearch && matchesRole && matchesStatus;
     });
-    if (!ok) return;
-    try {
-      setError('');
-      await usersApi.deleteUser(user.id);
-      setUsers((prev) => prev.filter((u) => u.id !== user.id));
-    } catch (err) {
-      setError(err.message || 'Không thể xóa tài khoản.');
-    }
+  }, [users, isModManagement, searchQuery, roleFilter, statusFilter]);
+
+  const showSuccess = (message) => {
+    setToast({ message, tone: 'success' });
   };
 
-  const openEditUser = (user) => {
-    setUserToEdit(user);
-    setEditUserName(user.name || '');
-    setEditUserDiet(user.dietType === 'ovo-lacto' ? 'lacto-ovo' : user.dietType || 'vegan');
-    setEditUserRole(user.role || 'User');
-  };
-
-  const handleUpdateUser = async (e) => {
-    e.preventDefault();
-    if (!userToEdit) return;
-    const trimmedName = editUserName.trim();
-    if (trimmedName.length < 2) {
-      setError('Tên người dùng phải có tối thiểu 2 ký tự.');
-      return;
-    }
+  const handleConfirmLock = async (reason) => {
+    if (!userToLock) return;
     try {
-      setSubmitting(true);
-      setError('');
-      const payload = {
-        name: trimmedName,
-        dietType: editUserDiet,
-      };
-      const isSelf =
-        currentUser?.email && userToEdit.email?.toLowerCase() === currentUser.email.toLowerCase();
-      if (
-        isSuperAdmin &&
-        !isSelf &&
-        userToEdit.role !== 'SuperAdmin' &&
-        (editUserRole === 'User' || editUserRole === 'Mod')
-      ) {
-        payload.role = editUserRole;
-      }
-      await usersApi.updateUser(userToEdit.id, payload);
-      setUserToEdit(null);
+      setLocking(true);
+      setLockError('');
+      await usersApi.lockUser(userToLock.id, reason || '');
+      const targetEmail = userToLock.email;
+      setUserToLock(null);
       await fetchUsers();
+      showSuccess(`Đã khóa tài khoản ${targetEmail}.`);
     } catch (err) {
-      setError(err.message || 'Không thể cập nhật thông tin tài khoản.');
+      setLockError(err.message || 'Không thể khóa tài khoản.');
     } finally {
-      setSubmitting(false);
+      setLocking(false);
     }
+  };
+
+  const handleConfirmUnlock = async () => {
+    if (!userToUnlock) return;
+    try {
+      setLocking(true);
+      setUnlockError('');
+      await usersApi.unlockUser(userToUnlock.id);
+      const targetEmail = userToUnlock.email;
+      setUserToUnlock(null);
+      await fetchUsers();
+      showSuccess(`Đã mở khóa tài khoản ${targetEmail}.`);
+    } catch (err) {
+      setUnlockError(err.message || 'Không thể mở khóa tài khoản.');
+    } finally {
+      setLocking(false);
+    }
+  };
+
+  const handleConfirmRoleChange = async () => {
+    if (!roleChangeTarget || !isSuperAdmin) return;
+    const { user, nextRole } = roleChangeTarget;
+    try {
+      setChangingRole(true);
+      setRoleChangeError('');
+      await usersApi.updateUserRole(user.id, nextRole);
+      setRoleChangeTarget(null);
+      await fetchUsers();
+      showSuccess(`Đã cập nhật vai trò của ${user.email} sang ${nextRole}.`);
+    } catch (err) {
+      setRoleChangeError(err.message || 'Không thể cập nhật vai trò tài khoản.');
+    } finally {
+      setChangingRole(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!userToDelete || !canWriteUsers || (!isSuperAdmin && normalizeRole(userToDelete.role) !== 'User')) return;
+    try {
+      setDeleting(true);
+      setDeleteError('');
+      await usersApi.deleteUser(userToDelete.id);
+      const deletedEmail = userToDelete.email;
+      setUsers((prev) => prev.filter((u) => u.id !== userToDelete.id));
+      if (selectedUser?.id === userToDelete.id) setSelectedUser(null);
+      setUserToDelete(null);
+      showSuccess(`Đã xóa tài khoản ${deletedEmail}.`);
+    } catch (err) {
+      setDeleteError(err.message || 'Không thể xóa tài khoản.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleOpenCreateModal = () => {
+    setNewUserName('');
+    setNewUserEmail('');
+    setNewUserPassword('');
+    setNewUserRole(isModManagement ? 'Mod' : 'User');
+    setCreateError('');
+    setIsAddUserOpen(true);
   };
 
   const handleCreateUser = async (e) => {
     e.preventDefault();
-    if (!newUserName.trim() || !newUserEmail.trim() || newUserPassword.length < 6) {
-      setError('Vui lòng nhập đầy đủ họ tên, email và mật khẩu tối thiểu 6 ký tự.');
+    if (!canCreateAccount) return;
+    const trimmedName = newUserName.trim();
+    const trimmedEmail = newUserEmail.trim();
+    if (!trimmedName) {
+      setCreateError('Họ và tên không được để trống.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setCreateError('Địa chỉ email không đúng định dạng.');
+      return;
+    }
+    if (newUserPassword.length < 6) {
+      setCreateError('Mật khẩu khởi tạo phải có tối thiểu 6 ký tự.');
       return;
     }
 
     try {
       setSubmitting(true);
-      setError('');
+      setCreateError('');
       await usersApi.createUser({
-        name: newUserName.trim(),
-        email: newUserEmail.trim(),
+        name: trimmedName,
+        email: trimmedEmail,
         password: newUserPassword,
-        dietType: newUserDiet,
         role: isModManagement ? 'Mod' : isSuperAdmin ? newUserRole : 'User',
       });
-      setNewUserName('');
-      setNewUserEmail('');
-      setNewUserPassword('');
       setIsAddUserOpen(false);
       await fetchUsers();
+      showSuccess(`Đã tạo tài khoản ${trimmedEmail}.`);
     } catch (err) {
-      setError(err.message || 'Không thể tạo tài khoản mới.');
+      setCreateError(err.message || 'Không thể tạo tài khoản mới.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const totalCount = filteredUsers.length;
-  const activeCount = filteredUsers.filter((u) => u.status === 'active').length;
-  const lockedCount = filteredUsers.filter((u) => u.status !== 'active').length;
-  const veganCount = filteredUsers.filter((u) => u.dietType === 'vegan').length;
+  const handleExportCsv = () => {
+    exportToCsv(
+      isModManagement ? 'veggieai-mods' : 'veggieai-users',
+      [
+        { key: 'id', label: 'Mã TK' },
+        { key: 'name', label: 'Họ tên' },
+        { key: 'email', label: 'Email' },
+        { key: 'role', label: 'Vai trò' },
+        { key: 'status', label: 'Trạng thái', format: (v) => getStatusLabel(v) },
+        { key: 'joinedDate', label: 'Ngày tham gia' },
+      ],
+      filteredUsers
+    );
+  };
+
+  useEffect(() => setPage(1), [searchQuery, roleFilter, statusFilter]);
+  const accountTabs = [
+    { value: 'all', label: 'Tất cả', count: users.length },
+    { value: 'active', label: 'Hoạt động', count: users.filter((u) => u.status === 'active').length },
+    { value: 'pending', label: 'Chờ OTP', count: users.filter((u) => u.status === 'pending').length },
+    { value: 'locked', label: 'Đã khóa', count: users.filter((u) => ['locked', 'suspended'].includes(u.status)).length },
+  ];
+  const visiblePage = Math.min(page, Math.max(1, Math.ceil(filteredUsers.length / ACCOUNT_PAGE_SIZE)));
+  const firstRow = (visiblePage - 1) * ACCOUNT_PAGE_SIZE;
+
+  const isSelfUser = (u) =>
+    Boolean(currentUser?.email && u?.email?.toLowerCase() === currentUser.email.toLowerCase());
+
+  const filterConfigs = [
+    ...(!isModManagement && isSuperAdmin
+      ? [
+          {
+            key: 'role',
+            label: 'Vai trò',
+            value: roleFilter,
+            onChange: setRoleFilter,
+            options: [
+              { value: 'all', label: 'Mọi vai trò' },
+              { value: 'SuperAdmin', label: 'SuperAdmin' },
+              { value: 'Mod', label: 'Mod (Điều phối viên)' },
+              { value: 'User', label: 'User (Người dùng)' },
+            ],
+          },
+        ]
+      : []),
+  ];
+
+  const columns = [
+    {
+      key: 'account',
+      label: 'Tài khoản',
+      render: (user) => {
+        const self = isSelfUser(user);
+        return (
+          <button type="button" onClick={() => setSelectedUser(user)}
+            className="flex w-full items-center gap-2.5 min-w-0 max-w-full sm:max-w-[264px] rounded-md text-left cursor-pointer">
+            <AvatarBadge
+              name={user.name}
+              src={user.avatar}
+              hasCustomAvatar={user.hasCustomAvatar}
+              size="sm"
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm font-semibold text-on-surface truncate">
+                  {user.name || 'Người dùng'}
+                </span>
+                {self && (
+                  <span className="px-1.5 py-0.5 rounded bg-secondary-container text-[10px] font-bold text-on-secondary-container">
+                    Bạn
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-on-surface-variant truncate" title={user.email}>{user.email}</p>
+              <span className="mt-1 block sm:hidden">
+                <StatusPill status={user.status} label={getStatusLabel(user.status)} size="xs" />
+              </span>
+            </div>
+          </button>
+        );
+      },
+    },
+    {
+      key: 'role',
+      cellClassName: 'hidden sm:table-cell',
+      headerClassName: 'hidden sm:table-cell',
+      label: 'Vai trò',
+      render: (user) => {
+        const normRole = normalizeRole(user.role) || user.role;
+        return <span className="text-xs whitespace-nowrap">{getRoleDisplayLabel(normRole)}</span>;
+      },
+    },
+    {
+      key: 'joinedDate',
+      cellClassName: 'hidden sm:table-cell',
+      headerClassName: 'hidden sm:table-cell',
+      label: 'Ngày tạo',
+      render: (user) => (
+        <span className="text-xs text-on-surface-variant font-mono tabular-nums whitespace-nowrap">
+          {user.joinedDate || '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      cellClassName: 'hidden sm:table-cell',
+      headerClassName: 'hidden sm:table-cell',
+      label: 'Trạng thái',
+      render: (user) => (
+        <StatusPill status={user.status} label={getStatusLabel(user.status)} />
+      ),
+    },
+    {
+      key: 'actions',
+      cellClassName: 'hidden sm:table-cell',
+      headerClassName: 'hidden sm:table-cell',
+      label: 'Thao tác',
+      align: 'right',
+      render: (user) => <ActionIcon icon={MoreHorizontal} label={`Thao tác tài khoản ${user.name || user.id}`}
+        onClick={() => setSelectedUser(user)} />,
+    },
+  ];
+  const selectedRole = normalizeRole(selectedUser?.role) || selectedUser?.role;
+  const selectedIsLocked = ['locked', 'suspended'].includes(selectedUser?.status);
+  const mayManageSelected = Boolean(selectedUser && !isSelfUser(selectedUser) && selectedRole !== 'SuperAdmin'
+    && (isSuperAdmin || (canWriteUsers && selectedRole === 'User')));
+
+  const handleUpdateName = async (event) => {
+    event.preventDefault();
+    if (!mayManageSelected || !selectedUser || editingName === null) return;
+    const name = editingName.trim();
+    if (name.length < 2) {
+      setNameError('Nhập ít nhất 2 ký tự.');
+      return;
+    }
+    setSavingName(true);
+    setNameError('');
+    try {
+      const updated = await usersApi.updateUser(selectedUser.id, { name });
+      setSelectedUser((current) => current?.id === selectedUser.id ? updated : current);
+      setUsers((list) => list.map((user) => user.id === selectedUser.id ? updated : user));
+      setEditingName(null);
+      showSuccess('Đã cập nhật tên tài khoản.');
+    } catch (err) {
+      setNameError(err.message || 'Không thể cập nhật tên tài khoản.');
+    } finally {
+      setSavingName(false);
+    }
+  };
 
   return (
-    <div className="flex flex-col w-full gap-space-lg">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-primary text-xs font-bold uppercase tracking-wider">
-            <span className="material-symbols-outlined text-[16px]">
-              {isModManagement ? 'badge' : 'group'}
-            </span>
-            <span>{isSuperAdmin ? 'Quản trị Tài khoản • SuperAdmin' : 'Tra cứu Người dùng • Mod'}</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight mt-1">
-            {isModManagement ? 'Quản lý Điều phối viên (Mod)' : 'Quản lý Tài khoản Hệ thống'}
-          </h1>
-          <p className="text-xs sm:text-sm text-on-surface-variant font-medium">
-            {isModManagement
-              ? 'Cấp tài khoản Mod mới, khóa phiên làm việc hoặc thu hồi quyền điều phối viên.'
-              : isSuperAdmin
-              ? 'Quản lý toàn bộ tài khoản User, Mod và SuperAdmin lưu trữ trên PostgreSQL.'
-              : 'Xem, thêm, khóa/mở khóa và xóa tài khoản người dùng chuẩn (User) theo quyền được cấp.'}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              exportToCsv(
-                isModManagement ? 'veggieai-mods' : 'veggieai-users',
-                [
-                  { key: 'id', label: 'Mã TK' },
-                  { key: 'name', label: 'Họ tên' },
-                  { key: 'email', label: 'Email' },
-                  { key: 'role', label: 'Vai trò' },
-                  { key: 'dietType', label: 'Chế độ ăn' },
-                  { key: 'status', label: 'Trạng thái' },
-                  { key: 'joinedDate', label: 'Ngày tham gia' },
-                ],
-                filteredUsers
-              )
-            }
-            disabled={filteredUsers.length === 0}
-            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface text-xs font-bold disabled:opacity-50 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px]">download</span>
-            <span>Xuất CSV</span>
-          </button>
-
-          {(isSuperAdmin || canModManageUsers) && (
+    <div className="space-y-6">
+      <AdminPageHeader
+        title={isModManagement ? 'Moderator' : 'Tài khoản'}
+        actions={
+          <>
             <button
               type="button"
-              onClick={() => setIsAddUserOpen(true)}
-              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-on-primary text-xs sm:text-sm font-bold shadow-xs hover:bg-primary/90 cursor-pointer"
+              onClick={fetchUsers}
+              aria-label="Làm mới"
+              disabled={loading}
+              className="h-9 px-3.5 rounded-xl border border-outline-variant bg-surface hover:bg-surface-container text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
-              <span className="material-symbols-outlined text-[18px]">person_add</span>
-              <span>{isModManagement ? 'Thêm tài khoản Mod' : 'Thêm tài khoản'}</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              <span className="hidden sm:inline">Làm mới</span>
             </button>
-          )}
-        </div>
-      </div>
-
-      {error && (
-        <div className="p-3.5 rounded-xl bg-error-container/40 border border-error/30 text-error text-xs font-semibold flex items-center justify-between">
-          <span>{error}</span>
-          <button type="button" onClick={() => setError('')} className="underline cursor-pointer">
-            Đóng
-          </button>
-        </div>
-      )}
-
-      {/* Real DB Metric Overview Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="p-4 rounded-xl bg-surface-container-lowest border border-surface-container-high/40 shadow-xs">
-          <span className="text-[11px] text-outline uppercase font-semibold">Tổng hiển thị</span>
-          <p className="text-xl font-bold text-on-surface font-mono mt-1">{totalCount}</p>
-          <span className="text-[10px] text-on-surface-variant">Tài khoản từ PostgreSQL</span>
-        </div>
-        <div className="p-4 rounded-xl bg-surface-container-lowest border border-surface-container-high/40 shadow-xs">
-          <span className="text-[11px] text-outline uppercase font-semibold">Đang hoạt động</span>
-          <p className="text-xl font-bold text-primary font-mono mt-1">{activeCount}</p>
-          <span className="text-[10px] text-on-surface-variant">Trạng thái active</span>
-        </div>
-        <div className="p-4 rounded-xl bg-surface-container-lowest border border-surface-container-high/40 shadow-xs">
-          <span className="text-[11px] text-outline uppercase font-semibold">Đang bị khóa</span>
-          <p className="text-xl font-bold text-error font-mono mt-1">{lockedCount}</p>
-          <span className="text-[10px] text-on-surface-variant">Đã tạm ngưng truy cập</span>
-        </div>
-        <div className="p-4 rounded-xl bg-surface-container-lowest border border-surface-container-high/40 shadow-xs">
-          <span className="text-[11px] text-outline uppercase font-semibold">Thuần chay (Vegan)</span>
-          <p className="text-xl font-bold text-secondary font-mono mt-1">{veganCount}</p>
-          <span className="text-[10px] text-on-surface-variant">Theo hồ sơ dinh dưỡng</span>
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="p-4 rounded-xl bg-surface-container-lowest border border-surface-container-high/40 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
-          <div className="relative flex-1 min-w-[200px]">
-            <span className="material-symbols-outlined absolute left-3 top-2.5 text-outline text-[18px]">
-              search
-            </span>
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm theo họ tên, email, mã tài khoản..."
-              className="w-full h-9 pl-9 pr-3 rounded-lg bg-surface-container-low text-xs text-on-surface border border-surface-container-high/50 focus:outline-none focus:ring-1 focus:ring-primary"
-            />
-          </div>
-
-          <select
-            value={dietFilter}
-            onChange={(e) => setDietFilter(e.target.value)}
-            className="h-9 px-3 rounded-lg bg-surface-container-low text-xs font-semibold text-on-surface border border-surface-container-high/50 cursor-pointer"
-          >
-            <option value="all">Mọi chế độ ăn</option>
-            <option value="vegan">Thuần chay (Vegan)</option>
-            <option value="ovo-lacto">Chay Trứng - Sữa</option>
-            <option value="flexitarian">Bán phần</option>
-          </select>
-
-          {!isModManagement && isSuperAdmin && (
-            <select
-              value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
-              className="h-9 px-3 rounded-lg bg-surface-container-low text-xs font-semibold text-on-surface border border-surface-container-high/50 cursor-pointer"
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              aria-label="Xuất CSV"
+              disabled={filteredUsers.length === 0}
+              className="h-9 px-3.5 rounded-xl border border-outline-variant bg-surface-container-low hover:bg-surface-container text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
-              <option value="all">Mọi vai trò</option>
-              <option value="SuperAdmin">SuperAdmin</option>
-              <option value="Mod">Mod (Điều phối viên)</option>
-              <option value="User">User (Người dùng)</option>
-            </select>
-          )}
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-9 px-3 rounded-lg bg-surface-container-low text-xs font-semibold text-on-surface border border-surface-container-high/50 cursor-pointer"
-          >
-            <option value="all">Mọi trạng thái</option>
-            <option value="active">Hoạt động</option>
-            <option value="locked">Bị khóa</option>
-          </select>
-        </div>
-
-        <span className="text-xs text-outline font-mono">
-          Hiển thị <b>{filteredUsers.length}</b> tài khoản
-        </span>
-      </div>
-
-      {/* Table */}
-      <div className="rounded-xl bg-surface-container-lowest p-5 shadow-xs border border-surface-container-high/40 overflow-hidden">
-        {loading ? (
-          <div className="py-12 text-center text-xs text-outline">Đang tải danh sách tài khoản...</div>
-        ) : filteredUsers.length === 0 ? (
-          <div className="py-12 text-center text-xs text-outline">
-            Không có tài khoản nào khớp với bộ lọc hiện tại.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="bg-surface-container-low/60 text-outline text-xs uppercase tracking-wider font-semibold">
-                  <th className="py-2.5 px-3 rounded-l-lg">Tài khoản</th>
-                  <th className="py-2.5 px-3">Vai trò</th>
-                  <th className="py-2.5 px-3">Chế độ ăn</th>
-                  <th className="py-2.5 px-3">Ngày tạo</th>
-                  <th className="py-2.5 px-3">Món / Truy vấn AI</th>
-                  <th className="py-2.5 px-3">Trạng thái</th>
-                  <th className="py-2.5 px-3 rounded-r-lg text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-container-high/30">
-                {filteredUsers.map((user) => {
-                  const isSelf =
-                    currentUser?.email &&
-                    user.email?.toLowerCase() === currentUser.email.toLowerCase();
-                  const isTargetSuperAdmin = user.role === 'SuperAdmin';
-
-                  return (
-                    <tr key={user.id} className="hover:bg-surface-container-low/40 transition-colors">
-                      <td className="py-3 px-3">
-                        <div className="flex items-center gap-3">
-                          <img
-                            src={
-                              user.avatar ||
-                              `https://api.dicebear.com/7.x/notionists/svg?seed=${encodeURIComponent(
-                                user.name || 'U'
-                              )}`
-                            }
-                            alt={user.name}
-                            className="w-9 h-9 rounded-full object-cover ring-1 ring-surface-container-high"
-                          />
-                          <div className="flex flex-col">
-                            <span className="text-xs font-bold text-on-surface">
-                              {user.name} {isSelf && <span className="text-primary">(Bạn)</span>}
-                            </span>
-                            <span className="text-[11px] text-outline font-mono">{user.email}</span>
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="py-3 px-3">
-                        <span
-                          className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold font-mono ${
-                            user.role === 'SuperAdmin'
-                              ? 'bg-error-container text-on-error-container'
-                              : user.role === 'Mod'
-                              ? 'bg-primary-container text-on-primary-container'
-                              : 'bg-surface-container text-on-surface-variant'
-                          }`}
-                        >
-                          {user.role}
-                        </span>
-                      </td>
-
-                      <td className="py-3 px-3 text-xs font-semibold text-on-surface">
-                        {user.dietType || 'vegan'}
-                      </td>
-
-                      <td className="py-3 px-3 text-xs text-on-surface-variant font-mono">
-                        {user.joinedDate}
-                      </td>
-
-                      <td className="py-3 px-3 text-xs font-mono text-on-surface">
-                        <span className="text-primary font-bold">{user.recipesCount || 0}</span> món /{' '}
-                        <span className="text-tertiary font-bold">{user.aiQueriesCount || 0}</span> AI
-                      </td>
-
-                      <td className="py-3 px-3">
-                        {user.status === 'active' ? (
-                          <span className="inline-flex px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-xs font-bold font-mono">
-                            Hoạt động
-                          </span>
-                        ) : (
-                          <span className="inline-flex px-2 py-0.5 rounded-full bg-error-container text-on-error-container text-xs font-bold font-mono">
-                            Bị khóa
-                          </span>
-                        )}
-                      </td>
-
-                      <td className="py-3 px-3 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedUser(user)}
-                            className="p-1.5 rounded-lg text-primary hover:bg-surface-container cursor-pointer"
-                            title="Xem chi tiết"
-                          >
-                            <span className="material-symbols-outlined text-[18px]">visibility</span>
-                          </button>
-
-                          {(isSuperAdmin || (canModManageUsers && user.role === 'User' && !isSelf)) && (
-                            <button
-                              type="button"
-                              onClick={() => openEditUser(user)}
-                              className="p-1.5 rounded-lg text-secondary hover:bg-secondary-container/30 cursor-pointer"
-                              title="Chỉnh sửa tài khoản"
-                            >
-                              <span className="material-symbols-outlined text-[18px]">edit</span>
-                            </button>
-                          )}
-
-                          {(isSuperAdmin || (canModManageUsers && user.role === 'User')) && !isSelf && !isTargetSuperAdmin && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (user.status === 'active') {
-                                  setLockReason('Vi phạm tiêu chuẩn cộng đồng VeggieAI');
-                                  setUserToLock(user);
-                                } else {
-                                  handleToggleLock(user);
-                                }
-                              }}
-                              className={`p-1.5 rounded-lg cursor-pointer ${
-                                user.status === 'active'
-                                  ? 'text-error hover:bg-error-container/30'
-                                  : 'text-secondary hover:bg-secondary-container/30'
-                              }`}
-                              title={user.status === 'active' ? 'Khóa tài khoản' : 'Mở khóa'}
-                            >
-                              <span className="material-symbols-outlined text-[18px]">
-                                {user.status === 'active' ? 'block' : 'lock_open'}
-                              </span>
-                            </button>
-                          )}
-
-                          {(isSuperAdmin || (canModManageUsers && user.role === 'User')) && !isSelf && !isTargetSuperAdmin && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteUser(user)}
-                              className="p-1.5 rounded-lg text-error hover:bg-error-container/30 cursor-pointer"
-                              title="Xóa tài khoản"
-                            >
-                              <span className="material-symbols-outlined text-[18px]">delete</span>
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* User Detail Modal */}
-      {selectedUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="w-full max-w-lg bg-surface-container-lowest rounded-2xl shadow-2xl border border-surface-container-high p-6 space-y-4">
-            <div className="flex items-start justify-between border-b border-surface-container-high/50 pb-4">
-              <div>
-                <h3 className="font-bold text-base text-on-surface">{selectedUser.name}</h3>
-                <p className="text-xs text-outline font-mono">{selectedUser.email}</p>
-              </div>
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Xuất CSV</span>
+            </button>
+            {canCreateAccount && (
               <button
                 type="button"
-                onClick={() => setSelectedUser(null)}
-                className="p-1 rounded-md text-on-surface-variant hover:bg-surface-container cursor-pointer"
+                onClick={handleOpenCreateModal}
+                className="h-9 px-4 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[20px]">close</span>
+                <UserPlus className="w-4 h-4" aria-hidden="true" />
+                <span>{isModManagement ? 'Thêm tài khoản Mod' : 'Thêm tài khoản'}</span>
               </button>
-            </div>
+            )}
+          </>
+        }
+      />
 
-            <div className="space-y-2 text-xs p-3.5 rounded-xl bg-surface-container-low border border-surface-container-high/40">
-              <div className="flex justify-between">
-                <span className="text-outline">Mã định danh:</span>
+      {toast && (
+        <ToastBanner
+          message={toast.message}
+          tone={toast.tone}
+          onClose={() => setToast(null)}
+        />
+      )}
+
+      <ApiErrorBanner error={error} onDismiss={() => setError('')} onRetry={fetchUsers} />
+
+      <div className="va-tabs va-account-tabs" role="group" aria-label="Trạng thái tài khoản">
+        {accountTabs.map(({ value, label, count }) => (
+          <button key={value} type="button" aria-pressed={statusFilter === value}
+            onClick={() => setStatusFilter(value)}>
+            {label}{!loading && <span>{formatVnNumber(count)}</span>}
+          </button>
+        ))}
+      </div>
+
+      <FilterToolbar
+        search={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Tìm tên, email hoặc mã"
+        filters={filterConfigs}
+        resultCount={filteredUsers.length}
+        onReset={() => {
+          setSearchQuery('');
+          setRoleFilter(isModManagement ? 'Mod' : 'all');
+          setStatusFilter('all');
+        }}
+      />
+
+      <DataTable
+        className="max-sm:[&_table]:table-fixed"
+        columns={columns}
+        rows={filteredUsers.slice(firstRow, firstRow + ACCOUNT_PAGE_SIZE)}
+        loading={loading}
+        emptyTitle="Không tìm thấy tài khoản phù hợp"
+        emptyDescription="Thử thay đổi từ khóa tìm kiếm hoặc đặt lại bộ lọc."
+      />
+      {!loading && filteredUsers.length > ACCOUNT_PAGE_SIZE && (
+        <PaginationBar page={visiblePage} pageSize={ACCOUNT_PAGE_SIZE} totalCount={filteredUsers.length}
+          onPageChange={setPage} />
+      )}
+
+      {/* User Detail Drawer */}
+      <Drawer
+        isOpen={Boolean(selectedUser)}
+        onClose={() => setSelectedUser(null)}
+        title={selectedUser?.name || 'Hồ sơ tài khoản'}
+        subtitle={selectedUser?.email}
+        headerBadge={
+          selectedUser && (
+            <StatusPill status={selectedUser.status} label={getStatusLabel(selectedUser.status)} />
+          )
+        }
+        footer={
+          <button
+            type="button"
+            onClick={() => setSelectedUser(null)}
+            className="h-9 px-4 rounded-xl border border-outline-variant bg-surface text-xs font-semibold text-on-surface hover:bg-surface-container cursor-pointer"
+          >
+            Đóng
+          </button>
+        }
+      >
+        {selectedUser && (
+          <div className="space-y-5">
+            <div className="va-surface divide-y divide-outline-variant text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                <label htmlFor="staff-account-role" className="text-on-surface-variant">Vai trò</label>
+                {isSuperAdmin && !isSelfUser(selectedUser) ? (
+                  <select id="staff-account-role" value={selectedRole}
+                    onChange={(event) => {
+                      setRoleChangeError('');
+                      setRoleChangeTarget({ user: selectedUser, nextRole: event.target.value });
+                    }}
+                    className="h-9 rounded-md border border-outline-variant bg-surface px-2">
+                    <option value="User">Thành viên</option>
+                    <option value="Mod">Moderator</option>
+                    <option value="SuperAdmin">SuperAdmin</option>
+                  </select>
+                ) : <span>{getRoleDisplayLabel(selectedRole)}</span>}
+              </div>
+              <div className="flex items-center justify-between px-4 py-3">
+                <span className="text-on-surface-variant">Mã định danh</span>
                 <span className="font-mono font-bold text-on-surface">{selectedUser.id}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-outline">Vai trò:</span>
-                <span className="font-bold text-primary">
-                  {getRoleDisplayLabel(selectedUser.role)} ({selectedUser.role})
+              <div className="flex items-center justify-between px-4 py-3">
+                <span className="text-on-surface-variant">Hồ sơ sức khỏe</span>
+                <span className="font-semibold text-on-surface">
+                  {selectedUser.hasHealthProfile ? 'Đã thiết lập' : 'Chưa thiết lập'}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-outline">Chế độ dinh dưỡng:</span>
-                <span className="font-semibold uppercase">{selectedUser.dietType}</span>
+              <div className="flex items-center justify-between px-4 py-3">
+                <span className="text-on-surface-variant">Ngày tham gia</span>
+                <span className="font-mono text-on-surface">{selectedUser.joinedDate || '—'}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-outline">Dị ứng ghi nhận:</span>
-                <span className="font-mono text-error">
+              <div className="flex items-start justify-between gap-4 px-4 py-3">
+                <span className="text-on-surface-variant shrink-0">Dị ứng ghi nhận</span>
+                <span className="font-mono text-right text-error">
                   {selectedUser.allergies?.length ? selectedUser.allergies.join(', ') : 'Không có'}
                 </span>
               </div>
             </div>
 
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setSelectedUser(null)}
-                className="px-4 py-2 rounded-xl bg-surface-container-low text-on-surface font-semibold text-xs cursor-pointer"
-              >
-                Đóng
-              </button>
-            </div>
+            {selectedUser.bio && (
+              <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant text-xs text-on-surface-variant leading-relaxed">
+                {selectedUser.bio}
+              </div>
+            )}
+            {mayManageSelected && (
+              <section className="va-surface p-4 space-y-3">
+                <h3 className="text-sm font-semibold">Quản lý truy cập</h3>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="va-button" onClick={() => {
+                    if (selectedIsLocked) {
+                      setUnlockError('');
+                      setUserToUnlock(selectedUser);
+                    } else {
+                      setLockError('');
+                      setUserToLock(selectedUser);
+                    }
+                  }}>
+                    {selectedIsLocked ? <Unlock size={16} /> : <Lock size={16} />}
+                    {selectedIsLocked ? 'Mở khóa' : 'Khóa tài khoản'}
+                  </button>
+                  <button type="button" className="va-button" onClick={() => {
+                    setEditingName(selectedUser.name || '');
+                    setNameError('');
+                  }}>Sửa tên</button>
+                  <button type="button" className="va-button text-error"
+                    onClick={() => { setDeleteError(''); setUserToDelete(selectedUser); }}>
+                    <Trash2 size={16} /> Xóa tài khoản
+                  </button>
+                </div>
+              </section>
+            )}
           </div>
-        </div>
-      )}
+        )}
+      </Drawer>
 
-      {/* Edit User Modal */}
-      {userToEdit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <form
-            onSubmit={handleUpdateUser}
-            className="w-full max-w-md bg-surface-container-lowest rounded-2xl shadow-2xl border border-surface-container-high p-6 space-y-4"
-          >
-            <div className="flex items-center justify-between border-b border-surface-container-high/50 pb-3">
-              <div>
-                <h3 className="font-bold text-base text-on-surface">Chỉnh sửa tài khoản</h3>
-                <p className="text-[11px] text-outline font-mono">{userToEdit.email}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setUserToEdit(null)}
-                className="p-1 rounded-md text-on-surface-variant hover:bg-surface-container cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
-            </div>
+      <Modal isOpen={editingName !== null} title="Sửa tên tài khoản" size="sm"
+        error={nameError} onClose={savingName ? undefined : () => setEditingName(null)}
+        footer={<button className="va-button" type="submit" form="edit-account-name" disabled={savingName}>Lưu tên</button>}
+      >
+        <form id="edit-account-name" onSubmit={handleUpdateName}>
+          <label htmlFor="account-name" className="text-sm font-medium">Tên hiển thị</label>
+          <input id="account-name" value={editingName ?? ''} onChange={(event) => setEditingName(event.target.value)}
+            className="mt-2 h-10 w-full rounded-lg border border-outline-variant bg-surface px-3 text-sm"
+            required minLength={2} />
+        </form>
+      </Modal>
 
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-on-surface mb-1">Họ và tên</label>
-                <input
-                  required
-                  minLength={2}
-                  type="text"
-                  value={editUserName}
-                  onChange={(e) => setEditUserName(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-container-high/50 text-xs"
-                />
-              </div>
+      {/* Lock Account Dialog */}
+      <ConfirmDialog
+        isOpen={Boolean(userToLock)}
+        onClose={() => {
+          setUserToLock(null);
+          setLockError('');
+        }}
+        onConfirm={handleConfirmLock}
+        title={userToLock ? `Khóa tài khoản ${userToLock.email}` : 'Khóa tài khoản'}
+        description="Tài khoản bị khóa sẽ bị thu hồi phiên đăng nhập ngay lập tức và không thể truy cập Web/Mobile cho tới khi được mở khóa."
+        confirmLabel="Xác nhận khóa"
+        tone="danger"
+        loading={locking}
+        requireReason
+        reasonLabel="Lý do khóa tài khoản"
+        reasonPlaceholder="Nhập lý do vi phạm hoặc yêu cầu tạm khóa..."
+        reasonRequired
+        initialReason="Vi phạm tiêu chuẩn cộng đồng VeggieAI"
+        error={lockError}
+      />
 
-              {isSuperAdmin &&
-                !(currentUser?.email && userToEdit.email?.toLowerCase() === currentUser.email.toLowerCase()) &&
-                userToEdit.role !== 'SuperAdmin' && (
-                  <div>
-                    <label className="block font-semibold text-on-surface mb-1">Vai trò hệ thống</label>
-                    <select
-                      value={editUserRole}
-                      onChange={(e) => setEditUserRole(e.target.value)}
-                      className="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-container-high/50 text-xs font-bold"
-                    >
-                      <option value="User">User (Người dùng ứng dụng)</option>
-                      <option value="Mod">Mod (Điều phối viên vận hành)</option>
-                    </select>
-                  </div>
-                )}
+      {/* Unlock Account Dialog */}
+      <ConfirmDialog
+        isOpen={Boolean(userToUnlock)}
+        onClose={() => {
+          setUserToUnlock(null);
+          setUnlockError('');
+        }}
+        onConfirm={handleConfirmUnlock}
+        title={userToUnlock ? `Mở khóa ${userToUnlock.email}` : 'Mở khóa tài khoản'}
+        description="Khôi phục trạng thái hoạt động (active) cho tài khoản này."
+        confirmLabel="Mở khóa ngay"
+        tone="primary"
+        loading={locking}
+        error={unlockError}
+      />
 
-              <div>
-                <label className="block font-semibold text-on-surface mb-1">Chế độ ăn mặc định</label>
-                <select
-                  value={editUserDiet}
-                  onChange={(e) => setEditUserDiet(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-container-high/50 text-xs"
-                >
-                  <option value="vegan">Thuần chay (Vegan)</option>
-                  <option value="lacto-ovo">Chay Trứng - Sữa (Lacto-ovo)</option>
-                  <option value="flexitarian">Bán phần (Flexitarian)</option>
-                </select>
-              </div>
-            </div>
+      {/* Role Change Confirm Dialog */}
+      <ConfirmDialog
+        isOpen={Boolean(roleChangeTarget)}
+        onClose={() => {
+          setRoleChangeTarget(null);
+          setRoleChangeError('');
+        }}
+        onConfirm={handleConfirmRoleChange}
+        title="Xác nhận thay đổi vai trò"
+        description={
+          roleChangeTarget
+            ? `Chuyển vai trò của ${roleChangeTarget.user.email} từ "${roleChangeTarget.user.role}" sang "${roleChangeTarget.nextRole}"? Phiên đăng nhập hiện tại của tài khoản sẽ bị thu hồi.`
+            : ''
+        }
+        confirmLabel="Cập nhật vai trò"
+        tone="warn"
+        loading={changingRole}
+        error={roleChangeError}
+      />
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-surface-container-high/40">
-              <button
-                type="button"
-                onClick={() => setUserToEdit(null)}
-                className="px-4 py-2 rounded-xl bg-surface-container-low text-on-surface font-semibold text-xs cursor-pointer"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="px-4 py-2 rounded-xl bg-primary text-on-primary font-bold text-xs disabled:opacity-50 cursor-pointer"
-              >
-                {submitting ? 'Đang lưu...' : 'Lưu thay đổi'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Lock User Modal */}
-      {userToLock && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-surface-container-lowest rounded-2xl shadow-2xl border border-surface-container-high p-6 space-y-4">
-            <h3 className="text-lg font-bold text-error">Khóa tài khoản {userToLock.email}</h3>
-            <p className="text-xs text-on-surface-variant">
-              Tài khoản bị khóa sẽ không thể đăng nhập Web hoặc Mobile cho tới khi được mở khóa lại.
-            </p>
-            <div>
-              <label className="block text-xs font-bold text-on-surface mb-1">Lý do khóa</label>
-              <textarea
-                rows={3}
-                value={lockReason}
-                onChange={(e) => setLockReason(e.target.value)}
-                className="w-full p-3 rounded-xl bg-surface-container-low border border-surface-container-high/60 text-xs text-on-surface"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setUserToLock(null)}
-                className="px-4 py-2 rounded-xl bg-surface-container-low text-xs font-semibold cursor-pointer"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const target = userToLock;
-                  setUserToLock(null);
-                  await handleToggleLock(target, lockReason);
-                }}
-                className="px-4 py-2 rounded-xl bg-error text-on-error text-xs font-bold cursor-pointer"
-              >
-                Xác nhận khóa
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Delete User Confirm Dialog */}
+      <ConfirmDialog
+        isOpen={Boolean(userToDelete)}
+        onClose={() => {
+          setUserToDelete(null);
+          setDeleteError('');
+        }}
+        onConfirm={handleConfirmDelete}
+        title="Xóa vĩnh viễn tài khoản"
+        description={
+          userToDelete
+            ? `Xóa tài khoản ${userToDelete.email} (${userToDelete.name}) khỏi cơ sở dữ liệu? Hành động này không thể hoàn tác.`
+            : ''
+        }
+        confirmLabel="Xóa tài khoản"
+        tone="danger"
+        loading={deleting}
+        error={deleteError}
+      />
 
       {/* Create User / Mod Modal */}
-      {isAddUserOpen && (isSuperAdmin || canModManageUsers) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <form
-            onSubmit={handleCreateUser}
-            className="w-full max-w-md bg-surface-container-lowest rounded-2xl shadow-2xl border border-surface-container-high p-6 space-y-4"
-          >
-            <div className="flex items-center justify-between border-b border-surface-container-high/50 pb-3">
-              <h3 className="font-bold text-base text-on-surface">
-                {isModManagement ? 'Cấp tài khoản Điều phối viên (Mod)' : 'Tạo tài khoản mới'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsAddUserOpen(false)}
-                className="p-1 rounded-md text-on-surface-variant hover:bg-surface-container cursor-pointer"
+      <Modal
+        isOpen={isAddUserOpen && isSuperAdmin}
+        onClose={() => setIsAddUserOpen(false)}
+        title={isModManagement ? 'Tạo Moderator' : 'Tạo tài khoản'}
+        subtitle="Tài khoản có thể đăng nhập ngay sau khi tạo."
+        headerIcon={<UserPlus className="w-5 h-5" />}
+        size="sm"
+        error={createError}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setIsAddUserOpen(false)}
+              className="h-9 px-4 rounded-xl border border-outline-variant bg-surface text-xs font-semibold text-on-surface hover:bg-surface-container cursor-pointer disabled:opacity-50"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              form="create-user-form"
+              disabled={submitting}
+              className="h-9 px-4 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {submitting ? 'Đang tạo...' : 'Tạo tài khoản'}
+            </button>
+          </>
+        }
+      >
+        <form id="create-user-form" onSubmit={handleCreateUser} className="space-y-3.5 text-xs">
+          <div>
+            <label className="block font-semibold text-on-surface mb-1">
+              Họ và tên <span className="text-error">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              value={newUserName}
+              onChange={(e) => setNewUserName(e.target.value)}
+              placeholder="VD: Nguyễn Minh An"
+              className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-on-surface mb-1">
+              Email <span className="text-error">*</span>
+            </label>
+            <input
+              type="email"
+              required
+              value={newUserEmail}
+              onChange={(e) => setNewUserEmail(e.target.value)}
+              placeholder="user@veggie.vn"
+              className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface font-mono focus:outline-none focus:border-primary"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-on-surface mb-1">
+              Mật khẩu khởi tạo (tối thiểu 6 ký tự) <span className="text-error">*</span>
+            </label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={newUserPassword}
+              onChange={(e) => setNewUserPassword(e.target.value)}
+              placeholder="••••••••"
+              className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary"
+            />
+          </div>
+
+          {!isModManagement && isSuperAdmin && (
+            <div>
+              <label className="block font-semibold text-on-surface mb-1">Vai trò hệ thống</label>
+              <select
+                value={newUserRole}
+                onChange={(e) => setNewUserRole(e.target.value)}
+                className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm font-semibold text-on-surface focus:outline-none focus:border-primary cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
+                <option value="User">User (Người dùng ứng dụng)</option>
+                <option value="Mod">Mod (Điều phối viên vận hành)</option>
+                <option value="SuperAdmin">SuperAdmin (Quản trị hệ thống)</option>
+              </select>
             </div>
+          )}
 
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-on-surface mb-1">Họ và tên</label>
-                <input
-                  required
-                  type="text"
-                  value={newUserName}
-                  onChange={(e) => setNewUserName(e.target.value)}
-                  placeholder="Nhập họ và tên"
-                  className="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-container-high/50 text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-on-surface mb-1">Email</label>
-                <input
-                  required
-                  type="email"
-                  value={newUserEmail}
-                  onChange={(e) => setNewUserEmail(e.target.value)}
-                  placeholder="user@veggie.vn"
-                  className="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-container-high/50 text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-on-surface mb-1">
-                  Mật khẩu khởi tạo (tối thiểu 6 ký tự)
-                </label>
-                <input
-                  required
-                  minLength={6}
-                  type="password"
-                  value={newUserPassword}
-                  onChange={(e) => setNewUserPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-container-high/50 text-xs"
-                />
-              </div>
-
-              {isSuperAdmin && !isModManagement && (
-                <div>
-                  <label className="block font-semibold text-on-surface mb-1">Vai trò hệ thống</label>
-                  <select
-                    value={newUserRole}
-                    onChange={(e) => setNewUserRole(e.target.value)}
-                    className="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-container-high/50 text-xs font-bold"
-                  >
-                    <option value="User">User (Người dùng ứng dụng)</option>
-                    <option value="Mod">Mod (Điều phối viên vận hành)</option>
-                    <option value="SuperAdmin">SuperAdmin (Quản trị hệ thống)</option>
-                  </select>
-                </div>
-              )}
-
-              <div>
-                <label className="block font-semibold text-on-surface mb-1">Chế độ ăn mặc định</label>
-                <select
-                  value={newUserDiet}
-                  onChange={(e) => setNewUserDiet(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-container-high/50 text-xs"
-                >
-                  <option value="vegan">Thuần chay (Vegan)</option>
-                  <option value="ovo-lacto">Chay Trứng - Sữa (Ovo-lacto)</option>
-                  <option value="flexitarian">Bán phần (Flexitarian)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-3 border-t border-surface-container-high/40">
-              <button
-                type="button"
-                onClick={() => setIsAddUserOpen(false)}
-                className="px-4 py-2 rounded-xl bg-surface-container-low text-on-surface font-semibold text-xs cursor-pointer"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="px-4 py-2 rounded-xl bg-primary text-on-primary font-bold text-xs disabled:opacity-50 cursor-pointer"
-              >
-                {submitting ? 'Đang tạo...' : 'Tạo tài khoản'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+        </form>
+      </Modal>
     </div>
   );
 };

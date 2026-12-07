@@ -1,11 +1,11 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Notice, Page, ui } from '../../components/ui/Kit';
-import { c, font } from '../../styles/theme';
+import { c, type } from '../../styles/theme';
 
 export function AuthLayout({ navigation, title, detail, step, error, children, footer }) {
   return (
-    <Page title="VeggieAI" back={navigation.goBack} keyboard>
+    <Page title="VeggieAI" back={navigation.goBack} keyboard contentStyle={s.content}>
       <View style={s.heading}>
         {step ? <Text style={ui.small}>{step}</Text> : null}
         <Text accessibilityRole="header" style={s.title}>
@@ -22,14 +22,8 @@ export function AuthLayout({ navigation, title, detail, step, error, children, f
 }
 
 const s = StyleSheet.create({
-  heading: { gap: 5, paddingTop: 8, paddingBottom: 2 },
+  content: { maxWidth: 460 },
+  heading: { gap: 4, paddingTop: 8 },
   form: { gap: 12 },
-  title: {
-    fontFamily: font.serifBold,
-    fontSize: 28,
-    lineHeight: 36,
-    color: c.ink,
-    letterSpacing: -0.3,
-    includeFontPadding: false,
-  },
+  title: { ...type.display, color: c.ink },
 });

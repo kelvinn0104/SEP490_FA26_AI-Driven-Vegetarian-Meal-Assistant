@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { ArrowUpDown, ArrowUpRight, BookOpen, Clock3, Heart, ImagePlus, MessageCircle, PenLine, Users } from 'lucide-react-native';
+import { Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ArrowUpDown, ArrowUpRight, BookOpen, Check, Clock3, Heart, MessageCircle, PenLine, Users } from 'lucide-react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../store/useAuthStore';
 import { communityService } from '../../api/services/communityService';
@@ -14,10 +14,11 @@ import {
   QueryState,
   SearchBar,
   SegmentedControl,
+  Sheet,
   ui,
 } from '../../components/ui/Kit';
 import { PostMedia } from './PostMedia';
-import { c, font, r } from '../../styles/theme';
+import { c, font, r, type } from '../../styles/theme';
 import { formatPostDate, isDemo, listOf } from '../../styles/content.mjs';
 
 export function postStatus(post) {
@@ -76,7 +77,7 @@ function FeedCard({ post, mine, navigation, signedIn }) {
       {post.mediaUrl ? <PostMedia key={post.mediaUrl} value={post.mediaUrl} video={post.postType === 'video'} /> : null}
       {post.recipeId && post.recipeTitle ? (
         <Pressable accessibilityRole="button" style={s.recipeAttach}
-          onPress={() => navigation.navigate('RecipeDetail', { recipeId: post.recipeId })}>
+          onPress={() => navigation.navigate('RecipePreview', { recipeId: post.recipeId })}>
           <BookOpen size={18} color={c.primary} />
           <View style={ui.fill}>
             <Text style={ui.small}>Công thức đính kèm</Text>
@@ -107,12 +108,14 @@ function FeedCard({ post, mine, navigation, signedIn }) {
 }
 
 function FeedAction({ icon: Icon, label, count, onPress, selected, disabled }) {
+  const { width, fontScale } = useWindowDimensions();
+  const showLabel = count == null || width / Math.max(1, fontScale) >= 315;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={count == null ? label : `${label}, ${count}`}
       accessibilityState={{ selected, disabled }} disabled={disabled} onPress={onPress}
       style={({ pressed }) => [s.action, selected && s.actionSelected, pressed && s.pressed]}>
       <Icon size={18} color={selected ? c.terracotta : c.primary} fill={selected ? c.terracotta : 'none'} />
-      <Text style={ui.label}>{label}</Text>
+      {showLabel ? <Text style={[ui.label, s.actionLabel]}>{label}</Text> : null}
       {count != null ? <Text style={s.actionCount}>{count}</Text> : null}
     </Pressable>
   );
@@ -125,6 +128,7 @@ export function CommunityScreen({ navigation, route }) {
   const mine = signedIn && mineRequested;
   const [postType, setType] = useState('');
   const [sort, setSort] = useState('newest');
+  const [sortOpen, setSortOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
@@ -149,16 +153,13 @@ export function CommunityScreen({ navigation, route }) {
     setPage(1);
   };
 
-  const toggleSort = () => {
-    setSort(prev => (prev === 'newest' ? 'top' : 'newest'));
-    setPage(1);
-  };
-
   return (
     <Page
       title="Cộng đồng"
       tab
       keyboard
+      action={signedIn && <Button title="Viết bài" icon={PenLine} size="sm"
+        onPress={() => navigation.navigate('CreatePost')} />}
       refreshControl={
         <RefreshControl refreshing={query.isRefetching} onRefresh={query.refetch} colors={[c.terracotta]} />
       }
@@ -175,21 +176,12 @@ export function CommunityScreen({ navigation, route }) {
         }}
       />
 
-      <View style={s.composer}>
-        <Pressable accessibilityRole="button" onPress={() => navigation.navigate(signedIn ? 'CreatePost' : 'Login')}
-          style={({ pressed }) => [ui.row, pressed && s.pressed]}>
-          <Avatar name={user?.displayName || user?.name || 'VeggieAI'} size={40} tone="paper" />
-          <Text style={s.prompt}>{signedIn ? 'Bạn muốn chia sẻ gì?' : 'Đăng nhập để viết bài'}</Text>
-        </Pressable>
-        {signedIn ? <View style={[s.actions, s.composerTools]}>
-          <FeedAction icon={ImagePlus} label="Ảnh / video" onPress={() => navigation.navigate('CreatePost', { tool: 'file' })} />
-          <FeedAction icon={BookOpen} label="Công thức" onPress={() => navigation.navigate('CreatePost', { tool: 'recipe' })} />
-        </View> : null}
-      </View>
+      {!signedIn && <Button title="Đăng nhập để viết bài" variant="ghost" size="sm"
+        onPress={() => navigation.navigate('Login')} />}
       {mine ? (
         <View style={s.reviewNote}>
           <Clock3 size={17} color={c.primary} />
-          <Text style={[ui.small, ui.fill]}>Bài chờ duyệt chỉ hiện ở đây. Sau khi duyệt, bài sẽ lên bảng tin.</Text>
+          <Text style={[ui.small, ui.fill]}>Bài chờ duyệt sẽ lên bảng tin sau khi được duyệt.</Text>
         </View>
       ) : null}
 
@@ -209,17 +201,11 @@ export function CommunityScreen({ navigation, route }) {
                 }}
               />
             </View>
-            {pendingKeyword ? (
-              <Button title="Tìm" size="sm" variant="ink" onPress={submitSearch} />
-            ) : null}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Đang xếp theo ${sort === 'newest' ? 'Mới nhất' : 'Nổi bật'}. Chạm để đổi`}
-              accessibilityState={{ selected: sort === 'top' }}
-              onPress={toggleSort}
-              style={({ pressed }) => [s.sortBtn, sort === 'top' && s.sortSelected, pressed && { opacity: 0.72 }]}
-            >
-              <ArrowUpDown size={13} color={c.inkSoft} strokeWidth={1.9} />
+            <Button title="Tìm" size="sm" variant="outline" style={s.searchAction}
+              disabled={!pendingKeyword} onPress={submitSearch} />
+            <Pressable accessibilityRole="button" accessibilityLabel={`Sắp xếp: ${sort === 'newest' ? 'Mới nhất' : 'Nổi bật'}`}
+              onPress={() => setSortOpen(true)} style={s.sortBtn}>
+              <ArrowUpDown size={18} color={c.inkSoft} strokeWidth={1.9} />
             </Pressable>
           </View>
         </View>
@@ -283,6 +269,15 @@ export function CommunityScreen({ navigation, route }) {
           </View>
         )}
       </QueryState>
+      <Sheet title="Sắp xếp bài viết" visible={sortOpen} close={() => setSortOpen(false)}>
+        {[['newest', 'Mới nhất'], ['top', 'Nổi bật']].map(([key, label]) => (
+          <Pressable key={key} accessibilityRole="radio" accessibilityState={{ checked: sort === key }}
+            style={ui.rowLink} onPress={() => { setSort(key); setPage(1); setSortOpen(false); }}>
+            <Text style={[ui.label, ui.fill]}>{label}</Text>
+            {sort === key && <Check size={18} color={c.primary} />}
+          </Pressable>
+        ))}
+      </Sheet>
     </Page>
   );
 }
@@ -293,37 +288,24 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  searchAction: { minHeight: 48, borderRadius: r.md },
   sortBtn: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: r.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: c.lineStrong,
-    backgroundColor: c.surface,
+    width: 48, height: 48, alignItems: 'center', justifyContent: 'center',
+    borderRadius: r.md, borderWidth: 1, borderColor: c.lineStrong,
   },
-  sortSelected: { backgroundColor: c.primaryLight, borderColor: c.primary },
   stream: { gap: 12 },
-  composer: {
-    padding: 12, gap: 8, backgroundColor: c.primaryLight, borderWidth: 1, borderColor: c.line, borderRadius: r.xl,
-  },
-  prompt: {
-    flex: 1, minHeight: 44, paddingVertical: 12, paddingHorizontal: 14,
-    backgroundColor: c.surfaceElevated, borderRadius: r.pill, color: c.primary, fontFamily: font.medium, fontSize: 14,
-  },
   articleRow: {
     padding: 14, gap: 12, backgroundColor: c.surfaceElevated, borderWidth: StyleSheet.hairlineWidth, borderColor: c.line, borderRadius: r.lg,
   },
   postCopy: { gap: 8 },
-  postTitle: { fontFamily: font.semi, fontSize: 17, lineHeight: 23, color: c.ink },
-  excerpt: { fontFamily: font.regular, fontSize: 14.5, lineHeight: 22, color: c.inkSoft },
+  postTitle: { ...type.item, color: c.ink },
+  excerpt: { ...type.body, color: c.inkSoft },
   reviewNote: {
     flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.turmericBg, padding: 12, borderRadius: r.md,
   },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, borderTopWidth: 1, borderTopColor: c.line, paddingTop: 3 },
-  composerTools: { borderTopWidth: 0, paddingTop: 0 },
-  action: { flexGrow: 1, minHeight: 44, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 7, paddingHorizontal: 8, borderRadius: r.sm },
+  action: { flex: 1, minWidth: 0, minHeight: 48, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, paddingHorizontal: 3, borderRadius: r.sm },
+  actionLabel: { flexShrink: 1 },
   actionSelected: { backgroundColor: c.terracottaSoft },
   actionCount: { fontFamily: font.medium, color: c.muted, fontSize: 12, fontVariant: ['tabular-nums'], includeFontPadding: false },
   pressed: { opacity: 0.72 },

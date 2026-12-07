@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
-import { imgUrl } from '../../api/client';
-import { c, categoryTones, font, r } from '../../styles/theme';
+import { useRecipeImage } from '../../api/recipeImages';
+import { c, categoryTones, font, r, type } from '../../styles/theme';
 import { categoryName, number } from '../../styles/content.mjs';
 import { ui } from '../ui/Kit';
 
@@ -13,23 +13,25 @@ function toneForCategory(category, categoryId) {
 }
 
 // Typographic monogram plate instead of clip-art pot/sun icons
-export function FoodImage({ uri, title, category, categoryId, style }) {
+export function FoodImage({ uri, title, category, categoryId, style, hideFallback = false, accessibilityLabel }) {
   const [failed, setFailed] = useState(null);
-  const source = imgUrl(uri);
+  const source = useRecipeImage(uri);
   const tone = toneForCategory(category, categoryId);
 
-  if (source && failed !== source) {
+  if (source && failed !== source.uri) {
     return (
       <Image
-        accessible={false}
-        source={{ uri: source }}
+        accessible={!!accessibilityLabel}
+        accessibilityLabel={accessibilityLabel}
+        source={source}
         style={[s.photo, style]}
         resizeMode="cover"
         resizeMethod="resize"
-        onError={() => setFailed(source)}
+        onError={() => setFailed(source.uri)}
       />
     );
   }
+  if (hideFallback) return null;
   return (
     <View importantForAccessibility="no-hide-descendants" style={[s.photo, s.monogramBox, { backgroundColor: tone.bg, borderColor: tone.rule }, style]}>
       <Text style={[s.monogramChar, { color: tone.accent }]}>
@@ -105,43 +107,31 @@ const s = StyleSheet.create({
   editorialRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     minHeight: 76,
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: c.line,
   },
-  kicker: {
-    fontFamily: font.medium,
-    fontSize: 11.5,
-    includeFontPadding: false,
-  },
+  kicker: { ...type.caption, fontFamily: font.medium },
   serifTitle: {
-    fontFamily: font.semi,
-    fontSize: 16,
-    lineHeight: 22,
+    ...type.item,
     color: c.ink,
-    letterSpacing: -0.2,
-    includeFontPadding: false,
   },
   reasonText: {
-    fontFamily: font.regular,
-    fontSize: 12.5,
-    lineHeight: 18,
+    ...type.caption,
     color: c.muted,
-    includeFontPadding: false,
   },
   metaText: {
-    fontFamily: font.regular,
-    fontSize: 12.5,
+    ...type.caption,
     color: c.muted,
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
     marginTop: 1,
   },
   thumb: {
-    width: 64,
-    height: 64,
+    width: 60,
+    height: 60,
     borderRadius: r.md,
   },
 });

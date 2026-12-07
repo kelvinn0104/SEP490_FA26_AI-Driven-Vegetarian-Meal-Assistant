@@ -1,8 +1,7 @@
 /**
  * Admin & Mod APIs for VeggieAI Management Portal
- * Synchronized from VeggieAIv3 with support for all Management Features & Endpoints
  */
-import { apiRequest, setAuthToken, setStoredUser, clearAuthStorage, getAuthToken, API_BASE_URL } from './client';
+import { apiRequest, setAuthToken, setStoredUser, clearAuthStorage } from './client';
 
 export const normalizeRole = (rawRole) => {
   if (!rawRole) return null;
@@ -175,7 +174,7 @@ export const rolesApi = {
 
   getMyPermissions: async () => {
     const res = await apiRequest('/roles/my-permissions');
-    return res?.data || [];
+    return res?.data || { permissions: [] };
   },
 
   saveRole: async (roleData, id) => {
@@ -305,7 +304,7 @@ export const aiApi = {
     const res = await apiRequest('/ai/recipe/parse-macros', {
       method: 'POST',
       body: JSON.stringify({ recipeText }),
-      timeoutMs: 20000,
+      timeout: 25000,
     });
     return res?.data;
   },
@@ -405,6 +404,28 @@ export const moderationApi = {
     });
     return res?.data;
   },
+
+  getReports: async ({ status = 'open', page = 1, pageSize = 20 } = {}) => {
+    const query = new URLSearchParams();
+    if (status) query.append('status', status);
+    if (page) query.append('page', String(page));
+    if (pageSize) query.append('pageSize', String(pageSize));
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    const res = await apiRequest(`/moderation/reports${qs}`);
+    return res?.data || { items: [], totalCount: 0, page: 1, pageSize };
+  },
+
+  handleReport: async (reportId, { status = 'resolved', removeContent = false, note = '' } = {}) => {
+    const res = await apiRequest(`/moderation/reports/${reportId}/handle`, {
+      method: 'POST',
+      body: JSON.stringify({
+        status,
+        removeContent: Boolean(removeContent),
+        note,
+      }),
+    });
+    return res?.data;
+  },
 };
 
 // ================= RECIPES API =================
@@ -414,6 +435,7 @@ export const recipesApi = {
     if (params.search) query.append('search', params.search);
     if (params.status && params.status !== 'all') query.append('status', params.status);
     if (params.categoryId && params.categoryId !== 'all') query.append('categoryId', params.categoryId);
+    if (params.sort) query.append('sort', params.sort);
     const qs = query.toString() ? `?${query.toString()}` : '';
     const res = await apiRequest(`/recipes${qs}`);
     return res?.data || [];
@@ -803,9 +825,8 @@ export const uploadsApi = {
     const res = await apiRequest('/uploads/image', {
       method: 'POST',
       body: formData,
-      timeoutMs: 30000,
+      timeout: 30000,
     });
     return res?.data;
   },
 };
-

@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { ArrowLeft, Leaf } from 'lucide-react-native';
-import { c, font, r } from '../../styles/theme';
+import { c, font, r, type } from '../../styles/theme';
 
 export function IconButton({ label, icon: Icon, onPress, disabled, badge = 0, tone = 'plain', size = 44 }) {
   const bg =
@@ -55,7 +55,7 @@ export function Header({ title, subtitle, onBack, rightAction }) {
         <View style={s.brandMark}><Leaf size={19} color={c.primaryDark} strokeWidth={1.9} /></View>
       ) : null}
       <View style={s.titleWrap}>
-        <Text accessibilityRole="header" style={[s.title, isBrand && s.brandTitle]} numberOfLines={1}>
+        <Text accessibilityRole="header" style={[s.title, isBrand && s.brandTitle]} numberOfLines={isBrand ? 1 : 2}>
           {title}
         </Text>
         {subtitle ? <Text style={s.subtitle} numberOfLines={1}>{subtitle}</Text> : null}
@@ -83,25 +83,20 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   title: {
-    fontFamily: font.semi,
+    ...type.screen,
     color: c.ink,
-    fontSize: 19.5,
-    letterSpacing: -0.2,
-    includeFontPadding: false,
   },
   brandTitle: {
     fontSize: 22,
-    letterSpacing: -0.4,
+    lineHeight: 30,
   },
   brandMark: {
     width: 36, height: 36, borderRadius: r.md,
     backgroundColor: c.lime, alignItems: 'center', justifyContent: 'center',
   },
   subtitle: {
-    fontFamily: font.regular,
-    fontSize: 12,
+    ...type.caption,
     color: c.muted,
-    includeFontPadding: false,
     marginTop: 1,
   },
   actions: {

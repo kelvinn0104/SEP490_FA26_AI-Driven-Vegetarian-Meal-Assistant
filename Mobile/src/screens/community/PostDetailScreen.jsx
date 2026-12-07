@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   ArrowUpRight,
@@ -27,7 +27,7 @@ import {
 import { Button } from '../../components/ui/Button';
 import { IconButton } from '../../components/ui/Header';
 import { Readable } from '../../components/ui/Readable';
-import { c, font, r } from '../../styles/theme';
+import { c, font, r, type } from '../../styles/theme';
 import { formatPostDate, isDemo, listOf } from '../../styles/content.mjs';
 import { PostMedia } from './PostMedia';
 import { postStatus } from './CommunityScreen';
@@ -39,7 +39,6 @@ export function PostDetailScreen({ route, navigation }) {
   const scroll = useRef(null);
   const commentsY = useRef(null);
   const initialComments = useRef(!!route.params?.comments);
-  const commentList = useRef(null);
   const [page, setPage] = useState(1);
   const [comment, setComment] = useState('');
   const [report, setReport] = useState(null);
@@ -47,6 +46,17 @@ export function PostDetailScreen({ route, navigation }) {
   const [category, setCategory] = useState('other');
   const [reason, setReason] = useState('');
   const [feedback, setFeedback] = useState('');
+  const writing = useRef(false);
+
+  useEffect(() => {
+    if (!signedIn) {
+      setComment('');
+      setEditing(null);
+      setReport(null);
+      setReason('');
+      setFeedback('');
+    }
+  }, [signedIn]);
 
   const query = useQuery({
     queryKey: ['post', id],
@@ -111,14 +121,15 @@ export function PostDetailScreen({ route, navigation }) {
       client.invalidateQueries({ queryKey: ['posts'] });
       if (type === 'delete') navigation.popToTop();
     },
+    onSettled: () => { writing.current = false; },
   });
 
   const run = (type, extra = {}) => {
     if (!signedIn) return navigation.navigate('Login');
-    if (!action.isPending) {
-      setFeedback('');
-      action.mutate({ type, ...extra });
-    }
+    if (writing.current) return;
+    writing.current = true;
+    setFeedback('');
+    action.mutate({ type, ...extra });
   };
 
   function openReport(type, targetId) {
@@ -138,11 +149,12 @@ export function PostDetailScreen({ route, navigation }) {
   const validPost = post && (post.canEdit || !isDemo(post));
 
   const showComments = () => {
-    const view = scroll.current?.getScrollResponder?.() || scroll.current;
-    if (commentsY.current != null) view?.scrollTo?.({ y: commentsY.current, animated: !initialComments.current });
+    if (commentsY.current != null) {
+      scroll.current?.scrollTo?.({ y: commentsY.current, animated: !initialComments.current });
+    }
   };
 
-  const reportForm = report && (
+  const reportForm = signedIn && report && (
     <View style={[ui.card, { borderColor: c.errorBorder }]}>
       <SectionHeader
         title={report.type === 'comment' ? 'Báo cáo bình luận' : 'Báo cáo bài viết'}
@@ -244,10 +256,10 @@ export function PostDetailScreen({ route, navigation }) {
                     <Text style={ui.small}>{formatPostDate(post.createdAt)}</Text>
                   </View>
                 </View>
-                {post.content?.trim().split('\n')[0]?.slice(0, 200) !== post.title ? (
-                  <Text accessibilityRole="header" style={ui.h2}>{post.title}</Text>
-                ) : null}
               </View>
+              {post.content?.trim().split('\n')[0]?.slice(0, 200) !== post.title ? (
+                <Text accessibilityRole="header" style={ui.h2}>{post.title}</Text>
+              ) : null}
 
               {!published ? (
                 <Notice warning>
@@ -267,7 +279,7 @@ export function PostDetailScreen({ route, navigation }) {
               {post.recipeId && post.recipeTitle ? (
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => navigation.navigate('RecipeDetail', { recipeId: post.recipeId })}
+                  onPress={() => navigation.navigate('RecipePreview', { recipeId: post.recipeId })}
                   style={({ pressed }) => [s.recipeAttach, pressed && { opacity: 0.82 }]}
                 >
                   <BookOpen size={19} color={c.terracotta} strokeWidth={1.9} />
@@ -306,17 +318,12 @@ export function PostDetailScreen({ route, navigation }) {
 
                   {report?.type === 'post' ? reportForm : null}
 
-                  <View ref={commentList} style={s.comments} onLayout={() => {
-                    const view = scroll.current?.getScrollResponder?.() || scroll.current;
-                    if (!view || !commentList.current?.measureLayout) return;
-                    const target = view.getInnerViewNode?.() || view;
-                    commentList.current.measureLayout(target, (_x, y) => {
-                      commentsY.current = y;
-                      if (initialComments.current) {
-                        showComments();
-                        initialComments.current = false;
-                      }
-                    }, () => {});
+                  <View style={s.comments} onLayout={({ nativeEvent }) => {
+                    commentsY.current = nativeEvent.layout.y;
+                    if (initialComments.current) {
+                      showComments();
+                      initialComments.current = false;
+                    }
                   }}>
                     <SectionHeader title="Bình luận" count={`${totalComments}`} />
 
@@ -379,7 +386,7 @@ export function PostDetailScreen({ route, navigation }) {
                                   <Text style={ui.label}>{entry.authorName}</Text>
                                   <Text style={ui.small}>{formatPostDate(entry.createdAt)}</Text>
                                 </View>
-                                {editing?.id === entry.id ? (
+                                {signedIn && editing?.id === entry.id ? (
                                   <View style={{ gap: 6 }}>
                                     <Field label="Sửa bình luận" multiline maxLength={2000}
                                       value={editing.content} editable={!action.isPending}
@@ -450,10 +457,6 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingTop: 4,
-    paddingBottom: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: c.line,
   },
   articleBody: {
     paddingVertical: 4,
@@ -472,8 +475,8 @@ const s = StyleSheet.create({
     borderColor: c.line,
   },
   recipeAttachTitle: {
+    ...type.item,
     fontFamily: font.serifBold,
-    fontSize: 16,
     color: c.ink,
     includeFontPadding: false,
   },
@@ -499,8 +502,8 @@ const s = StyleSheet.create({
     borderColor: c.terracottaSoft,
   },
   voteText: {
+    ...type.caption,
     fontFamily: font.medium,
-    fontSize: 13,
     color: c.ink,
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
@@ -519,11 +522,10 @@ const s = StyleSheet.create({
     backgroundColor: c.surfaceElevated,
   },
   commentInput: {
+    ...type.body,
     flex: 1,
     minHeight: 38,
     maxHeight: 110,
-    fontFamily: font.regular,
-    fontSize: 14.5,
     color: c.ink,
     paddingVertical: 6,
     includeFontPadding: false,
@@ -546,9 +548,7 @@ const s = StyleSheet.create({
     borderColor: c.line,
   },
   commentBody: {
-    fontFamily: font.regular,
-    fontSize: 14.5,
-    lineHeight: 21,
+    ...type.body,
     color: c.inkSoft,
     includeFontPadding: false,
   },

@@ -1,5 +1,49 @@
-import React from 'react';
+import React, { useEffect, useMemo } from 'react';
+import {
+  Award,
+  BadgeCheck,
+  BookOpen,
+  ClipboardCheck,
+  Cpu,
+  FlaskConical,
+  HelpCircle,
+  LayoutGrid,
+  Leaf,
+  LineChart,
+  Megaphone,
+  MessageSquareWarning,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ScanLine,
+  ScrollText,
+  Shapes,
+  ShieldCheck,
+  SlidersHorizontal,
+  Users,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { cn } from '../../utils/adminHelpers';
+
+const NAV_ICONS = {
+  dashboard: LayoutGrid,
+  'ai-model-monitoring': Cpu,
+  'user-management': Users,
+  'mod-management': BadgeCheck,
+  'role-management': ShieldCheck,
+  'system-settings': SlidersHorizontal,
+  'system-logs': ScrollText,
+  'content-moderation': ClipboardCheck,
+  'feedback-management': MessageSquareWarning,
+  'recipe-management': BookOpen,
+  'ingredient-management': FlaskConical,
+  'category-management': Shapes,
+  'nutrition-analytics': LineChart,
+  'challenge-management': Award,
+  'product-scanner': ScanLine,
+  'broadcast-notification': Megaphone,
+
+};
 
 export const Sidebar = ({
   currentScreen,
@@ -8,49 +52,94 @@ export const Sidebar = ({
   isOpenMobile = false,
   onCloseMobile,
   onOpenDocModal,
+  collapsed = false,
+  onToggleCollapse,
 }) => {
-  const { userRole, isSuperAdmin, hasPermission } = useAuth();
+  const { isSuperAdmin, hasPermission } = useAuth();
 
-  const superAdminSystemItems = [
-    { id: 'dashboard', label: 'Tổng quan hệ thống', icon: 'grid_view' },
-    { id: 'user-management', label: 'Quản lý Tài khoản', icon: 'group' },
-    { id: 'mod-management', label: 'Quản lý Mod', icon: 'badge' },
-    { id: 'role-management', label: 'Quản lý Role / Quyền', icon: 'admin_panel_settings' },
-    { id: 'system-settings', label: 'System Settings', icon: 'tune' },
-    { id: 'system-logs', label: 'System Logs', icon: 'receipt_long' },
-    { id: 'ai-model-monitoring', label: 'Giám sát AI', icon: 'neurology' },
-  ];
+  useEffect(() => {
+    if (!isOpenMobile) return undefined;
+    const handleKey = (e) => {
+      if (e.key === 'Escape' && onCloseMobile) onCloseMobile();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpenMobile, onCloseMobile]);
 
-  const operationalItems = [
-    { id: 'category-management', label: 'Nguồn Dinh dưỡng', icon: 'category' },
-    { id: 'ingredient-management', label: 'Thư viện Vi chất & Đạm', icon: 'science' },
-    { id: 'recipe-management', label: 'Quản lý Công thức', icon: 'menu_book' },
-    {
-      id: 'content-moderation',
-      label: 'Duyệt bài & Công thức',
-      icon: 'fact_check',
-      badge: pendingCount,
-    },
-    { id: 'feedback-management', label: 'Phản hồi & Báo cáo', icon: 'rate_review' },
-    { id: 'nutrition-analytics', label: 'Phân tích Dịch tễ & Macro', icon: 'insights' },
-    { id: 'challenge-management', label: 'Thử thách Lối sống Chay', icon: 'military_tech' },
-    { id: 'product-scanner', label: 'Thẩm định Nhãn & Quét Chay', icon: 'document_scanner' },
-    { id: 'broadcast-notification', label: 'Thông báo & Mẹo Dinh dưỡng', icon: 'campaign' },
-  ];
-
-  const modPrimaryItems = [
-    { id: 'dashboard', label: 'Tổng quan vận hành', icon: 'grid_view' },
-    ...(hasPermission('usr_read')
-      ? [{ id: 'user-management', label: 'Quản lý Tài khoản', icon: 'group' }]
-      : []),
-  ];
-
-  const sections = isSuperAdmin
-    ? [{ title: 'Quản trị Hệ thống', items: superAdminSystemItems }]
-    : [
-        { title: 'Điều hành chung', items: modPrimaryItems },
-        { title: 'Nghiệp vụ Nội dung & Dữ liệu', items: operationalItems },
+  const sections = useMemo(() => {
+    if (isSuperAdmin) {
+      return [
+        {
+          title: 'Hệ thống',
+          items: [
+            { id: 'dashboard', label: 'Tổng quan' },
+            { id: 'ai-model-monitoring', label: 'Giám sát AI' },
+            { id: 'system-logs', label: 'Nhật ký hệ thống' },
+            { id: 'system-settings', label: 'Cấu hình' },
+          ],
+        },
+        {
+          title: 'Truy cập',
+          items: [
+            { id: 'user-management', label: 'Tài khoản' },
+            { id: 'mod-management', label: 'Moderator' },
+            { id: 'role-management', label: 'Vai trò và quyền' },
+          ],
+        },
       ];
+    }
+
+    const canModerate = hasPermission('content_approve') || hasPermission('content_delete');
+    const canNutri = hasPermission('nutri_read');
+    const canOps = hasPermission('ops_manage');
+    const canReadUsers = hasPermission('usr_read');
+
+    const modSections = [
+      {
+        title: 'Công việc',
+        items: [
+          ...(canModerate
+            ? [
+                { id: 'content-moderation', label: 'Kiểm duyệt', badge: pendingCount },
+                { id: 'feedback-management', label: 'Phản hồi và báo cáo' },
+              ]
+            : []),
+          { id: 'dashboard', label: 'Tổng quan' },
+        ],
+      },
+    ];
+
+    if (canNutri) {
+      modSections.push({
+        title: 'Dinh dưỡng',
+        items: [
+          { id: 'recipe-management', label: 'Kho công thức' },
+          { id: 'ingredient-management', label: 'Nguyên liệu' },
+          { id: 'category-management', label: 'Danh mục' },
+          { id: 'nutrition-analytics', label: 'Thống kê dinh dưỡng' },
+        ],
+      });
+    }
+
+    if (canOps) {
+      modSections.push({
+        title: 'Dịch vụ',
+        items: [
+          { id: 'challenge-management', label: 'Thử thách' },
+          { id: 'product-scanner', label: 'Thẩm định nhãn' },
+          { id: 'broadcast-notification', label: 'Thông báo' },
+
+        ],
+      });
+    }
+
+    if (canReadUsers) modSections.push({
+      title: 'Tra cứu',
+      items: [{ id: 'user-management', label: 'Tài khoản' }],
+    });
+
+    return modSections;
+  }, [isSuperAdmin, hasPermission, pendingCount]);
 
   const handleItemClick = (screen) => {
     onNavigate(screen);
@@ -61,79 +150,121 @@ export const Sidebar = ({
     <>
       {isOpenMobile && (
         <div
-          className="fixed inset-0 bg-black/40 backdrop-blur-xs z-40 lg:hidden"
+          className="fixed inset-0 bg-[#111a15]/50 backdrop-blur-[2px] z-40 lg:hidden"
           onClick={onCloseMobile}
           aria-hidden="true"
         />
       )}
 
       <aside
-        className={`fixed left-0 top-0 h-full w-[260px] bg-surface-container-lowest shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-50 flex flex-col justify-between select-none transition-transform duration-300 ease-in-out border-r border-surface-container-high/40 ${
+        className={cn(
+          'va-sidebar fixed inset-y-0 left-0 border-r border-outline-variant z-50 flex flex-col justify-between motion-safe:transition-transform motion-safe:duration-150',
           isOpenMobile ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        }`}
+        )}
       >
-        {/* Brand header */}
-        <div className="h-16 px-space-md flex items-center justify-between border-b border-surface-container-low shrink-0">
-          <div
-            className="flex items-center gap-space-sm cursor-pointer"
+        {/* Brand Header */}
+        <div className={cn('va-sidebar-brand px-3 flex items-center justify-between gap-1 border-b border-outline-variant shrink-0', collapsed && 'lg:px-1.5')}>
+          <button
+            type="button"
             onClick={() => handleItemClick('dashboard')}
+            aria-label="VeggieAI, tổng quan"
+            className="flex items-center gap-2.5 min-w-0 cursor-pointer text-left"
           >
-            <div className="w-8 h-8 rounded-lg bg-primary text-on-primary flex items-center justify-center shadow-sm shrink-0">
-              <span className="material-symbols-outlined text-[20px]">eco</span>
+            <div className="size-8 rounded-md bg-primary text-on-primary flex items-center justify-center shrink-0">
+              <Leaf className="w-4 h-4" aria-hidden="true" />
             </div>
-            <span className="font-bold text-lg text-on-surface tracking-tight">VeggieAI</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="px-2 py-0.5 rounded bg-surface-container-high text-primary font-mono text-[11px] font-bold">
-              {isSuperAdmin ? 'ADMIN' : 'MOD'}
-            </span>
+            <div className={cn('min-w-0', collapsed && 'lg:hidden')}>
+              <span className="font-semibold text-sm text-on-surface tracking-tight block leading-none">
+                VeggieAI
+              </span>
+              <span className="text-[11px] text-on-surface-variant">
+                {isSuperAdmin ? 'Quản trị' : 'Vận hành'}
+              </span>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {onToggleCollapse && (
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                title={collapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
+                aria-label={collapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
+                className="hidden lg:inline-flex p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface cursor-pointer"
+              >
+                {collapsed ? (
+                  <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+            )}
             <button
               type="button"
               onClick={onCloseMobile}
-              className="lg:hidden p-1 rounded-md text-on-surface-variant hover:bg-surface-container cursor-pointer"
+              aria-label="Đóng menu"
+              className="lg:hidden p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container cursor-pointer"
             >
-              <span className="material-symbols-outlined text-[18px]">close</span>
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </div>
 
         {/* Scrollable Navigation Sections */}
-        <div className="flex-1 overflow-y-auto px-space-sm py-space-sm space-y-4">
+        <div className="flex-1 overflow-y-auto px-2 py-3 space-y-4">
           {sections.map((section) => (
             <div key={section.title} className="space-y-1">
-              <div className="px-2.5 py-1 flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-outline">
+              <div
+                className={cn(
+                  'px-2.5 py-1 flex items-center justify-between gap-2',
+                  collapsed && 'lg:hidden'
+                )}
+              >
+                <span className="text-[11px] font-semibold text-on-surface-variant truncate">
                   {section.title}
                 </span>
-                {section.readOnlyBadge && (
-                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-surface-container text-outline font-mono font-bold">
-                    READ
-                  </span>
-                )}
               </div>
-              <nav className="flex flex-col gap-0.5">
+
+              <nav className="flex flex-col gap-0.5" aria-label={section.title}>
                 {section.items.map((item) => {
                   const isActive = currentScreen === item.id;
+                  const IconComp = NAV_ICONS[item.id] || Leaf;
                   return (
                     <button
                       key={item.id}
                       type="button"
+                      title={collapsed ? item.label : undefined}
                       onClick={() => handleItemClick(item.id)}
-                      className={`flex items-center justify-between px-space-sm py-2 rounded-lg text-[13px] font-semibold transition-all duration-150 text-left cursor-pointer ${
+                      aria-current={isActive ? 'page' : undefined}
+                      aria-label={item.badge > 0 ? `${item.label}, ${item.badge} mục chờ` : item.label}
+                      className={cn(
+                        'va-nav-item relative flex items-center justify-between gap-1 px-2.5 min-h-8 rounded-md text-[13px] transition-colors text-left cursor-pointer',
+                        collapsed && 'lg:justify-center lg:px-0',
                         isActive
-                          ? 'bg-primary-container text-on-primary-container shadow-xs font-bold'
-                          : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
-                      }`}
+                          ? 'font-semibold'
+                          : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-medium'
+                      )}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="material-symbols-outlined text-[19px] shrink-0">
-                          {item.icon}
+                      <div className={cn('flex items-center gap-2.5 min-w-0', collapsed && 'lg:gap-0')}>
+                        <IconComp
+                          className={cn(
+                            'size-4 shrink-0',
+                            isActive ? 'text-primary' : 'text-on-surface-variant'
+                          )}
+                          aria-hidden="true"
+                        />
+                        <span className={cn('truncate', collapsed && 'lg:hidden')}>
+                          {item.label}
                         </span>
-                        <span className="truncate">{item.label}</span>
                       </div>
 
                       {item.badge !== undefined && item.badge > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-mono text-[11px] font-bold shrink-0">
+                        <span
+                          className={cn(
+                            'px-1.5 py-0.5 rounded bg-[var(--va-warn-bg)] text-[var(--va-warn)] text-[11px] font-semibold shrink-0 tabular-nums',
+                            collapsed && 'lg:absolute lg:top-1 lg:right-1 lg:px-1 lg:text-[9px]'
+                          )}
+                        >
                           {item.badge}
                         </span>
                       )}
@@ -146,30 +277,19 @@ export const Sidebar = ({
         </div>
 
         {/* Bottom Role & Help Footer */}
-        <div className="p-space-sm flex flex-col gap-2 border-t border-surface-container-low shrink-0">
-          <div className="bg-surface-container-low rounded-lg p-2.5 flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="material-symbols-outlined text-primary text-[18px]">
-                {isSuperAdmin ? 'shield_person' : 'verified_user'}
-              </span>
-              <div className="truncate">
-                <p className="font-bold text-on-surface leading-tight">
-                  {userRole === 'SuperAdmin' ? 'SuperAdmin' : 'Mod Vận hành'}
-                </p>
-                <p className="text-[10px] text-outline truncate">
-                  {isSuperAdmin ? 'Quản trị hệ thống & Giám sát' : 'Quản lý nội dung & dữ liệu'}
-                </p>
-              </div>
-            </div>
-          </div>
-
+        <div className="p-2 border-t border-outline-variant shrink-0">
           <button
-            onClick={onOpenDocModal}
-            className="flex items-center gap-1.5 px-space-sm py-1.5 rounded-lg text-on-surface-variant text-xs font-medium hover:bg-surface-container hover:text-on-surface transition-colors text-left cursor-pointer"
             type="button"
+            onClick={onOpenDocModal}
+            aria-label="Tài liệu vận hành"
+            title={collapsed ? 'Tài liệu vận hành' : undefined}
+            className={cn(
+              'w-full flex items-center gap-2 px-2.5 py-2 rounded-md text-on-surface-variant text-xs font-medium hover:bg-surface-container hover:text-on-surface transition-colors text-left cursor-pointer',
+              collapsed && 'lg:justify-center lg:px-0'
+            )}
           >
-            <span className="material-symbols-outlined text-[18px]">help</span>
-            <span>Tài liệu API & Kiến trúc</span>
+            <HelpCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className={cn(collapsed && 'lg:hidden')}>Tài liệu vận hành</span>
           </button>
         </div>
       </aside>

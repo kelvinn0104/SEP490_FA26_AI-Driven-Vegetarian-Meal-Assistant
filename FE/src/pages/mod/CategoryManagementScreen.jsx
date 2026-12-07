@@ -1,28 +1,86 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Loader2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Shapes,
+  Trash2,
+} from 'lucide-react';
 import { categoriesApi } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import {
-  SuperAdminReadOnlyBanner,
+  ActionIcon,
+  AdminPageHeader,
   ApiErrorBanner,
-} from '../../components/ui/OperationalHelpers';
-import { useDialog } from '../../components/ui/DialogProvider';
+  ConfirmDialog,
+  EmptyState,
+  FilterToolbar,
+  LoadingSkeleton,
+  SectionSwitch,
+  Modal,
+  SuperAdminReadOnlyBanner,
+  ToastBanner,
+  renderIcon,
+} from '../../components/admin/AdminPrimitives';
+import { cn } from '../../utils/adminHelpers';
+
+const CATEGORY_ICON_PRESETS = [
+  { key: 'soup_kitchen', label: 'Món kho / Nước' },
+  { key: 'ramen_dining', label: 'Canh / Súp' },
+  { key: 'cake', label: 'Bánh chay' },
+  { key: 'eco', label: 'Salad / Gỏi' },
+  { key: 'skillet', label: 'Món xào / Chiên' },
+  { key: 'local_cafe', label: 'Sinh tố / Nước ép' },
+  { key: 'fitness_center', label: 'Giàu đạm / Gymer' },
+  { key: 'restaurant', label: 'Thực đơn chung' },
+];
+
+const TYPE_LABELS = {
+  recipe: 'Công thức nấu ăn',
+  food_type: 'Nhóm thực phẩm',
+};
+
+function inferIconKeyFromName(name = '') {
+  const n = String(name);
+  if (n.includes('kho') || n.includes('nước')) return 'soup_kitchen';
+  if (n.includes('Canh') || n.includes('Súp')) return 'ramen_dining';
+  if (n.includes('Bánh')) return 'cake';
+  if (n.includes('Salad') || n.includes('Gỏi')) return 'eco';
+  if (n.includes('xào') || n.includes('chiên')) return 'skillet';
+  if (n.includes('Sinh tố') || n.includes('Nước ép')) return 'local_cafe';
+  if (n.includes('Protein') || n.includes('Gymer')) return 'fitness_center';
+  return 'restaurant';
+}
 
 export const CategoryManagementScreen = ({ readOnly = false }) => {
-  const { isSuperAdmin } = useAuth();
-  const { confirm } = useDialog();
+  const { isSuperAdmin, hasPermission } = useAuth();
   const isReadOnly = readOnly || isSuperAdmin;
+  const canWrite = !isReadOnly && hasPermission('nutri_write');
 
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [toast, setToast] = useState('');
+
   const [search, setSearch] = useState('');
-  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'recipe' | 'food_type'
+
+  // Create / Edit Modal
+  const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState(null);
+  const [formName, setFormName] = useState('');
+  const [formType, setFormType] = useState('recipe');
+  const [formIconKey, setFormIconKey] = useState('restaurant');
+  const [submitting, setSubmitting] = useState(false);
+  const [modalError, setModalError] = useState('');
 
-  const [newName, setNewName] = useState('');
-  const [newType, setNewType] = useState('recipe');
+  // Confirm Delete
+  const [catToDelete, setCatToDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
-  const fetchCategories = async () => {
+  const fetchCategories = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
@@ -33,324 +91,424 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchCategories();
-  }, []);
+  }, [fetchCategories]);
 
-  const filteredCategories = categories.filter(
-    (c) =>
-      (c.name || '').toLowerCase().includes(search.toLowerCase()) ||
-      (c.description || '').toLowerCase().includes(search.toLowerCase())
+  const filteredCategories = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return categories.filter((c) => {
+      const matchesType = typeFilter === 'all' || c.type === typeFilter;
+      const matchesSearch =
+        !q ||
+        String(c.name || '').toLowerCase().includes(q) ||
+        String(c.description || '').toLowerCase().includes(q) ||
+        String(c.slug || '').toLowerCase().includes(q);
+      return matchesType && matchesSearch;
+    });
+  }, [categories, search, typeFilter]);
+
+  const recipeCategories = useMemo(
+    () => filteredCategories.filter((c) => (c.type || 'recipe') === 'recipe'),
+    [filteredCategories]
   );
 
-  const handleCreateCategory = async (e) => {
+  const foodTypeCategories = useMemo(
+    () => filteredCategories.filter((c) => c.type === 'food_type'),
+    [filteredCategories]
+  );
+
+  const stats = useMemo(() => {
+    const recipeCount = categories.filter((c) => (c.type || 'recipe') === 'recipe').length;
+    const foodTypeCount = categories.filter((c) => c.type === 'food_type').length;
+    const totalLinkedRecipes = categories.reduce(
+      (sum, c) => sum + (Number(c.recipeCount) || 0),
+      0
+    );
+    return {
+      total: categories.length,
+      recipeCount,
+      foodTypeCount,
+      totalLinkedRecipes,
+    };
+  }, [categories]);
+
+  const openCreateModal = () => {
+    if (!canWrite) return;
+    setEditingCategory(null);
+    setFormName('');
+    setFormType(typeFilter === 'food_type' ? 'food_type' : 'recipe');
+    setFormIconKey('restaurant');
+    setModalError('');
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (cat) => {
+    if (!canWrite) return;
+    setEditingCategory(cat);
+    setFormName(cat.name || '');
+    setFormType(cat.type || 'recipe');
+    setFormIconKey(cat.icon || inferIconKeyFromName(cat.name));
+    setModalError('');
+    setIsModalOpen(true);
+  };
+
+  const handleSaveCategory = async (e) => {
     e.preventDefault();
-    if (isReadOnly || !newName.trim()) return;
+    if (!canWrite) return;
+
+    const trimmed = formName.trim();
+    if (!trimmed) {
+      setModalError('Tên danh mục không được để trống.');
+      return;
+    }
 
     try {
-      setError('');
-      await categoriesApi.createCategory({
-        name: newName.trim(),
-        type: newType,
-      });
-      setIsAddOpen(false);
-      setNewName('');
+      setSubmitting(true);
+      setModalError('');
+      const payload = {
+        name: trimmed,
+        type: formType === 'food_type' ? 'food_type' : 'recipe',
+      };
+
+      if (editingCategory) {
+        await categoriesApi.updateCategory(editingCategory.id, payload);
+        setToast(`Đã cập nhật danh mục "${trimmed}".`);
+      } else {
+        await categoriesApi.createCategory(payload);
+        setToast(`Đã tạo danh mục "${trimmed}".`);
+      }
+
+      setIsModalOpen(false);
       await fetchCategories();
     } catch (err) {
-      setError(err.message || 'Không thể tạo danh mục mới.');
+      setModalError(err.message || 'Không thể lưu danh mục.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleDeleteCategory = async (id, name) => {
-    if (isReadOnly) return;
-    const ok = await confirm({
-      title: 'Xóa danh mục',
-      message: `Bạn có chắc muốn xóa danh mục "${name}" khỏi cơ sở dữ liệu?`,
-      confirmText: 'Xóa danh mục',
-      tone: 'danger',
-      icon: 'delete_forever',
-    });
-    if (!ok) return;
-
+  const handleConfirmDelete = async () => {
+    if (!canWrite || !catToDelete) return;
     try {
-      setError('');
-      await categoriesApi.deleteCategory(id);
+      setDeleting(true);
+      setDeleteError('');
+      await categoriesApi.deleteCategory(catToDelete.id);
+      setToast(`Đã xóa danh mục "${catToDelete.name}".`);
+      setCatToDelete(null);
       await fetchCategories();
     } catch (err) {
-      setError(err.message || 'Không thể xóa danh mục.');
+      setDeleteError(
+        err.message || 'Không thể xóa danh mục (có thể đang được công thức tham chiếu).'
+      );
+    } finally {
+      setDeleting(false);
     }
   };
 
-  const handleUpdateCategory = async (e) => {
-    e.preventDefault();
-    if (isReadOnly || !editingCategory?.id || !editingCategory.name.trim()) return;
-
-    try {
-      setError('');
-      await categoriesApi.updateCategory(editingCategory.id, {
-        name: editingCategory.name.trim(),
-        type: editingCategory.type || 'recipe',
-      });
-      setEditingCategory(null);
-      await fetchCategories();
-    } catch (err) {
-      setError(err.message || 'Không thể cập nhật danh mục.');
-    }
-  };
-
-  return (
-    <div className="flex flex-col w-full gap-space-lg">
-      <SuperAdminReadOnlyBanner readOnly={isReadOnly} />
-      <ApiErrorBanner error={error} onDismiss={() => setError('')} onRetry={fetchCategories} />
-
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight">
-            Quản lý Danh mục & Nguồn Dinh dưỡng
-          </h1>
-          <p className="text-xs sm:text-sm text-on-surface-variant font-medium">
-            Dữ liệu phân loại thực đơn và nhóm thực phẩm truy xuất trực tiếp từ PostgreSQL.
-          </p>
+  const renderCategoryGrid = (list, sectionTitle, sectionBadge) => {
+    if (list.length === 0) return null;
+    return (
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-on-surface-variant">
+              {sectionTitle}
+            </h2>
+            <span className="px-2 py-0.5 rounded-full bg-surface-container-low border border-outline-variant font-mono text-[11px] font-semibold text-primary">
+              {sectionBadge}
+            </span>
+          </div>
         </div>
 
-        {!isReadOnly && (
-          <button
-            type="button"
-            onClick={() => setIsAddOpen(true)}
-            className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-on-primary text-xs sm:text-sm font-semibold shadow-xs hover:bg-primary/90 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px]">add_circle</span>
-            <span>Thêm danh mục mới</span>
-          </button>
-        )}
-      </div>
-
-      <div className="p-4 rounded-xl bg-surface-container-lowest border border-surface-container-high/40 shadow-xs flex items-center justify-between gap-4">
-        <div className="relative flex-1 max-w-md">
-          <span className="material-symbols-outlined absolute left-3 top-2.5 text-outline text-[18px]">
-            search
-          </span>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm kiếm danh mục món chay..."
-            className="w-full h-9 pl-9 pr-3 rounded-lg bg-surface-container-low text-xs text-on-surface border border-surface-container-high/50 focus:outline-none focus:ring-1 focus:ring-primary"
-          />
-        </div>
-        <span className="text-xs text-outline font-mono">
-          Tổng cộng <b>{filteredCategories.length}</b> danh mục
-        </span>
-      </div>
-
-      {loading ? (
-        <div className="py-20 flex flex-col items-center justify-center gap-3">
-          <div className="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin"></div>
-          <span className="text-xs text-on-surface-variant">Đang tải danh mục từ cơ sở dữ liệu...</span>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-space-md">
-          {filteredCategories.map((cat) => (
-            <div
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {list.map((cat) => (
+            <article
               key={cat.id}
-              className="relative rounded-2xl bg-surface-container-lowest p-5 border border-surface-container-high/50 shadow-xs hover:shadow-md transition-all flex flex-col justify-between group"
+              className="rounded-2xl bg-surface border border-outline-variant p-5 flex flex-col justify-between gap-4 hover:border-primary/50 transition-colors"
             >
-              <div>
-                <div className="flex items-start justify-between">
-                  <div className="w-12 h-12 rounded-xl bg-primary-fixed/40 flex items-center justify-center text-primary">
-                    <span className="material-symbols-outlined text-[26px]">
-                      {cat.icon || 'restaurant'}
-                    </span>
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-secondary-container/70 border border-outline-variant flex items-center justify-center text-primary shrink-0">
+                    {renderIcon(cat.icon || inferIconKeyFromName(cat.name), {
+                      className: 'w-5 h-5',
+                    })}
                   </div>
-                  {!isReadOnly && (
+
+                  {canWrite && (
                     <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setEditingCategory(cat)}
-                        className="p-1.5 rounded-lg text-outline hover:text-on-surface hover:bg-surface-container cursor-pointer"
-                        title="Chỉnh sửa"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">edit</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCategory(cat.id, cat.name)}
-                        className="p-1.5 rounded-lg text-outline hover:text-error hover:bg-error-container/20 cursor-pointer"
-                        title="Xóa danh mục"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">delete</span>
-                      </button>
+                      <ActionIcon
+                        icon={<Pencil className="w-4 h-4" aria-hidden="true" />}
+                        label="Chỉnh sửa danh mục"
+                        tone="primary"
+                        onClick={() => openEditModal(cat)}
+                      />
+                      <ActionIcon
+                        icon={<Trash2 className="w-4 h-4" aria-hidden="true" />}
+                        label="Xóa danh mục"
+                        tone="danger"
+                        onClick={() => {
+                          setDeleteError('');
+                          setCatToDelete(cat);
+                        }}
+                      />
                     </div>
                   )}
                 </div>
 
-                <div className="mt-3">
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-bold text-base text-on-surface">{cat.name}</h3>
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-surface-container text-outline">
-                      {cat.type}
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-semibold text-base text-on-surface">{cat.name}</h3>
+                    <span className="px-2 py-0.5 rounded-full bg-surface-container-low border border-outline-variant text-[10px] font-mono font-semibold uppercase text-on-surface-variant">
+                      {cat.type || 'recipe'}
                     </span>
                   </div>
-                  <p className="text-xs text-on-surface-variant mt-1 leading-relaxed line-clamp-2">
-                    {cat.description}
-                  </p>
+                  {cat.description && (
+                    <p className="text-xs text-on-surface-variant mt-1.5 leading-relaxed line-clamp-2">
+                      {cat.description}
+                    </p>
+                  )}
                 </div>
               </div>
 
-              <div className="mt-4 pt-3 border-t border-surface-container-high/30 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-outline">Năng lượng TB các món:</span>
-                  <span className="font-mono font-bold text-on-surface">
+              <div className="pt-3 border-t border-outline-variant/70 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-on-surface-variant">Năng lượng TB:</span>
+                  <span className="font-mono font-semibold text-on-surface">
                     {cat.avgCalories || '0 kcal'}
                   </span>
                 </div>
-
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-outline">Số lượng công thức liên kết:</span>
-                  <span className="font-mono font-bold text-primary">
+                <div className="flex items-center justify-between">
+                  <span className="text-on-surface-variant">Công thức liên kết:</span>
+                  <span className="font-mono font-bold text-primary tabular-nums">
                     {cat.recipeCount ?? 0} món
                   </span>
                 </div>
               </div>
-            </div>
+            </article>
           ))}
+        </div>
+      </section>
+    );
+  };
 
-          {filteredCategories.length === 0 && (
-            <div className="col-span-full py-16 text-center rounded-2xl bg-surface-container-lowest border border-dashed border-surface-container-high p-8">
-              <span className="material-symbols-outlined text-outline text-[48px]">folder_off</span>
-              <h3 className="font-bold text-base text-on-surface mt-2">Chưa có danh mục nào</h3>
-              <p className="text-xs text-outline mt-1">
-                Không tìm thấy danh mục phù hợp trong cơ sở dữ liệu.
-              </p>
-            </div>
+  return (
+    <div className="space-y-6">
+      <SuperAdminReadOnlyBanner readOnly={isReadOnly} />
+
+      <AdminPageHeader
+        title="Danh mục"
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={fetchCategories}
+              disabled={loading}
+              className="h-9 px-3.5 rounded-xl border border-outline-variant bg-surface hover:bg-surface-container-low text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin')} aria-hidden="true" />
+              <span>Làm mới</span>
+            </button>
+            {canWrite && (
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="h-9 px-4 rounded-xl bg-primary text-on-primary hover:bg-primary-container text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span>Thêm danh mục mới</span>
+              </button>
+            )}
+          </>
+        }
+      />
+
+      <ToastBanner message={toast} onClose={() => setToast('')} />
+      <ApiErrorBanner error={error} onDismiss={() => setError('')} onRetry={fetchCategories} />
+
+      <SectionSwitch
+        label="Loại danh mục"
+        selected={typeFilter}
+        onSelect={setTypeFilter}
+        items={[
+          { id: 'all', label: 'Tất cả', count: !loading && !error ? stats.total : null },
+          { id: 'recipe', label: 'Công thức', count: !loading && !error ? stats.recipeCount : null },
+          { id: 'food_type', label: 'Thực phẩm', count: !loading && !error ? stats.foodTypeCount : null },
+        ]}
+      />
+
+      <FilterToolbar
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Tìm danh mục"
+        resultCount={filteredCategories.length}
+        onReset={() => {
+          setSearch('');
+          setTypeFilter('all');
+        }}
+      />
+
+      {loading ? (
+        <LoadingSkeleton rows={4} variant="cards" />
+      ) : filteredCategories.length === 0 ? (
+        <div className="rounded-2xl bg-surface border border-outline-variant p-6">
+          <EmptyState
+            icon={<Shapes className="w-6 h-6 text-primary" aria-hidden="true" />}
+            title="Chưa có danh mục phù hợp"
+            description="Thử đổi từ khóa hoặc chọn loại danh mục khác."
+          />
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {renderCategoryGrid(
+            recipeCategories,
+            TYPE_LABELS.recipe,
+            `${recipeCategories.length} danh mục`
+          )}
+          {renderCategoryGrid(
+            foodTypeCategories,
+            TYPE_LABELS.food_type,
+            `${foodTypeCategories.length} nhóm`
           )}
         </div>
       )}
 
-      {isAddOpen && !isReadOnly && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-surface-container-lowest rounded-2xl shadow-2xl border border-surface-container-high p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-surface-container-high/60 pb-3">
-              <h3 className="font-bold text-base text-on-surface">Thêm danh mục mới</h3>
-              <button
-                type="button"
-                onClick={() => setIsAddOpen(false)}
-                className="p-1 rounded-md text-on-surface-variant hover:bg-surface-container cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
+      {/* Create / Edit Category Modal */}
+      <Modal
+        isOpen={isModalOpen && canWrite}
+        onClose={() => !submitting && setIsModalOpen(false)}
+        title={
+          editingCategory
+            ? `Chỉnh sửa danh mục #${editingCategory.id}`
+            : 'Thêm danh mục mới'
+        }
+        subtitle="Biểu tượng được chọn theo tên danh mục."
+        size="md"
+        error={modalError}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setIsModalOpen(false)}
+              className="h-9 px-4 rounded-xl border border-outline-variant bg-surface text-xs font-semibold text-on-surface hover:bg-surface-container cursor-pointer disabled:opacity-50"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              form="category-form"
+              disabled={submitting}
+              className="h-9 px-5 rounded-xl bg-primary text-on-primary hover:bg-primary-container text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+              <span>
+                {submitting
+                  ? 'Đang lưu...'
+                  : editingCategory
+                  ? 'Lưu cập nhật'
+                  : 'Tạo danh mục'}
+              </span>
+            </button>
+          </>
+        }
+      >
+        <form id="category-form" onSubmit={handleSaveCategory} className="space-y-4 text-xs">
+          <div className="flex items-center gap-3 p-3 rounded-xl bg-surface-container-low border border-outline-variant">
+            <div className="w-11 h-11 rounded-xl bg-secondary-container text-primary border border-outline-variant flex items-center justify-center shrink-0">
+              {renderIcon(formIconKey || inferIconKeyFromName(formName), {
+                className: 'w-5 h-5',
+              })}
             </div>
-
-            <form onSubmit={handleCreateCategory} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-bold text-on-surface mb-1">Tên danh mục *</label>
-                <input
-                  required
-                  type="text"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="Ví dụ: Món xào & Luộc thanh đạm"
-                  className="w-full h-10 px-3 rounded-xl bg-surface-container-low border border-surface-container-high/60 text-xs text-on-surface"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-on-surface mb-1">Phân loại hệ thống</label>
-                <select
-                  value={newType}
-                  onChange={(e) => setNewType(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl bg-surface-container-low border border-surface-container-high/60 text-xs text-on-surface"
-                >
-                  <option value="recipe">Công thức nấu ăn (recipe)</option>
-                  <option value="food_type">Nhóm thực phẩm (food_type)</option>
-                </select>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-surface-container-low text-xs font-semibold cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer"
-                >
-                  Lưu vào PostgreSQL
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {editingCategory && !isReadOnly && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-surface-container-lowest rounded-2xl shadow-2xl border border-surface-container-high p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-surface-container-high/60">
-              <h3 className="font-bold text-base text-on-surface">
-                Chỉnh sửa danh mục #{editingCategory.id}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditingCategory(null)}
-                className="p-1 rounded-md text-on-surface-variant hover:bg-surface-container cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
+            <div className="min-w-0">
+              <p className="font-semibold text-on-surface truncate">
+                {formName.trim() || 'Xem trước danh mục'}
+              </p>
+              <p className="text-[11px] text-on-surface-variant font-mono">
+                Phân loại: {formType}
+              </p>
             </div>
-
-            <form onSubmit={handleUpdateCategory} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-on-surface mb-1">Tên danh mục</label>
-                <input
-                  required
-                  type="text"
-                  value={editingCategory.name}
-                  onChange={(e) =>
-                    setEditingCategory({ ...editingCategory, name: e.target.value })
-                  }
-                  className="w-full h-10 px-3 rounded-xl bg-surface-container-low border border-surface-container-high/50 text-xs text-on-surface"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-on-surface mb-1">Phân loại</label>
-                <select
-                  value={editingCategory.type || 'recipe'}
-                  onChange={(e) =>
-                    setEditingCategory({ ...editingCategory, type: e.target.value })
-                  }
-                  className="w-full h-10 px-3 rounded-xl bg-surface-container-low border border-surface-container-high/50 text-xs text-on-surface"
-                >
-                  <option value="recipe">recipe</option>
-                  <option value="food_type">food_type</option>
-                </select>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-surface-container-high/40">
-                <button
-                  type="button"
-                  onClick={() => setEditingCategory(null)}
-                  className="px-4 py-2 rounded-xl bg-surface-container-low text-xs font-semibold cursor-pointer"
-                >
-                  Đóng
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer"
-                >
-                  Lưu cập nhật
-                </button>
-              </div>
-            </form>
           </div>
-        </div>
-      )}
+
+          <div>
+            <label className="font-semibold text-on-surface block mb-1">
+              Tên danh mục <span className="text-error">*</span>
+            </label>
+            <input
+              required
+              type="text"
+              value={formName}
+              onChange={(e) => {
+                const val = e.target.value;
+                setFormName(val);
+                setFormIconKey(inferIconKeyFromName(val));
+              }}
+              placeholder="Ví dụ: Món kho đậm đà, Salad thanh mát..."
+              className="w-full h-10 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary"
+            />
+          </div>
+
+          <div>
+            <label className="font-semibold text-on-surface block mb-1">Phân loại hệ thống</label>
+            <select
+              value={formType}
+              onChange={(e) => setFormType(e.target.value)}
+              className="w-full h-10 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-xs font-semibold text-on-surface focus:outline-none focus:border-primary cursor-pointer"
+            >
+              <option value="recipe">Công thức nấu ăn (recipe)</option>
+              <option value="food_type">Nhóm thực phẩm (food_type)</option>
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="font-semibold text-on-surface block">
+              Biểu tượng gợi ý (Lucide)
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {CATEGORY_ICON_PRESETS.map((preset) => {
+                const selected = formIconKey === preset.key;
+                return (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    onClick={() => setFormIconKey(preset.key)}
+                    className={cn(
+                      'p-2 rounded-xl border text-left flex items-center gap-2 cursor-pointer transition-colors',
+                      selected
+                        ? 'bg-secondary-container text-on-secondary-container border-primary'
+                        : 'bg-surface-container-lowest text-on-surface border-outline-variant hover:bg-surface-container-low'
+                    )}
+                  >
+                    <span className="shrink-0">
+                      {renderIcon(preset.key, { className: 'w-4 h-4' })}
+                    </span>
+                    <span className="text-[11px] font-medium truncate">{preset.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Confirm Delete Dialog */}
+      <ConfirmDialog
+        isOpen={Boolean(catToDelete)}
+        onClose={() => !deleting && setCatToDelete(null)}
+        onConfirm={handleConfirmDelete}
+        title="Xác nhận xóa danh mục"
+        description={
+          catToDelete
+            ? `Bạn có chắc muốn xóa danh mục "${catToDelete.name}" khỏi cơ sở dữ liệu?`
+            : ''
+        }
+        confirmLabel="Xóa danh mục"
+        tone="danger"
+        loading={deleting}
+        error={deleteError}
+      />
     </div>
   );
 };

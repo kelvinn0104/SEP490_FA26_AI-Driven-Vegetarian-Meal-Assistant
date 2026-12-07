@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -13,6 +13,7 @@ import {
 import {
   ArrowUpDown,
   Bell,
+  Check,
   ChevronRight,
   HeartPulse,
   LogIn,
@@ -27,6 +28,7 @@ import {
   QueryState,
   SearchBar,
   SectionHeader,
+  Sheet,
   ui,
 } from '../../components/ui/Kit';
 import { Button } from '../../components/ui/Button';
@@ -37,7 +39,7 @@ import { RecipeRoll } from './RecipeRoll';
 import { recipeService } from '../../api/services/recipeService';
 import { mealPlanService } from '../../api/services/mealPlanService';
 import { notificationService } from '../../api/services/notificationService';
-import { c, font, r, sh } from '../../styles/theme';
+import { c, r, sh, type } from '../../styles/theme';
 import {
   categoryName,
   duplicateImageUrls,
@@ -60,12 +62,7 @@ const SORT_MODES = [
 function MamComHomNay({ user, navigation }) {
   const client = useQueryClient();
   const currentDay = today();
-  const displayName = (user?.displayName || user?.name || 'bạn')
-    .replace(/^chef\s+/i, '')
-    .trim()
-    .split(/\s+/)
-    .slice(-2)
-    .join(' ');
+  const logging = useRef(false);
 
   const daily = useQuery({
     queryKey: ['diary', currentDay],
@@ -78,15 +75,18 @@ function MamComHomNay({ user, navigation }) {
 
   const logMeal = useMutation({
     mutationFn: itemId => mealPlanService.log(itemId, currentDay),
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: ['diary', currentDay] });
+    onSettled: async (_data, error) => {
+      if (!error || !error.status || error.status === 409) {
+        await client.invalidateQueries({ queryKey: ['diary', currentDay] });
+      }
+      logging.current = false;
     },
   });
 
   const dayEntry = (plan.data?.days || []).find(d => d.date === currentDay);
   const meals = (dayEntry?.meals || []).filter(m => !isDemo({ title: m.recipeTitle }));
   const logged = loggedMealIds(daily.data, currentDay);
-  const nextUnlogged = meals.find(m => !logged.has(String(m.id)));
+  const diaryReady = !daily.isError && daily.data?.date === currentDay;
   const consumed = daily.data?.consumed;
   const target = daily.data?.target;
 
@@ -97,7 +97,7 @@ function MamComHomNay({ user, navigation }) {
           <Text style={s.dateLine} numberOfLines={1}>
             {fullViDate(currentDay)}
           </Text>
-          <Text accessibilityRole="header" style={s.trayHeading}>Chào {displayName}</Text>
+          <Text accessibilityRole="header" style={s.trayHeading}>Mâm cơm</Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -111,15 +111,14 @@ function MamComHomNay({ user, navigation }) {
         </Pressable>
       </View>
 
-      {daily.isSuccess ? <CeramicBowlGauge
+      {diaryReady && consumed?.kcal != null ? <CeramicBowlGauge
         compact
-        value={consumed?.kcal ?? 0}
+        value={consumed.kcal}
         target={target?.kcal}
-        proteinG={consumed?.proteinG ?? 0}
+        proteinG={consumed?.proteinG}
         proteinTarget={target?.proteinG}
-        carbG={consumed?.carbG ?? 0}
-        fatG={consumed?.fatG ?? 0}
-        nextMealTitle={nextUnlogged?.recipeTitle}
+        carbG={consumed?.carbG}
+        fatG={consumed?.fatG}
         onPress={() => navigation.navigate('Nutrition', { date: currentDay })}
       /> : null}
 
@@ -137,30 +136,39 @@ function MamComHomNay({ user, navigation }) {
         </Pressable>
       ) : null}
 
-      {logMeal.error ? <Notice error>{logMeal.error.message}</Notice> : null}
+      {daily.isError && <Notice warning>Chưa đồng bộ được nhật ký. Kéo xuống để cập nhật.</Notice>}
+      {logMeal.error && !(logMeal.error.status === 409 && logged.has(String(logMeal.variables))) ? (
+        <Notice error>{logMeal.error.message}</Notice>
+      ) : null}
 
-      <MealTrayAxis
-        meals={meals}
-        logged={logged}
-        busyId={logMeal.isPending ? logMeal.variables : null}
-        onOpenRecipe={recipeId => navigation.navigate('RecipeDetail', { recipeId })}
-        onToggleLog={meal => {
-          if (!daily.isPending && !daily.isError) logMeal.mutate(meal.id);
-        }}
-        onOpenPlanner={() => navigation.navigate('PlannerTab', plan.data?.id
-          ? { planId: plan.data.id, planDate: currentDay }
-          : { createRequestedAt: Date.now() })}
-      />
+      <QueryState query={plan}>
+        <MealTrayAxis
+          meals={meals}
+          logged={logged}
+          busyId={logMeal.isPending ? logMeal.variables : null}
+          onOpenRecipe={recipeId => navigation.navigate('RecipePreview', { recipeId })}
+          onToggleLog={diaryReady && plan.data?.status === 'active' ? meal => {
+            if (logging.current || logged.has(String(meal.id))) return;
+            logging.current = true;
+            logMeal.mutate(meal.id);
+          } : undefined}
+          onOpenPlanner={() => navigation.navigate('PlannerTab', plan.data?.id
+            ? { planId: plan.data.id, planDate: currentDay }
+            : { createRequestedAt: Date.now() })}
+        />
+      </QueryState>
     </View>
   );
 }
 
 export function HomeScreen({ navigation }) {
+  const client = useQueryClient();
   const { width, fontScale } = useWindowDimensions();
-  const compactHero = width < 350 || fontScale > 1.35;
+  const compactHero = width < 350 || fontScale > 1.25;
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState(null);
   const [sortIndex, setSortIndex] = useState(0);
+  const [sortOpen, setSortOpen] = useState(false);
   const sort = SORT_MODES[sortIndex][0];
   const sortLabel = SORT_MODES[sortIndex][1];
 
@@ -230,7 +238,11 @@ export function HomeScreen({ navigation }) {
             refreshing={query.isRefetching}
             onRefresh={() => {
               query.refetch();
-              if (signedIn) unread.refetch();
+              if (signedIn) {
+                unread.refetch();
+                client.invalidateQueries({ queryKey: ['diary', today()] });
+                client.invalidateQueries({ queryKey: ['current-plan-home'] });
+              }
             }}
             colors={[c.terracotta]}
           />
@@ -239,7 +251,7 @@ export function HomeScreen({ navigation }) {
           <RecipeCard
             recipe={item}
             suppressPhoto={Boolean(item.imageUrl && dupes.has(String(item.imageUrl).trim()))}
-            onPress={recipe => navigation.navigate('RecipeDetail', { recipeId: recipe.id })}
+            onPress={recipe => navigation.navigate('RecipePreview', { recipeId: recipe.id })}
           />
         )}
         ListHeaderComponent={
@@ -257,24 +269,26 @@ export function HomeScreen({ navigation }) {
               {signedIn ? (
                 user ? <MamComHomNay user={user} navigation={navigation} /> : null
               ) : (
-                <View style={[s.guestHero, compactHero && s.guestHeroStacked]}>
-                  <View style={[s.guestCopy, compactHero && s.guestCopyStacked]}>
-                    <Text accessibilityRole="header" style={s.guestHeroTitle}>{'Bếp chay\nmỗi ngày'}</Text>
-                    <Button title="Lên thực đơn" size="sm" variant="lime" trailingIcon={ChevronRight} onPress={() => navigation.navigate('PlannerTab')} />
-                  </View>
-                  <View style={[s.editorialImage, compactHero && s.editorialImageStacked]}>
+                <View style={s.guestHero}>
+                  <View style={s.editorialImage}>
                     <Image source={require('../../../assets/editorial-kitchen.webp')}
                       style={s.editorialPhoto} resizeMode="cover" accessible={false} />
                   </View>
+                  <View style={s.guestCopy}>
+                    <Text accessibilityRole="header" style={[s.guestHeroTitle, compactHero && s.guestHeroTitleCompact]}>
+                      Bếp chay mỗi ngày
+                    </Text>
+                    <Button title="Lên thực đơn" size="sm" variant="lime" onPress={() => navigation.navigate('PlannerTab')} />
+                  </View>
                 </View>
               )}
-              <RecipeRoll recipes={recipes} query={query} open={recipeId => navigation.navigate('RecipeDetail', { recipeId })} />
+              <RecipeRoll recipes={recipes} query={query} open={recipeId => navigation.navigate('RecipePreview', { recipeId })} />
             </>}
 
             <View style={s.catalogueHeader}>
               <SectionHeader
                 title="Công thức chay"
-                count={!query.isPending && !query.isError ? `${results.length} món` : undefined}
+                count={!query.isPending && !query.isError ? `${results.length} món${sortIndex ? ' · ' + sortLabel : ''}` : undefined}
               />
 
               {/* Distinct Filter Strip vs Distinct Sort Button */}
@@ -300,11 +314,10 @@ export function HomeScreen({ navigation }) {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`Sắp xếp: ${sortLabel}`}
-                    onPress={() => setSortIndex((sortIndex + 1) % SORT_MODES.length)}
+                    onPress={() => setSortOpen(true)}
                     style={s.sortToggle}
                   >
-                    <ArrowUpDown size={13} color={c.inkSoft} strokeWidth={1.9} />
-                    <Text style={s.sortToggleText}>{sortLabel}</Text>
+                    <ArrowUpDown size={18} color={c.inkSoft} strokeWidth={1.9} />
                   </Pressable>
                 ) : null}
               </View>
@@ -335,6 +348,15 @@ export function HomeScreen({ navigation }) {
           </QueryState>
         }
       />
+      <Sheet title="Sắp xếp công thức" visible={sortOpen} close={() => setSortOpen(false)}>
+        {SORT_MODES.map(([value, label], index) => (
+          <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: sortIndex === index }}
+            onPress={() => { setSortIndex(index); setSortOpen(false); }} style={ui.rowLink}>
+            <Text style={[ui.label, ui.fill]}>{label}</Text>
+            {sortIndex === index && <Check size={19} color={c.primary} />}
+          </Pressable>
+        ))}
+      </Sheet>
     </Frame>
   );
 }
@@ -342,60 +364,34 @@ export function HomeScreen({ navigation }) {
 const s = StyleSheet.create({
   headerBlock: { gap: 16, paddingBottom: 4 },
   guestHero: {
-    minHeight: 188,
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    borderRadius: r.xl,
+    minHeight: 152,
+    borderRadius: r.lg,
     overflow: 'hidden',
     backgroundColor: c.primaryDark,
-    ...sh.card,
   },
-  guestHeroStacked: { flexDirection: 'column' },
   guestCopy: {
-    flexGrow: 1, flexShrink: 1, flexBasis: 0,
-    minWidth: 0,
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-    padding: 18,
-    gap: 16,
+    width: '60%', alignItems: 'flex-start', justifyContent: 'center', padding: 16, gap: 8,
   },
-  guestCopyStacked: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' },
-  guestHeroTitle: {
-    fontFamily: font.serifBold,
-    fontSize: 29,
-    lineHeight: 36,
-    color: c.surfaceElevated,
-    includeFontPadding: false,
-  },
-  editorialImage: {
-    width: '46%',
-    minHeight: 188,
-  },
-  editorialPhoto: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
-  editorialImageStacked: { width: '100%', height: 144, minHeight: 144 },
-  // Single elevated surface on HomeScreen
+  guestHeroTitle: { ...type.display, color: c.surfaceElevated },
+  guestHeroTitleCompact: { ...type.section, fontFamily: type.display.fontFamily },
+  editorialImage: { position: 'absolute', right: 0, top: 0, bottom: 0, width: '40%' },
+  editorialPhoto: { width: '100%', height: '100%' },
   traySurface: {
     backgroundColor: c.surfaceElevated,
     borderRadius: r.xl,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: c.line,
-    padding: 16,
-    gap: 14,
+    padding: 14,
+    gap: 10,
     ...sh.card,
   },
   dateLine: {
-    fontFamily: font.regular,
-    fontSize: 12,
+    ...type.caption,
     color: c.muted,
-    textTransform: 'capitalize',
-    includeFontPadding: false,
   },
   trayHeading: {
-    fontFamily: font.serifBold,
-    fontSize: 24,
-    lineHeight: 31,
+    ...type.screen,
     color: c.ink,
-    includeFontPadding: false,
   },
   profileHint: {
     flexDirection: 'row',
@@ -408,10 +404,8 @@ const s = StyleSheet.create({
   },
   profileHintText: {
     flex: 1,
-    fontFamily: font.regular,
-    fontSize: 12.5,
+    ...type.caption,
     color: c.terracotta,
-    includeFontPadding: false,
   },
   catalogueHeader: {
     gap: 10,
@@ -424,18 +418,7 @@ const s = StyleSheet.create({
   },
   filterStrip: { gap: 7, paddingVertical: 2 },
   sortToggle: {
-    minHeight: 42,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    borderRadius: r.sm,
-    backgroundColor: c.surfaceMuted,
-  },
-  sortToggleText: {
-    fontFamily: font.medium,
-    fontSize: 12,
-    color: c.inkSoft,
-    includeFontPadding: false,
+    width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center',
+    borderRadius: r.sm, backgroundColor: c.surfaceMuted,
   },
 });

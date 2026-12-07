@@ -642,6 +642,26 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
             await context.SaveChangesAsync();
         }
 
+        if (!await context.Permissions.AnyAsync(p => p.Id == "ops_manage"))
+        {
+            await context.Permissions.AddAsync(new Permission
+            {
+                Id = "ops_manage",
+                Label = "Vận hành thử thách, phần thưởng, thẩm định nhãn và thông báo",
+                GroupName = "Vận hành"
+            });
+            // Preserve operational access previously assigned by the standard Moderator role.
+            if (await context.Roles.AnyAsync(role => role.Id == RoleConstants.ModRoleId))
+            {
+                context.RolePermissions.Add(new RolePermission
+                {
+                    RoleId = RoleConstants.ModRoleId,
+                    PermissionId = "ops_manage"
+                });
+            }
+            await context.SaveChangesAsync();
+        }
+
         if (!await context.Roles.AnyAsync())
         {
             var roles = new List<Role>
@@ -660,7 +680,7 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
                 context.RolePermissions.Add(new RolePermission { RoleId = "role-1", PermissionId = p.Id });
             }
             // Role 2 (Mod mặc định có usr_read + usr_write để xem/khóa/mở khóa/xóa tài khoản User)
-            var modPermIds = new[] { "usr_read", "usr_write", "nutri_read", "nutri_write", "content_approve", "content_delete" };
+            var modPermIds = new[] { "usr_read", "usr_write", "nutri_read", "nutri_write", "content_approve", "content_delete", "ops_manage" };
             foreach (var pid in modPermIds)
             {
                 context.RolePermissions.Add(new RolePermission { RoleId = "role-2", PermissionId = pid });

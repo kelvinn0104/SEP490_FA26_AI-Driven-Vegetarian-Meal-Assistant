@@ -5,12 +5,13 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Compass, CalendarDays, Leaf, Users, UserRound } from 'lucide-react-native';
-import { c, font, r } from '../styles/theme';
+import { c, font, r, type } from '../styles/theme';
 import { useAuthStore } from '../store/useAuthStore';
 import { Frame, Pending } from '../components/ui/Kit';
 import { Veggie } from '../components/ui/Veggie';
 import { HomeScreen } from '../screens/home/HomeScreen';
 import { RecipeDetailScreen } from '../screens/home/RecipeDetailScreen';
+import { RecipePreviewScreen } from '../screens/home/RecipePreviewScreen';
 import { VisionScanScreen } from '../screens/ai/VisionScanScreen';
 import { ChatbotScreen } from '../screens/ai/ChatbotScreen';
 import { PlannerScreen } from '../screens/planner/PlannerScreen';
@@ -43,16 +44,18 @@ const navTheme = {
 };
 
 const tabs = [
-  ['HomeTab', 'Khám phá', Compass, HomeScreen],
-  ['PlannerTab', 'Thực đơn', CalendarDays, PlannerScreen],
-  ['ChatTab', 'Veggie', null, ChatbotScreen],
-  ['CommunityTab', 'Cộng đồng', Users, CommunityScreen],
-  ['ProfileTab', 'Cá nhân', UserRound, ProfileScreen],
+  ['HomeTab', 'Khám phá', 'Món', Compass, HomeScreen],
+  ['PlannerTab', 'Thực đơn', 'Lịch', CalendarDays, PlannerScreen],
+  ['ChatTab', 'Veggie', 'Veggie', null, ChatbotScreen],
+  ['CommunityTab', 'Cộng đồng', 'Bài', Users, CommunityScreen],
+  ['ProfileTab', 'Cá nhân', 'Tôi', UserRound, ProfileScreen],
 ];
 
 function MainTabs() {
   const { width, fontScale } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
+  const labelScale = Math.min(fontScale, 1.3);
+  const shortLabels = width / labelScale < 330;
 
   return (
     <Tab.Navigator
@@ -63,16 +66,16 @@ function MainTabs() {
         tabBarLabelPosition: 'below-icon',
         tabBarActiveTintColor: c.primaryDark,
         tabBarInactiveTintColor: c.muted,
-        tabBarStyle: [s.bar, { height: Math.max(64, 51 + Math.ceil(14 * Math.min(fontScale, 1.5))) + bottom }],
+        tabBarStyle: [s.bar, { height: Math.max(64, 48 + Math.ceil(type.tab.lineHeight * labelScale)) + bottom }],
         tabBarItemStyle: s.tabItem,
       }}
     >
-      {tabs.map(([name, label, Icon, Screen]) => (
+      {tabs.map(([name, label, shortLabel, Icon, Screen]) => (
         <Tab.Screen key={name} name={name} component={Screen} options={{
           tabBarAccessibilityLabel: label,
           tabBarLabel: ({ focused, color }) => (
-            <Text style={[s.tabLabel, { color, fontSize: width < 390 ? 10 : 11 }, focused && s.tabLabelActive]}
-              maxFontSizeMultiplier={1.5} numberOfLines={1}>{label}</Text>
+            <Text style={[s.tabLabel, { color }, focused && s.tabLabelActive]}
+              maxFontSizeMultiplier={1.3} numberOfLines={1}>{shortLabels ? shortLabel : label}</Text>
           ),
           tabBarIcon: ({ focused, color }) => (
             <View style={[s.iconWrap, !Icon && s.assistantPill, focused && s.activePill]}>
@@ -112,6 +115,11 @@ export function AppNavigator({ fontsReady = true }) {
       >
         <Stack.Screen name="MainTabs" component={MainTabs} />
         <Stack.Screen name="RecipeDetail" component={RecipeDetailScreen} />
+        <Stack.Screen name="RecipePreview" component={RecipePreviewScreen} options={{
+          presentation: 'transparentModal',
+          animation: 'fade',
+          contentStyle: { backgroundColor: 'transparent' },
+        }} />
         <Stack.Screen name="PostDetail" component={PostDetailScreen} />
         {signedIn ? (
           <>
@@ -143,6 +151,7 @@ const s = StyleSheet.create({
     borderTopColor: c.line,
   },
   tabItem: {
+    paddingHorizontal: 0,
     paddingTop: 4,
     paddingBottom: 3,
   },
@@ -158,9 +167,8 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   tabLabel: {
-    fontFamily: font.regular,
-    fontSize: 10.5,
-    lineHeight: 15,
+    ...type.tab,
+    alignSelf: 'stretch',
     color: c.muted,
     includeFontPadding: false,
     textAlign: 'center',
@@ -176,8 +184,7 @@ const s = StyleSheet.create({
     gap: 8,
   },
   splashBrand: {
-    fontSize: 22,
-    fontWeight: '600',
+    ...type.screen,
     color: c.ink,
     letterSpacing: -0.4,
   },

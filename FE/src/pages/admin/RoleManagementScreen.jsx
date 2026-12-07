@@ -1,21 +1,37 @@
-import React, { useState, useEffect } from 'react';
-import { rolesApi } from '../../api';
+import { useState, useEffect, useCallback } from 'react';
+import { Check, Lock, RefreshCw, ShieldCheck, UserCheck, Users } from 'lucide-react';
+import { rolesApi, normalizeRole } from '../../api';
+import {
+  AdminPageHeader,
+  ApiErrorBanner,
+  EmptyState,
+  LoadingSkeleton,
+  Modal,
+  StatusPill,
+  ToastBanner,
+  renderIcon,
+} from '../../components/admin/AdminPrimitives';
+import { cn, formatVnNumber } from '../../utils/adminHelpers';
+
+const LOCKED_FOR_MOD = new Set(['usr_role', 'sys_log']);
 
 export const RoleManagementScreen = () => {
   const [roles, setRoles] = useState([]);
   const [permissionsList, setPermissionsList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [toast, setToast] = useState(null);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRole, setEditingRole] = useState(null);
+  const [modalError, setModalError] = useState('');
   const [saving, setSaving] = useState(false);
 
   const [formName, setFormName] = useState('');
   const [formDesc, setFormDesc] = useState('');
   const [formPerms, setFormPerms] = useState(new Set());
 
-  const fetchRolesData = async () => {
+  const fetchRolesData = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
@@ -30,23 +46,28 @@ export const RoleManagementScreen = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchRolesData();
-  }, []);
+  }, [fetchRolesData]);
 
   const handleOpenModal = (role) => {
     setEditingRole(role);
-    setFormName(role.name);
+    setFormName(role.name || '');
     setFormDesc(role.description || '');
-    setFormPerms(new Set(role.permissions || []));
+    setFormPerms(new Set(Array.isArray(role.permissions) ? role.permissions : []));
+    setModalError('');
     setIsModalOpen(true);
   };
 
+  const editingNormalizedRole = editingRole ? normalizeRole(editingRole.id) : null;
+  const isEditingMod = editingNormalizedRole === 'Mod';
+  const isEditingSuperAdmin = editingNormalizedRole === 'SuperAdmin';
+
   const handleTogglePermission = (permId) => {
-    if (!editingRole || editingRole.id === 'SuperAdmin' || editingRole.id === 'User') return;
-    if (permId === 'usr_role' || permId === 'sys_log') return; // Mod cannot hold SuperAdmin-exclusive permissions
+    if (!editingRole || !isEditingMod) return;
+    if (LOCKED_FOR_MOD.has(permId)) return;
     setFormPerms((prev) => {
       const next = new Set(prev);
       if (next.has(permId)) next.delete(permId);
@@ -55,11 +76,17 @@ export const RoleManagementScreen = () => {
     });
   };
 
-  const handleSave = async () => {
-    if (!editingRole || !formName.trim()) return;
+  const handleSave = async (e) => {
+    e?.preventDefault();
+    if (!editingRole || !isEditingMod) return;
+    if (!formName.trim()) {
+      setModalError('Tên hiển thị vai trò không được để trống.');
+      return;
+    }
+
     try {
       setSaving(true);
-      setError('');
+      setModalError('');
       const saved = await rolesApi.saveRole(
         {
           name: formName.trim(),
@@ -74,280 +101,304 @@ export const RoleManagementScreen = () => {
         await fetchRolesData();
       }
       setIsModalOpen(false);
+      setToast({
+        message: `Đã cập nhật phân quyền cho vai trò ${formName.trim()}.`,
+        tone: 'success',
+      });
     } catch (err) {
-      setError(err.message || 'Lưu phân quyền thất bại.');
+      setModalError(err.message || 'Lưu phân quyền thất bại.');
     } finally {
       setSaving(false);
     }
   };
 
-  const getThemeClasses = (theme) => {
-    switch (theme) {
-      case 'error':
-        return 'bg-error-container text-on-error-container';
-      case 'primary':
-        return 'bg-primary-container text-on-primary-container';
-      default:
-        return 'bg-surface-container-highest text-on-surface-variant';
+  const getThemeClasses = (theme, normRole) => {
+    if (theme === 'error' || normRole === 'SuperAdmin') {
+      return 'bg-error-container text-error border-error/20';
     }
+    if (theme === 'primary' || normRole === 'Mod') {
+      return 'bg-secondary-container text-primary border-outline-variant';
+    }
+    return 'bg-surface-container-low text-on-surface-variant border-outline-variant';
   };
 
+  const permissionGroups = Array.from(
+    new Set(permissionsList.map((p) => p.group || 'Chung'))
+  );
+
   return (
-    <div className="flex flex-col w-full gap-space-lg">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-space-xs text-primary text-xs uppercase tracking-wider font-semibold">
-            <span className="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
-            <span>Identity & Access Management (IAM)</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight">
-            Quản lý Role & Ma trận Phân quyền
-          </h1>
-          <p className="text-xs sm:text-sm text-on-surface-variant font-medium">
-            Hệ thống chuẩn hóa 2 vai trò quản trị (<b>SuperAdmin</b>, <b>Mod</b>) và tài khoản ứng dụng (<b>User</b>).
-          </p>
-        </div>
+    <div className="space-y-6">
+      <AdminPageHeader
+        title="Vai trò và quyền"
+        subtitle="Chỉ có thể chỉnh quyền của Moderator."
+        actions={
+          <button
+            type="button"
+            onClick={fetchRolesData}
+            disabled={loading}
+            className="h-9 px-3.5 rounded-xl border border-outline-variant bg-surface hover:bg-surface-container text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>Làm mới</span>
+          </button>
+        }
+      />
 
-        <button
-          type="button"
-          onClick={fetchRolesData}
-          disabled={loading}
-          className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-xs font-bold text-on-surface cursor-pointer"
-        >
-          <span className={`material-symbols-outlined text-[18px] ${loading ? 'animate-spin' : ''}`}>
-            refresh
-          </span>
-          <span>Đồng bộ từ DB</span>
-        </button>
-      </div>
-
-      {error && (
-        <div className="p-3.5 rounded-xl bg-error-container/40 border border-error/30 text-error text-xs font-semibold">
-          {error}
-        </div>
+      {toast && (
+        <ToastBanner
+          message={toast.message}
+          tone={toast.tone}
+          onClose={() => setToast(null)}
+        />
       )}
 
+      <ApiErrorBanner error={error} onDismiss={() => setError('')} onRetry={fetchRolesData} />
+
       {loading ? (
-        <div className="py-16 text-center text-xs text-outline rounded-2xl bg-surface-container-lowest border border-surface-container-high/40">
-          Đang tải ma trận phân quyền từ PostgreSQL...
-        </div>
+        <LoadingSkeleton rows={3} variant="table" />
       ) : roles.length === 0 ? (
-        <div className="py-16 text-center text-xs text-outline rounded-2xl bg-surface-container-lowest border border-surface-container-high/40">
-          Chưa có vai trò nào được khởi tạo trong bảng Roles.
+        <div className="rounded-2xl bg-surface border border-outline-variant p-6">
+          <EmptyState
+            icon={<ShieldCheck className="w-6 h-6 text-primary" />}
+            title="Chưa có vai trò nào được khởi tạo"
+            description="Tải lại danh sách để kiểm tra."
+          />
         </div>
       ) : (
-        <div className="flex flex-col gap-3">
-          {roles.map((role) => (
-            <div
-              key={role.id}
-              className="flex flex-col lg:flex-row lg:items-center justify-between p-5 rounded-[20px] bg-surface-container-lowest border border-surface-container-high hover:border-primary/40 transition-all"
-            >
-              <div className="flex items-start gap-4 flex-1">
-                <div
-                  className={`w-12 h-12 rounded-[14px] flex items-center justify-center shrink-0 ${getThemeClasses(
-                    role.theme
-                  )}`}
-                >
-                  <span className="material-symbols-outlined text-[24px]">{role.icon || 'shield'}</span>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-base font-bold text-on-surface">{role.name}</h3>
-                    <span className="px-2 py-0.5 rounded bg-surface-container font-mono text-[11px] font-bold text-primary">
-                      Mã DB: {role.id}
-                    </span>
-                  </div>
-                  <p className="text-sm text-on-surface-variant">{role.description}</p>
-                </div>
-              </div>
+        <div className="space-y-3">
+          {roles.map((role) => {
+            const normRole = normalizeRole(role.id);
+            const isRoleSuperAdmin = normRole === 'SuperAdmin';
+            const isRoleMod = normRole === 'Mod';
 
-              <div className="flex items-center justify-between lg:justify-end w-full lg:w-auto mt-4 lg:mt-0 lg:pl-8 gap-6">
-                <div className="flex items-center gap-8">
-                  <div className="flex flex-col items-end lg:items-start gap-1">
-                    <span className="text-[10px] text-outline font-bold uppercase tracking-wider">
-                      Số tài khoản thực tế
-                    </span>
-                    <div className="flex items-center gap-1.5 text-sm font-bold text-on-surface font-mono">
-                      <span className="material-symbols-outlined text-[16px] text-primary">group</span>
-                      {(role.userCount || 0).toLocaleString('vi-VN')}
-                    </div>
+            return (
+              <div
+                key={role.id}
+                className="va-surface flex flex-col justify-between gap-3 p-4 lg:flex-row lg:items-center"
+              >
+                <div className="flex items-start gap-4 flex-1 min-w-0">
+                  <div
+                    className={cn(
+                      'w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0',
+                      getThemeClasses(role.theme, normRole)
+                    )}
+                  >
+                    {renderIcon(role.icon || 'shield_person', { className: 'w-6 h-6' })}
                   </div>
-
-                  <div className="flex flex-col items-end lg:items-start gap-1 min-w-[100px]">
-                    <span className="text-[10px] text-outline font-bold uppercase tracking-wider">
-                      Quyền cấp phép
-                    </span>
-                    <div className="flex items-center gap-1.5 text-sm font-bold text-on-surface">
-                      <span className="material-symbols-outlined text-[16px] text-secondary">
-                        verified_user
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-bold text-on-surface">{role.name}</h3>
+                      <span className="px-2 py-0.5 rounded-lg bg-surface-container-low border border-outline-variant font-mono text-[11px] font-semibold text-primary">
+                        {role.id} ({normRole})
                       </span>
-                      {role.id === 'SuperAdmin'
-                        ? 'Toàn quyền HT'
-                        : `${(role.permissions || []).length} quyền`}
+                      {role.isSystem && (
+                        <StatusPill status="active" label="Vai trò hệ thống" size="xs" dot={false} />
+                      )}
                     </div>
+                    <p className="text-sm text-on-surface-variant leading-relaxed">
+                      {role.description}
+                    </p>
                   </div>
                 </div>
 
-                <div className="lg:border-l lg:border-surface-container-high lg:pl-5">
+                <div className="flex flex-wrap items-center justify-between lg:justify-end gap-6 lg:pl-6 lg:border-l lg:border-outline-variant">
+                  <div className="flex items-center gap-8">
+                    <div className="space-y-1">
+                      <span className="block text-[10px] text-on-surface-variant font-semibold uppercase tracking-wider">
+                        Số tài khoản
+                      </span>
+                      <div className="flex items-center gap-1.5 text-sm font-bold text-on-surface font-mono tabular-nums">
+                        <Users className="w-4 h-4 text-primary" aria-hidden="true" />
+                        <span>{formatVnNumber(role.userCount || 0)}</span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1 min-w-[115px]">
+                      <span className="block text-[10px] text-on-surface-variant font-semibold uppercase tracking-wider">
+                        Quyền cấp phép
+                      </span>
+                      <div className="flex items-center gap-1.5 text-sm font-bold text-on-surface">
+                        <UserCheck className="w-4 h-4 text-primary" aria-hidden="true" />
+                        <span>
+                          {isRoleSuperAdmin
+                            ? 'Toàn quyền'
+                            : `${(role.permissions || []).length} quyền`}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => handleOpenModal(role)}
-                    className="px-3.5 py-2 rounded-xl bg-surface-container hover:bg-primary hover:text-on-primary text-xs font-bold text-on-surface transition-colors cursor-pointer"
+                    className={cn(
+                      'h-9 px-4 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0',
+                      isRoleMod
+                        ? 'bg-primary text-on-primary hover:bg-primary-container'
+                        : 'border border-outline-variant bg-surface-container-low hover:bg-surface-container text-on-surface'
+                    )}
                   >
-                    {role.id === 'Mod' ? 'Cấu hình quyền Mod' : 'Xem chi tiết'}
+                    {isRoleMod ? 'Chỉnh quyền' : 'Xem chi tiết'}
                   </button>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
-      {isModalOpen && editingRole && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="w-full max-w-[680px] bg-surface-container-lowest rounded-[24px] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="px-6 py-4 border-b border-surface-container-high flex justify-between items-center">
-              <div>
-                <h2 className="text-lg font-bold text-on-surface">
-                  Cấu hình vai trò: {editingRole.id}
-                </h2>
-                <p className="text-xs text-outline">
-                  Tên hiển thị có thể chỉnh sửa; mã vai trò trong Database ({editingRole.id}) được cố định để đồng bộ toàn hệ thống.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
+      <Modal
+        isOpen={isModalOpen && Boolean(editingRole)}
+        onClose={() => setIsModalOpen(false)}
+        title={editingRole?.name || 'Quyền vai trò'}
+        subtitle={
+          editingRole
+            ? `${isEditingMod ? 'Thay đổi áp dụng cho mọi tài khoản Moderator.' : 'Xem quyền hiện tại của vai trò.'}`
+            : undefined
+        }
+        headerIcon={<ShieldCheck className="w-5 h-5" />}
+        size="lg"
+        error={modalError}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setIsModalOpen(false)}
+              className="h-9 px-4 rounded-xl border border-outline-variant bg-surface text-xs font-semibold text-on-surface hover:bg-surface-container cursor-pointer disabled:opacity-50"
+            >
+              Đóng
+            </button>
+            {isEditingMod && (
+              <button type="submit" form="role-edit-form" disabled={saving}
+                className="h-9 px-4 rounded-lg bg-primary text-on-primary text-sm font-medium disabled:opacity-50">
+                {saving ? 'Đang lưu…' : 'Lưu quyền'}
               </button>
-            </div>
-
-            <div className="p-6 overflow-y-auto space-y-5 flex-1">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-on-surface mb-1">
-                    Tên hiển thị giao diện
-                  </label>
-                  <input
-                    type="text"
-                    value={formName}
-                    onChange={(e) => setFormName(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl bg-surface-container-low border border-surface-container-high/60 text-xs text-on-surface"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-on-surface mb-1">
-                    Mã lưu Database (Chuẩn hóa)
-                  </label>
-                  <input
-                    type="text"
-                    disabled
-                    value={editingRole.id}
-                    className="w-full h-10 px-3 rounded-xl bg-surface-container border border-surface-container-high/60 text-xs font-mono font-bold text-outline"
-                  />
-                </div>
-              </div>
-
+            )}
+          </>
+        }
+      >
+        {editingRole && (
+          <form id="role-edit-form" onSubmit={handleSave} className="space-y-5 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-on-surface mb-1">Mô tả vai trò</label>
-                <textarea
-                  rows={2}
-                  value={formDesc}
-                  onChange={(e) => setFormDesc(e.target.value)}
-                  className="w-full p-3 rounded-xl bg-surface-container-low border border-surface-container-high/60 text-xs text-on-surface"
+                <label htmlFor="role-name" className="block font-semibold text-on-surface mb-1">
+                  Tên hiển thị <span className="text-error">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  readOnly={!isEditingMod}
+                  id="role-name"
+                  value={formName}
+                  onChange={(e) => setFormName(e.target.value)}
+                  className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary"
                 />
               </div>
-
               <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-bold text-on-surface">Ma trận quyền chi tiết</h3>
-                  {editingRole.id !== 'Mod' && (
-                    <span className="text-[11px] text-outline font-medium">
-                      {editingRole.id === 'SuperAdmin'
-                        ? 'SuperAdmin mặc định giữ toàn bộ quyền hệ thống'
-                        : 'Tài khoản User chuẩn không có quyền quản trị Web'}
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {Array.from(new Set(permissionsList.map((p) => p.group || 'Chung'))).map(
-                    (group) => (
-                      <div
-                        key={group}
-                        className="p-3.5 rounded-xl bg-surface-container-low/60 border border-surface-container-high/40"
-                      >
-                        <h4 className="text-xs font-bold text-primary uppercase tracking-wider mb-2">
-                          {group}
-                        </h4>
-                        <div className="space-y-2">
-                          {permissionsList
-                            .filter((p) => (p.group || 'Chung') === group)
-                            .map((perm) => {
-                              const isChecked = formPerms.has(perm.id);
-                              const isLockedForMod =
-                                editingRole.id !== 'Mod' ||
-                                perm.id === 'usr_role' ||
-                                perm.id === 'sys_log';
-                              return (
-                                <button
-                                  key={perm.id}
-                                  type="button"
-                                  disabled={isLockedForMod}
-                                  onClick={() => handleTogglePermission(perm.id)}
-                                  className={`w-full flex items-center justify-between p-2 rounded-lg text-left text-xs transition-colors ${
-                                    isLockedForMod
-                                      ? 'opacity-60 cursor-not-allowed'
-                                      : 'hover:bg-surface-container cursor-pointer'
-                                  }`}
-                                >
-                                  <span className="font-medium text-on-surface">{perm.label}</span>
-                                  <span
-                                    className={`w-5 h-5 rounded flex items-center justify-center border ${
-                                      isChecked
-                                        ? 'bg-primary border-primary text-on-primary'
-                                        : 'border-outline'
-                                    }`}
-                                  >
-                                    {isChecked && (
-                                      <span className="material-symbols-outlined text-[14px]">
-                                        check
-                                      </span>
-                                    )}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                        </div>
-                      </div>
-                    )
-                  )}
-                </div>
+                <label className="block font-semibold text-on-surface mb-1">
+                  Mã vai trò
+                </label>
+                <input
+                  type="text"
+                  disabled
+                  value={`${editingRole.id} (${editingNormalizedRole})`}
+                  className="w-full h-9 px-3 rounded-xl bg-surface-container-low border border-outline-variant text-xs font-mono font-semibold text-on-surface-variant"
+                />
               </div>
             </div>
 
-            <div className="px-6 py-4 border-t border-surface-container-high flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="px-4 py-2 rounded-xl bg-surface-container-low text-xs font-bold text-on-surface cursor-pointer"
-              >
-                Đóng
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={handleSave}
-                className="px-5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold disabled:opacity-50 cursor-pointer"
-              >
-                {saving ? 'Đang lưu...' : 'Lưu vào PostgreSQL'}
-              </button>
+            <div>
+              <label htmlFor="role-description" className="block font-semibold text-on-surface mb-1">Mô tả vai trò</label>
+              <textarea
+                rows={2}
+                id="role-description"
+                readOnly={!isEditingMod}
+                value={formDesc}
+                onChange={(e) => setFormDesc(e.target.value)}
+                className="w-full p-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary"
+              />
             </div>
-          </div>
-        </div>
-      )}
+
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-on-surface">Quyền truy cập</h3>
+                {!isEditingMod ? (
+                  <span className="text-[11px] font-medium text-on-surface-variant">
+                    {isEditingSuperAdmin
+                      ? 'SuperAdmin có toàn quyền.'
+                      : 'Thành viên chỉ dùng ứng dụng.'}
+                  </span>
+                ) : (
+                  <span className="text-[11px] font-medium text-primary">
+                    Quản lý vai trò và xem nhật ký chỉ dành cho SuperAdmin.
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {permissionGroups.map((group) => (
+                  <div
+                    key={group}
+                    className="p-3.5 rounded-2xl bg-surface-container-low/70 border border-outline-variant space-y-2"
+                  >
+                    <h4 className="text-[11px] font-bold text-primary uppercase tracking-wider">
+                      {group}
+                    </h4>
+                    <div className="space-y-1.5">
+                      {permissionsList
+                        .filter((p) => (p.group || 'Chung') === group)
+                        .map((perm) => {
+                          const isChecked = isEditingSuperAdmin || formPerms.has(perm.id);
+                          const isLocked = !isEditingMod || LOCKED_FOR_MOD.has(perm.id);
+                          return (
+                            <button
+                              key={perm.id}
+                              type="button"
+                              disabled={isLocked}
+                              aria-pressed={isChecked}
+                              onClick={() => handleTogglePermission(perm.id)}
+                              className={cn(
+                                'w-full flex items-center justify-between gap-2 p-2 rounded-xl text-left text-xs transition-colors',
+                                isLocked
+                                  ? 'opacity-65 cursor-not-allowed'
+                                  : 'hover:bg-surface-container cursor-pointer'
+                              )}
+                            >
+                              <div className="min-w-0">
+                                <span className="font-medium text-on-surface block">
+                                  {perm.label}
+                                </span>
+                                <span className="text-[10px] font-mono text-on-surface-variant">
+                                  {perm.id}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {isEditingMod && LOCKED_FOR_MOD.has(perm.id) && (
+                                  <Lock className="w-3.5 h-3.5 text-on-surface-variant" aria-hidden="true" />
+                                )}
+                                <span
+                                  className={cn(
+                                    'w-5 h-5 rounded-md flex items-center justify-center border transition-colors',
+                                    isChecked
+                                      ? 'bg-primary border-primary text-on-primary'
+                                      : 'border-outline bg-surface-container-lowest'
+                                  )}
+                                >
+                                  {isChecked && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 };

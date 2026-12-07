@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { usePreventRemove } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
@@ -12,7 +12,7 @@ import {
 } from '../../components/ui/Kit';
 import { Button } from '../../components/ui/Button';
 import { PostMedia } from './PostMedia';
-import { c, font, r } from '../../styles/theme';
+import { c, r, type } from '../../styles/theme';
 import { fold, isDemo, listOf } from '../../styles/content.mjs';
 
 export function CreatePostScreen({ navigation, route }) {
@@ -56,7 +56,10 @@ function Composer({ post, tool, navigation, setSubmitting }) {
   const [fileError, setFileError] = useState('');
   const [saved, setSaved] = useState(null);
   const uploaded = useRef(null);
+  const openingPicker = useRef(false);
+  const submitLock = useRef(false);
   const [stage, setStage] = useState('');
+  const [choosingMedia, setChoosingMedia] = useState(false);
 
   const recipes = useQuery({
     queryKey: ['recipes'],
@@ -106,7 +109,10 @@ function Composer({ post, tool, navigation, setSubmitting }) {
       return result;
     },
     onMutate: () => { setSubmitting(true); setStage('Đang chuẩn bị…'); },
-    onSettled: () => setSubmitting(false),
+    onSettled: () => {
+      submitLock.current = false;
+      setSubmitting(false);
+    },
     onSuccess: result => {
       client.setQueryData(['post', result.id], result);
       client.invalidateQueries({ queryKey: ['posts'] });
@@ -128,26 +134,45 @@ function Composer({ post, tool, navigation, setSubmitting }) {
     ]);
   });
 
+  function acceptMedia(asset) {
+    const video = asset.type === 'video';
+    const max = (video ? 50 : 8) * 1024 ** 2;
+    if (!asset.uri || asset.fileSize === 0 || asset.fileSize > max) {
+      setFileError(video ? 'Chọn video có dung lượng tối đa 50 MB.' : 'Chọn ảnh có dung lượng tối đa 8 MB.');
+      return;
+    }
+    setAttachment(asset);
+    setMedia('');
+    setShowLink(false);
+    uploaded.current = null;
+  }
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    let mounted = true;
+    ImagePicker.getPendingResultAsync().then(result => {
+      if (!mounted) return;
+      if (result?.assets?.[0]) acceptMedia(result.assets[0]);
+      if (result?.code) setFileError('Chưa khôi phục được tệp đã chọn. Hãy chọn lại.');
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, []);
+
   async function pickAttachment() {
+    if (openingPicker.current || busy) return;
+    openingPicker.current = true;
+    setChoosingMedia(true);
     setFileError('');
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images', 'videos'], allowsEditing: false, quality: 1,
       });
-      const asset = result.assets?.[0];
-      if (result.canceled || !asset) return;
-      const video = asset.type === 'video';
-      const max = (video ? 50 : 8) * 1024 ** 2;
-      if (asset.fileSize === 0 || asset.fileSize > max) {
-        setFileError(video ? 'Video tối đa 50 MB.' : 'Ảnh tối đa 8 MB.');
-        return;
-      }
-      setAttachment(asset);
-      setMedia('');
-      setShowLink(false);
-      uploaded.current = null;
+      if (!result.canceled && result.assets?.[0]) acceptMedia(result.assets[0]);
     } catch {
-      setFileError('Chưa mở được thư viện ảnh và video. Thử lại nhé.');
+      setFileError('Chưa mở được thư viện ảnh và video. Hãy thử lại.');
+    } finally {
+      openingPicker.current = false;
+      setChoosingMedia(false);
     }
   }
 
@@ -223,9 +248,12 @@ function Composer({ post, tool, navigation, setSubmitting }) {
           </View>
         ) : null}
         <View style={s.tools}>
-          <Button title="Ảnh / video" icon={ImagePlus} variant="ghost" size="sm" style={s.toolButton} disabled={busy} onPress={pickAttachment} />
-          <Button title="Liên kết" icon={Link2} variant="ghost" size="sm" style={s.toolButton} disabled={busy || !!attachment} onPress={() => setShowLink(!showLink)} />
-          <Button title="Công thức" icon={BookOpen} variant="ghost" size="sm" style={s.toolButton} disabled={busy} onPress={() => setPicking(!picking)} />
+          <Button title="Ảnh/clip" accessibilityLabel="Thêm ảnh hoặc video" icon={ImagePlus}
+            variant="ghost" size="sm" style={s.toolButton} disabled={busy} onPress={pickAttachment} />
+          <Button title="Liên kết" accessibilityLabel="Thêm liên kết" icon={Link2}
+            variant="ghost" size="sm" style={s.toolButton} disabled={busy || !!attachment} onPress={() => setShowLink(!showLink)} />
+          <Button title="Gắn món" accessibilityLabel="Gắn công thức" icon={BookOpen}
+            variant="ghost" size="sm" style={s.toolButton} disabled={busy} onPress={() => setPicking(!picking)} />
         </View>
         {picking ? (
           <View style={s.pickerBox}>
@@ -248,22 +276,26 @@ function Composer({ post, tool, navigation, setSubmitting }) {
       {busy ? <Text accessibilityLiveRegion="polite" style={ui.small}>{stage}</Text> : null}
       <Notice error>{fileError || mutation.error?.message}</Notice>
       <Button title={post ? 'Lưu và gửi duyệt lại' : 'Gửi duyệt'} icon={Send} loading={busy}
-        disabled={busy || (!content.trim() && !media.trim() && !attachment)}
-        onPress={() => mutation.mutate()} />
+        disabled={busy || choosingMedia || (!content.trim() && !media.trim() && !attachment)}
+        onPress={() => {
+          if (submitLock.current) return;
+          submitLock.current = true;
+          mutation.mutate();
+        }} />
     </>
   );
 }
 
 const s = StyleSheet.create({
-  input: { minHeight: 112, fontFamily: font.regular, fontSize: 16, lineHeight: 24, textAlignVertical: 'top', color: c.ink, paddingVertical: 8 },
+  input: { minHeight: 112, ...type.body, textAlignVertical: 'top', color: c.ink, paddingVertical: 8 },
   attachment: { padding: 8, paddingRight: 48, backgroundColor: c.surfaceMuted, borderRadius: r.md },
   preview: { width: '100%', height: 156, borderRadius: r.sm, resizeMode: 'contain' },
   iconButton: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
   close: { position: 'absolute', right: 4, top: 4, width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
   attachedChip: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12, borderRadius: r.md, backgroundColor: c.primarySoft },
   pickerBox: { gap: 8, padding: 12, borderRadius: r.md, backgroundColor: c.background },
-  tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, paddingTop: 6, borderTopWidth: 1, borderTopColor: c.line },
-  toolButton: { minHeight: 44, paddingHorizontal: 5, flexGrow: 1 },
+  tools: { flexDirection: 'row', alignItems: 'stretch', gap: 4, paddingTop: 6, borderTopWidth: 1, borderTopColor: c.line },
+  toolButton: { flex: 1, minWidth: 0, minHeight: 56, flexDirection: 'column', paddingHorizontal: 0, gap: 4 },
   success: { alignItems: 'stretch', padding: 20 },
   statusIcon: { backgroundColor: c.primaryLight, alignSelf: 'flex-start', padding: 12, borderRadius: r.pill },
   center: { marginBottom: 4 },

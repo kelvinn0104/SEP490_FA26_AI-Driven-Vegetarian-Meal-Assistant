@@ -1,22 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronRight, Shuffle } from 'lucide-react-native';
-import { imgUrl } from '../../api/client';
+import { useRecipeImage } from '../../api/recipeImages';
 import { Button } from '../../components/ui/Button';
 import { ui } from '../../components/ui/Kit';
 import { Veggie } from '../../components/ui/Veggie';
 import { number } from '../../styles/content.mjs';
-import { c, font, r } from '../../styles/theme';
+import { c, r, type } from '../../styles/theme';
 
 export function RecipeRoll({ recipes, query, open }) {
-  const { width, fontScale } = useWindowDimensions();
   const progress = useRef(new Animated.Value(0)).current;
   const lock = useRef(false);
   const mounted = useRef(true);
   const [recipe, setRecipe] = useState(null);
   const [rolling, setRolling] = useState(false);
   const [imageError, setImageError] = useState(false);
-  const photo = recipe && imgUrl(recipe.imageUrl);
+  const photo = useRecipeImage(recipe?.imageUrl);
   const failed = query.isError && !recipes.length;
   useEffect(() => {
     mounted.current = true;
@@ -61,7 +60,7 @@ export function RecipeRoll({ recipes, query, open }) {
         style={({ pressed }) => [s.invitation, pressed && { opacity: 0.8 }]}>
         <Veggie size={50} working={rolling} />
         <View style={ui.fill}>
-          <Text style={s.title}>Hôm nay ăn gì?</Text>
+          <Text style={s.title}>Ăn gì đây?</Text>
           <Text style={ui.small} accessibilityLiveRegion="polite">{hint}</Text>
         </View>
         <Animated.View style={[s.shuffle, rolling && { transform: [{ rotate: spin }] }]}>
@@ -75,7 +74,7 @@ export function RecipeRoll({ recipes, query, open }) {
     <View style={s.result}>
       <View style={s.resultTop}>
         {photo && !imageError
-          ? <Image source={{ uri: photo }} onError={() => setImageError(true)} style={s.photo} resizeMode="cover" />
+          ? <Image source={photo} onError={() => setImageError(true)} style={s.photo} resizeMode="cover" />
           : <Veggie size={62} greeting working={rolling} />}
         <View style={[ui.fill, s.copy]} accessibilityLiveRegion="polite">
           <Text style={ui.small}>{rolling ? 'Veggie đang chọn…' : 'Món Veggie chọn'}</Text>
@@ -83,10 +82,10 @@ export function RecipeRoll({ recipes, query, open }) {
           {recipe.kcalPerServing > 0 && <Text style={ui.small}>{number(recipe.kcalPerServing, 'kcal')} / phần</Text>}
         </View>
       </View>
-      <View style={[s.actions, (width < 350 || fontScale > 1.2) && s.actionsStacked]}>
-        <Button title="Bốc lại" icon={Shuffle} variant="outline" disabled={disabled || recipes.length < 2}
+      <View style={s.actions}>
+        <Button title="Bốc lại" icon={Shuffle} style={s.action} variant="outline" disabled={disabled || recipes.length < 2}
           onPress={roll} />
-        <Button title="Xem món" trailingIcon={ChevronRight} variant="primary" disabled={rolling}
+        <Button title="Xem món" trailingIcon={ChevronRight} style={s.action} variant="primary" disabled={rolling}
           onPress={() => open(recipe.id)} />
       </View>
     </View>
@@ -100,8 +99,8 @@ const s = StyleSheet.create({
   result: { borderRadius: r.lg, backgroundColor: c.primaryLight, padding: 14, gap: 12 },
   resultTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   copy: { gap: 3 },
-  title: { fontFamily: font.serifBold, fontSize: 20, lineHeight: 27, color: c.ink },
+  title: { ...type.section, color: c.ink },
   photo: { width: 68, height: 68, borderRadius: r.md },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
-  actionsStacked: { flexDirection: 'column' },
+  action: { flex: 1, minWidth: 0, paddingHorizontal: 8 },
 });

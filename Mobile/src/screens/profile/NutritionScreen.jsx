@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { CalendarDays, ChevronLeft, ChevronRight, Flame, Footprints, Pencil, X } from 'lucide-react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Flame, Footprints, Pencil } from 'lucide-react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { mealPlanService } from '../../api/services/mealPlanService';
 import { apiRequest, writeJson } from '../../api/client';
@@ -9,20 +9,25 @@ import { IconButton } from '../../components/ui/Header';
 import { CeramicBowlGauge, MacroBar } from '../../components/ui/Gauges';
 import {
   Chip,
+  Empty,
   Field,
   Notice,
   Page,
   QueryState,
   SectionHeader,
+  Sheet,
   ui,
 } from '../../components/ui/Kit';
-import { c, font, mealTones, r, sh } from '../../styles/theme';
-import { addDays, fullViDate, mealNames, number, today, validDate } from '../../styles/content.mjs';
+import { c, font, mealTones, r, type } from '../../styles/theme';
+import { addDays, fullViDate, mealNames, number, shortDate, today, validDate } from '../../styles/content.mjs';
 
 export function NutritionScreen({ route, navigation }) {
   const currentToday = today();
-  const [date, setDate] = useState(route.params?.date || currentToday);
+  const [date, setDate] = useState(() => validDate(route.params?.date) && route.params.date <= currentToday
+    ? route.params.date : currentToday);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const dayWheel = useRef(null);
+  const monthWheel = useRef(null);
   const [error, setError] = useState('');
 
   const curYear = Number(currentToday.slice(0, 4));
@@ -56,7 +61,8 @@ export function NutritionScreen({ route, navigation }) {
   };
 
   return (
-    <Page title="Nhật ký dinh dưỡng" back={navigation.goBack} keyboard>
+    <Page title="Nhật ký dinh dưỡng" back={navigation.goBack} keyboard
+      refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={query.refetch} colors={[c.primary]} />}>
       {/* 1-Tap Date Bar with Native-Feel Picker Modal */}
       <View style={s.dateBar}>
         <IconButton
@@ -69,14 +75,12 @@ export function NutritionScreen({ route, navigation }) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Chọn ngày nhật ký"
+          accessibilityValue={{ text: fullViDate(date) }}
           onPress={openPicker}
           style={s.dateCenter}
         >
           <CalendarDays size={15} color={c.terracotta} strokeWidth={1.9} />
-          <Text style={s.dateTitle} numberOfLines={1}>
-            {date === currentToday ? 'Hôm nay · ' : ''}
-            {fullViDate(date)}
-          </Text>
+          <Text style={s.dateTitle}>{date === currentToday ? 'Hôm nay, ' + shortDate(date) : fullViDate(date)}</Text>
         </Pressable>
         <IconButton
           label="Ngày tiếp theo"
@@ -101,95 +105,104 @@ export function NutritionScreen({ route, navigation }) {
         </View>
       ) : null}
 
-      <Modal visible={pickerOpen} transparent animationType="fade" onRequestClose={() => setPickerOpen(false)}>
-        <Pressable style={s.modalBackdrop} onPress={() => setPickerOpen(false)}>
-          <Pressable style={s.modalSheet} onPress={() => {}}>
-            <View style={ui.between}>
-              <Text style={ui.h2}>Chọn ngày nhật ký</Text>
-              <Pressable hitSlop={8} onPress={() => setPickerOpen(false)}>
-                <X size={20} color={c.muted} />
-              </Pressable>
-            </View>
+      <Sheet title="Chọn ngày nhật ký" visible={pickerOpen} close={() => setPickerOpen(false)}
+        onShow={() => {
+          dayWheel.current?.scrollTo({ y: Math.max(0, safeDay - 2) * 44, animated: false });
+          monthWheel.current?.scrollTo({ y: Math.max(0, m - 2) * 44, animated: false });
+        }}>
+        <View style={s.pickerCols}>
+          <View style={s.pickerCol}>
+            <Text style={ui.small}>Ngày</Text>
+            <ScrollView ref={dayWheel} style={s.pickerScroll} showsVerticalScrollIndicator={false}>
+              {Array.from({ length: daysInMonth }, (_, i) => i + 1).map(dayNum => (
+                <Pressable
+                  key={dayNum}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: safeDay === dayNum }}
+                  accessibilityLabel={`Ngày ${dayNum}`}
+                  onPress={() => setD(dayNum)}
+                  style={[s.pickerOpt, safeDay === dayNum && s.pickerOptActive]}
+                >
+                  <Text style={[s.pickerOptText, safeDay === dayNum && s.pickerOptTextActive]}>
+                    {String(dayNum).padStart(2, '0')}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
 
-            <View style={s.pickerCols}>
-              <View style={s.pickerCol}>
-                <Text style={ui.small}>Ngày</Text>
-                <ScrollView style={s.pickerScroll} showsVerticalScrollIndicator={false}>
-                  {Array.from({ length: daysInMonth }, (_, i) => i + 1).map(dayNum => (
-                    <Pressable
-                      key={dayNum}
-                      onPress={() => setD(dayNum)}
-                      style={[s.pickerOpt, safeDay === dayNum && s.pickerOptActive]}
-                    >
-                      <Text style={[s.pickerOptText, safeDay === dayNum && s.pickerOptTextActive]}>
-                        {String(dayNum).padStart(2, '0')}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              </View>
+          <View style={s.pickerCol}>
+            <Text style={ui.small}>Tháng</Text>
+            <ScrollView ref={monthWheel} style={s.pickerScroll} showsVerticalScrollIndicator={false}>
+              {Array.from({ length: 12 }, (_, i) => i + 1).map(monthNum => (
+                <Pressable
+                  key={monthNum}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: m === monthNum }}
+                  accessibilityLabel={`Tháng ${monthNum}`}
+                  onPress={() => setM(monthNum)}
+                  style={[s.pickerOpt, m === monthNum && s.pickerOptActive]}
+                >
+                  <Text style={[s.pickerOptText, m === monthNum && s.pickerOptTextActive]}>
+                    Thg {monthNum}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
 
-              <View style={s.pickerCol}>
-                <Text style={ui.small}>Tháng</Text>
-                <ScrollView style={s.pickerScroll} showsVerticalScrollIndicator={false}>
-                  {Array.from({ length: 12 }, (_, i) => i + 1).map(monthNum => (
-                    <Pressable
-                      key={monthNum}
-                      onPress={() => setM(monthNum)}
-                      style={[s.pickerOpt, m === monthNum && s.pickerOptActive]}
-                    >
-                      <Text style={[s.pickerOptText, m === monthNum && s.pickerOptTextActive]}>
-                        Thg {monthNum}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              </View>
+          <View style={s.pickerCol}>
+            <Text style={ui.small}>Năm</Text>
+            <ScrollView style={s.pickerScroll} showsVerticalScrollIndicator={false}>
+              {years.map(yr => (
+                <Pressable
+                  key={yr}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: y === yr }}
+                  accessibilityLabel={`Năm ${yr}`}
+                  onPress={() => setY(yr)}
+                  style={[s.pickerOpt, y === yr && s.pickerOptActive]}
+                >
+                  <Text style={[s.pickerOptText, y === yr && s.pickerOptTextActive]}>{yr}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
 
-              <View style={s.pickerCol}>
-                <Text style={ui.small}>Năm</Text>
-                <ScrollView style={s.pickerScroll} showsVerticalScrollIndicator={false}>
-                  {years.map(yr => (
-                    <Pressable
-                      key={yr}
-                      onPress={() => setY(yr)}
-                      style={[s.pickerOpt, y === yr && s.pickerOptActive]}
-                    >
-                      <Text style={[s.pickerOptText, y === yr && s.pickerOptTextActive]}>{yr}</Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              </View>
-            </View>
-
-            <Button
-              title={`Xem ngày ${String(safeDay).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`}
-              onPress={() => {
-                const candidate = `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
-                if (candidate > currentToday) {
-                  setError('Chưa thể xem nhật ký của ngày tương lai.');
-                  setPickerOpen(false);
-                  return;
-                }
-                setError('');
-                setDate(candidate);
-                setPickerOpen(false);
-              }}
-            />
-          </Pressable>
-        </Pressable>
-      </Modal>
+        <Button
+          title={`Xem ngày ${String(safeDay).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`}
+          onPress={() => {
+            const candidate = `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
+            if (candidate > currentToday) {
+              setError('Chưa thể xem nhật ký của ngày tương lai.');
+              setPickerOpen(false);
+              return;
+            }
+            setError('');
+            setDate(candidate);
+            setPickerOpen(false);
+          }}
+        />
+      </Sheet>
 
       <Notice error>{error}</Notice>
 
       <QueryState query={query} skeletonCount={3}>
-        {query.data ? <Diary key={date} date={date} data={query.data} /> : null}
+        {query.data?.date === date ? <Diary key={date} date={date} data={query.data} /> : (
+          <Empty title="Chưa nhận được nhật ký của ngày này" detail="Thử tải lại để đồng bộ dữ liệu.">
+            <Button variant="outline" title="Tải lại nhật ký" onPress={() => query.refetch()} />
+          </Empty>
+        )}
       </QueryState>
     </Page>
   );
 }
 
 function Diary({ date, data }) {
+  const { width, fontScale } = useWindowDimensions();
+  const roomyText = width < 350 || fontScale >= 1.25;
+  const [showMicros, setShowMicros] = useState(false);
   const [steps, setSteps] = useState(data.steps == null ? '' : String(data.steps));
   const [burned, setBurned] = useState(data.kcalBurned == null ? '' : String(data.kcalBurned));
   const [saved, setSaved] = useState('');
@@ -235,11 +248,9 @@ function Diary({ date, data }) {
 
       {/* Single Focal Surface: Unified Ceramic Bowl Gauge + Macros & Micronutrients */}
       <View style={ui.card}>
-        <CeramicBowlGauge
-          value={consumed.kcal ?? 0}
-          target={target.kcal}
-          compact
-        />
+        {consumed.kcal != null ? (
+          <CeramicBowlGauge value={consumed.kcal} target={target.kcal} compact />
+        ) : <Text style={ui.body}>Chưa có số liệu năng lượng.</Text>}
 
         {data.kcalBurned > 0 || data.steps > 0 ? (
           <View style={s.netStrip}>
@@ -263,26 +274,32 @@ function Diary({ date, data }) {
           <MacroBar label="Chất béo" value={consumed.fatG} target={target.fatG} tone="#8B7332" />
         </View>
 
-        <View style={s.microStrip}>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: showMicros }}
+          style={[ui.rowLink, s.microToggle]} onPress={() => setShowMicros(!showMicros)}>
+          <Text style={[ui.label, ui.fill]}>Vi chất</Text>
+          {showMicros ? <ChevronUp size={17} color={c.primary} /> : <ChevronDown size={17} color={c.primary} />}
+        </Pressable>
+        {showMicros && <View style={s.microStrip}>
           {[
             ['Sắt', 'ironMg', 'mg'],
             ['B12', 'b12Mcg', 'µg'],
             ['Canxi', 'calciumMg', 'mg'],
             ['Kẽm', 'zincMg', 'mg'],
           ].map(([label, key, unit], idx, arr) => (
-            <View key={key} style={[s.microCell, idx < arr.length - 1 && s.microCellBorder]}>
+            <View key={key} style={[s.microCell, roomyText && s.microCellHalf, (roomyText ? idx % 2 === 0 : idx < arr.length - 1) && s.microCellBorder]}>
               <Text style={ui.small}>{label}</Text>
-              <Text style={s.microVal} numberOfLines={1}>
+              <Text style={s.microVal}>
                 {number(consumed[key], unit)}
               </Text>
               {target[key] > 0 ? (
-                <Text style={s.microTarget} numberOfLines={1}>
+                <Text style={s.microTarget}>
                   /{number(target[key], unit)}
                 </Text>
               ) : null}
             </View>
           ))}
-        </View>
+        </View>}
+
       </View>
 
       {data.alerts?.map((alert, index) => (
@@ -294,11 +311,11 @@ function Diary({ date, data }) {
       {/* Flat Logged Meals Section on Paper */}
       <View style={ui.flatSection}>
         <SectionHeader
-          title="Các bữa đã ghi nhận"
+          title="Bữa đã ghi"
           count={data.logs?.length ? `${data.logs.length} bữa` : undefined}
         />
         {!data.logs?.length ? (
-          <Text style={ui.body}>Chưa có bữa ăn nào được ghi nhận trong ngày này.</Text>
+          <Text style={ui.body}>Chưa ghi bữa nào ngày này.</Text>
         ) : (
           <View>
             {data.logs.map((log, idx, arr) => {
@@ -433,29 +450,7 @@ const s = StyleSheet.create({
     gap: 6,
     paddingVertical: 6,
   },
-  dateTitle: {
-    fontFamily: font.semi,
-    fontSize: 13.5,
-    color: c.ink,
-    textTransform: 'capitalize',
-    includeFontPadding: false,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: c.overlay,
-    justifyContent: 'center',
-    padding: 20,
-  },
-  modalSheet: {
-    width: '100%',
-    maxWidth: 420,
-    alignSelf: 'center',
-    backgroundColor: c.surfaceElevated,
-    borderRadius: r.xl,
-    padding: 18,
-    gap: 14,
-    ...sh.float,
-  },
+  dateTitle: { ...type.control, color: c.ink, flexShrink: 1 },
   pickerCols: {
     flexDirection: 'row',
     gap: 8,
@@ -473,7 +468,8 @@ const s = StyleSheet.create({
     borderColor: c.line,
   },
   pickerOpt: {
-    paddingVertical: 9,
+    minHeight: 44,
+    paddingVertical: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -506,35 +502,13 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
   },
-  microStrip: {
-    flexDirection: 'row',
-    paddingTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: c.line,
-  },
-  microCell: {
-    flex: 1,
-    paddingHorizontal: 6,
-    gap: 1,
-  },
-  microCellBorder: {
-    borderRightWidth: StyleSheet.hairlineWidth,
-    borderRightColor: c.line,
-  },
-  microVal: {
-    fontFamily: font.semi,
-    fontSize: 13.5,
-    color: c.ink,
-    fontVariant: ['tabular-nums'],
-    includeFontPadding: false,
-  },
-  microTarget: {
-    fontFamily: font.regular,
-    fontSize: 11,
-    color: c.muted,
-    fontVariant: ['tabular-nums'],
-    includeFontPadding: false,
-  },
+  microToggle: { borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: 0 },
+  microStrip: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 },
+  microCell: { width: '25%', paddingHorizontal: 6, gap: 2 },
+  microCellHalf: { width: '50%' },
+  microCellBorder: { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: c.line },
+  microVal: { ...type.item, color: c.ink, fontVariant: ['tabular-nums'] },
+  microTarget: { ...type.caption, color: c.muted, fontVariant: ['tabular-nums'] },
   logRow: {
     flexDirection: 'row',
     alignItems: 'center',

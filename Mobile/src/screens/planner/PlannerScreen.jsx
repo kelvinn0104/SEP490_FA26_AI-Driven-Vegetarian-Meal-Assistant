@@ -31,6 +31,7 @@ import {
 } from 'lucide-react-native';
 import { useAuthStore } from '../../store/useAuthStore';
 import { mealPlanService as api } from '../../api/services/mealPlanService';
+import { recipeService } from '../../api/services/recipeService';
 import { healthProfileService } from '../../api/services/healthProfileService';
 import { FoodImage } from '../../components/recipe/RecipeCard';
 import { Button } from '../../components/ui/Button';
@@ -47,14 +48,16 @@ import {
   Pending,
   QueryState,
   RowLink,
+  SearchBar,
   SegmentedControl,
   Sheet,
   ui,
 } from '../../components/ui/Kit';
-import { aisleTones, c, font, mealTones, r } from '../../styles/theme';
+import { aisleTones, c, font, mealTones, r, type } from '../../styles/theme';
 import { Veggie } from '../../components/ui/Veggie';
 import {
   addDays,
+  fold,
   groupShoppingByAisle,
   ingredientLabel,
   isDemo,
@@ -69,6 +72,7 @@ import {
 } from '../../styles/content.mjs';
 
 const defaultMeals = ['breakfast', 'lunch', 'dinner'];
+const shortMealNames = { breakfast: 'Sáng', lunch: 'Trưa', dinner: 'Tối' };
 const styles = [['balanced', 'Cân bằng'], ['variety', 'Đổi vị'], ['saved', 'Món đã lưu']];
 const dayFormat = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', timeZone: 'Asia/Ho_Chi_Minh' });
 const shortDayLabels = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -122,6 +126,8 @@ export function PlannerScreen(props) {
 }
 
 function Planner({ user, route, navigation }) {
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / Math.max(1, fontScale) < 315;
   const scanId = route.params?.scanId;
   const client = useQueryClient();
 
@@ -202,6 +208,8 @@ function Planner({ user, route, navigation }) {
   });
 
   const logged = loggedMealIds(diary.data, day?.date);
+  const diaryReady = canLogDay && diary.data?.date === day.date && !diary.isError;
+  const canRecord = diaryReady && ['active', 'completed'].includes(plan?.status);
   const meals = (day?.meals || []).filter(meal => !isDemo({ title: meal.recipeTitle }));
 
   function selectPlan(next) {
@@ -219,7 +227,7 @@ function Planner({ user, route, navigation }) {
   }
 
   const mutation = useMutation({
-    mutationFn: async ({ type, id, item, portion }) => {
+    mutationFn: async ({ type, id, item, portion, logDate }) => {
       if (type === 'generate') {
         return api.generatePlan({
           startDate: start,
@@ -236,28 +244,28 @@ function Planner({ user, route, navigation }) {
         const result = await api.swap(plan.id, item.id);
         return result?.plan || api.getPlan(plan.id);
       }
+      if (type === 'add') return api.add(plan.id, item);
       if (type === 'edit') return api.edit(plan.id, item.id, { servings: portion });
       if (type === 'remove') return api.remove(plan.id, item.id);
-      if (type === 'log') return api.log(item.id, day.date);
+      if (type === 'log') return api.log(item.id, logDate);
       if (type === 'shop') return api.shopping(plan.id);
       return api.buy(plan.id, item.id, !item.isBought);
     },
-    onSuccess: async (data, { type, item }) => {
+    onSuccess: async (data, { type, item, logDate }) => {
       if (type === 'generate') {
         selectPlan(data?.plan);
         setGeneration({ id: data.plan.id, source: data.generatedBy, warnings: data.validationWarnings || [] });
         setShowWarnings(false);
         setScreen('plan');
         navigation.setParams({ scanId: undefined, createRequestedAt: undefined });
-      } else if (['open', 'activate', 'stop', 'swap', 'edit', 'remove'].includes(type)) {
+      } else if (['open', 'activate', 'stop', 'swap', 'add', 'edit', 'remove'].includes(type)) {
         selectPlan(data);
-        if (type === 'open') {
-          setScreen('plan');
-        } else {
-          setFeedback({ activate: 'Đã áp dụng thực đơn.', stop: 'Đã dừng áp dụng.', swap: 'Đã đổi món.', edit: 'Đã lưu khẩu phần.', remove: 'Đã bỏ món.' }[type]);
+        if (type === 'open' || type === 'add') setScreen('plan');
+        if (type !== 'open') {
+          setFeedback({ activate: 'Đã áp dụng thực đơn.', stop: 'Đã dừng áp dụng.', swap: 'Đã đổi món.', add: 'Đã thêm món vào thực đơn.', edit: 'Đã lưu khẩu phần.', remove: 'Đã bỏ món.' }[type]);
         }
       } else if (type === 'log') {
-        await client.invalidateQueries({ queryKey: ['diary', day?.date] });
+        await client.invalidateQueries({ queryKey: ['diary', logDate] });
         setFeedback('Đã ghi nhận bữa ăn.');
       } else if (type === 'shop') {
         if (!Array.isArray(data?.items)) throw new Error('Chưa nhận được danh sách đi chợ.');
@@ -271,34 +279,39 @@ function Planner({ user, route, navigation }) {
           items: previous.items.map(entry => (entry.id === item.id ? data : entry)),
         }));
       }
-      if (['generate', 'activate', 'stop', 'swap', 'edit', 'remove'].includes(type)) {
+      if (['generate', 'activate', 'stop', 'swap', 'add', 'edit', 'remove'].includes(type)) {
         client.invalidateQueries({ queryKey: ['plan', null] });
         client.invalidateQueries({ queryKey: ['plan-history'] });
         client.invalidateQueries({ queryKey: ['current-plan-home'] });
       }
     },
-    onSettled: (_data, error, variables) => {
-      pending.current = false;
+    onSettled: async (_data, error, variables) => {
       if (error && variables.type === 'generate') client.invalidateQueries({ queryKey: ['plan-history'] });
+      if (error && variables.type === 'log' && (!error.status || error.status === 409)) {
+        await client.invalidateQueries({ queryKey: ['diary', variables.logDate] });
+      }
+      pending.current = false;
     },
   });
 
   const run = (type, extra = {}) => {
     if (pending.current) return;
+    if (type === 'log' && (!canRecord || logged.has(String(extra.item.id)))) return;
     pending.current = true;
     Keyboard.dismiss();
     setFeedback('');
-    mutation.mutate({ type, ...extra });
+    mutation.mutate({ type, ...extra, ...(type === 'log' && { logDate: day.date }) });
   };
 
   const busy = mutation.isPending;
 
   const backToPlan = useCallback(() => {
+    if (busy && screen === 'add') return;
     navigation.setParams({ scanId: undefined, createRequestedAt: undefined });
     if (!busy) mutation.reset();
     setFeedback('');
     setScreen('plan');
-  }, [busy, mutation.reset, navigation]);
+  }, [busy, screen, mutation.reset, navigation]);
 
   useFocusEffect(
     useCallback(() => {
@@ -326,7 +339,7 @@ function Planner({ user, route, navigation }) {
     setSelectedMeal(null);
     navigation.navigate('ChatTab', { planId: plan.id, planDate: day.date, mealType: meal?.mealType });
   };
-  const openRecipe = recipeId => navigation.navigate('RecipeDetail', { recipeId });
+  const openRecipe = recipeId => navigation.navigate('RecipePreview', { recipeId });
   const details = generation?.id === plan?.id ? generation : null;
   const generationPending = busy && mutation.variables?.type === 'generate';
   const checkHistory =
@@ -337,6 +350,7 @@ function Planner({ user, route, navigation }) {
   const headerTitle = {
     plan: 'Thực đơn',
     create: 'Tạo thực đơn',
+    add: 'Thêm món',
     history: 'Thực đơn đã lưu',
     shop: 'Đi chợ',
   }[screen];
@@ -361,7 +375,7 @@ function Planner({ user, route, navigation }) {
       title={headerTitle}
       tab
       back={screen !== 'plan' ? backToPlan : undefined}
-      keyboard={screen === 'create'}
+      keyboard={screen === 'create' || screen === 'add'}
       action={
         screen === 'plan' ? (
           <View style={ui.row}>
@@ -371,7 +385,8 @@ function Planner({ user, route, navigation }) {
               disabled={busy}
               onPress={() => changeScreen('history')}
             />
-            <Button title="Tạo nhanh" icon={Plus} size="sm" variant="ink" disabled={busy} onPress={startNew} />
+            <Button title={compact ? 'Tạo' : 'Tạo nhanh'} accessibilityLabel="Tạo nhanh"
+              icon={Plus} size="sm" variant="ink" disabled={busy} onPress={startNew} />
           </View>
         ) : null
       }
@@ -401,6 +416,10 @@ function Planner({ user, route, navigation }) {
         />
       ) : null}
       {generationPending && screen !== 'create' ? <Pending label="Veggie đang xếp bữa…" /> : null}
+
+      {screen === 'add' && day && (
+        <AddMealForm date={day.date} busy={busy} compact={compact} submit={item => run('add', { item })} />
+      )}
 
       {screen === 'create' && (
         user.hasHealthProfile === false || profile.error?.status === 404 || (profile.isSuccess && !profile.data) ? (
@@ -444,7 +463,9 @@ function Planner({ user, route, navigation }) {
                 {!daysOk ? <Notice error>Nhập số ngày từ 1 đến 60.</Notice> : null}
                 <Text style={ui.label}>Bữa ăn</Text>
                 <View style={ui.row}>
-                  {defaultMeals.map(value => <Chip key={value} label={mealNames[value]} selected={mealTypes.includes(value)}
+                  {defaultMeals.map(value => <Chip key={value}
+                    label={compact ? shortMealNames[value] : mealNames[value]} accessibilityLabel={mealNames[value]}
+                    selected={mealTypes.includes(value)}
                     disabled={busy || (mealTypes.length === 1 && mealTypes.includes(value))}
                     onPress={() => setMealTypes(previous => previous.includes(value)
                       ? previous.filter(meal => meal !== value) : [...previous, value])} />)}
@@ -487,7 +508,7 @@ function Planner({ user, route, navigation }) {
                   <RowLink
                     key={entry.id}
                     border={idx < arr.length - 1}
-                    label={`${shortDate(entry.startDate)} – ${shortDate(entry.endDate)}`}
+                    label={planPeriod(entry.startDate, entry.endDate)}
                     detail={entry.itemCount > 0 ? `${entry.itemCount} bữa ăn` : undefined}
                     rightText={st.label}
                     onPress={() => {
@@ -669,48 +690,51 @@ function Planner({ user, route, navigation }) {
                 </View>
               ) : null}
 
-              <View style={ui.card}>
+              <View style={s.dayOverview}>
                 <View style={ui.between}>
-                  <View style={ui.fill}>
-                    <Text style={s.selectedDayTitle}>
-                      {dayFormat.format(new Date(day.date + 'T12:00:00Z'))}, {shortDate(day.date)}
-                    </Text>
-                  </View>
-                  {canLogDay ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => navigation.navigate('Nutrition', { date: day.date })}
-                      style={ui.linkBtn}
-                    >
-                      <Text style={ui.linkText}>Nhật ký</Text>
-                      <ChevronRight size={14} color={c.terracotta} strokeWidth={2} />
-                    </Pressable>
-                  ) : null}
+                  <Text accessibilityRole="header"
+                    accessibilityLabel={`${dayFormat.format(new Date(day.date + 'T12:00:00Z'))}, ${shortDate(day.date)}`}
+                    style={[s.selectedDayTitle, ui.fill]}>
+                    {compact ? weekdayCode(day.date) : dayFormat.format(new Date(day.date + 'T12:00:00Z'))}
+                    {compact ? ' · ' : ', '}{shortDate(day.date)}
+                  </Text>
+                  {canEditPlan && <Button title={compact ? 'Thêm' : 'Thêm món'} accessibilityLabel="Thêm món"
+                    icon={Plus} size="sm" variant="outline"
+                    disabled={busy} onPress={() => changeScreen('add')} />}
                 </View>
 
                 <View style={s.dayMetrics}>
-                  <View style={[s.dayMetric, s.energyMetric]}>
-                    <Text style={ui.small}>Năng lượng</Text>
-                    <Text style={s.metricValue}>{number(day.total?.kcal, 'kcal')}</Text>
-                    {day.kcalTarget > 0 && <Text style={ui.small}>Mục tiêu {number(day.kcalTarget, 'kcal').replace(/ (?=kcal$)/, '\u00a0')}</Text>}
+                  <View style={s.metricRow}>
+                    <View style={[s.dayMetric, s.energyMetric]}>
+                      <Text style={ui.small}>Dự kiến</Text>
+                      <Text style={s.metricValue}>{number(day.total?.kcal, 'kcal')}</Text>
+                    </View>
+                    <View style={s.dayMetric}>
+                      <Text style={ui.small}>Chất đạm</Text>
+                      <Text style={s.metricValue}>{number(day.total?.proteinG, 'g')}</Text>
+                      {day.total?.carbG != null && <Text style={ui.small}>Tinh bột {number(day.total.carbG, 'g')}</Text>}
+                    </View>
                   </View>
-                  <View style={s.dayMetric}>
-                    <Text style={ui.small}>Chất đạm</Text>
-                    <Text style={s.metricValue}>{number(day.total?.proteinG, 'g')}</Text>
-                    <Text style={ui.small}>Carb {number(day.total?.carbG, 'g')}</Text>
-                  </View>
+                  {day.kcalTarget > 0 && <Text style={[ui.small, s.energyTarget]}>Mục tiêu {number(day.kcalTarget, 'kcal').replace(/ (?=kcal$)/, '\u00a0')}</Text>}
                 </View>
 
-                {canLogDay && diary.data?.date === day.date && meals.length > 0 ? (
-                  <View style={s.progressRow}>
-                    <View style={s.progressStrip} importantForAccessibility="no-hide-descendants">
-                      {meals.map(m => (
-                        <View key={m.id} style={[s.progressSeg, logged.has(String(m.id)) && s.progressSegDone]} />
-                      ))}
-                    </View>
-                    <Text style={ui.small}>{meals.filter(m => logged.has(String(m.id))).length}/{meals.length} bữa đã ghi</Text>
+                {canLogDay && <View style={ui.between}>
+                  <View style={[ui.fill, ui.group]}>
+                    {diaryReady && meals.length > 0 && <>
+                      <Text style={ui.small}>{meals.filter(m => logged.has(String(m.id))).length}/{meals.length} bữa đã ghi</Text>
+                      <View style={s.progressStrip} importantForAccessibility="no-hide-descendants">
+                        {meals.map(m => (
+                          <View key={m.id} style={[s.progressSeg, logged.has(String(m.id)) && s.progressSegDone]} />
+                        ))}
+                      </View>
+                    </>}
                   </View>
-                ) : null}
+                  <Pressable accessibilityRole="button" accessibilityLabel="Nhật ký"
+                    style={s.journalLink} onPress={() => navigation.navigate('Nutrition', { date: day.date })}>
+                    <Text style={ui.linkText}>Nhật ký</Text>
+                    <ChevronRight size={15} color={c.terracotta} />
+                  </Pressable>
+                </View>}
 
               </View>
 
@@ -721,19 +745,12 @@ function Planner({ user, route, navigation }) {
                   {meals.map(meal => {
                     const done = logged.has(String(meal.id));
                     const tone = mealTones[meal.mealType] || mealTones.lunch;
-                    const canLogMeal = canLogDay && diary.data?.date === day.date && !diary.isError
-                      && ['active', 'completed'].includes(plan.status);
+                    const canLogMeal = canRecord;
                     const recording = busy && mutation.variables?.type === 'log' && mutation.variables?.item?.id === meal.id;
                     const mealLabel = mealNames[meal.mealType] || 'Bữa ăn';
 
                     return (
                       <View key={meal.id} style={s.mealRow}>
-                        <View style={[s.mealHeader, { backgroundColor: tone.bg }]}>
-                          <View style={[s.mealDot, { backgroundColor: tone.fill }]} />
-                          <Text accessibilityRole="header" style={[s.mealSession, { color: tone.text }]}>
-                            {mealLabel}
-                          </Text>
-                        </View>
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={'Xem công thức ' + meal.recipeTitle}
@@ -742,7 +759,10 @@ function Planner({ user, route, navigation }) {
                         >
                           <FoodImage uri={meal.recipeImageUrl || meal.imageUrl} title={meal.recipeTitle}
                             style={[s.mealThumbnail, { backgroundColor: tone.bg }]} />
-                          <View style={[ui.fill, { gap: 5 }]}>
+                          <View style={[ui.fill, { gap: 2 }]}>
+                            <Text accessibilityRole="header" style={[s.mealSession, { color: tone.text }]}>
+                              {mealLabel}
+                            </Text>
                             <Text style={s.mealDishTitle}>{meal.recipeTitle}</Text>
                             <View style={s.mealStats}>
                               {meal.servings != null && <Text style={s.mealMeta}>{number(meal.servings, 'phần')}</Text>}
@@ -760,7 +780,7 @@ function Planner({ user, route, navigation }) {
                                 <Text style={s.mealLogText}>Đã ghi nhận</Text>
                               </View>
                             ) : canLogMeal ? (
-                              <Button title="Ghi đã ăn" size="sm" icon={Plus} variant="secondary"
+                              <Button title="Ghi bữa" size="sm" icon={Plus} variant="secondary"
                                 style={s.mealLogButton} loading={recording} disabled={busy}
                                 onPress={() => run('log', { item: meal })} />
                             ) : null}
@@ -777,17 +797,32 @@ function Planner({ user, route, navigation }) {
                 </View>
               )}
               {selectedMeal ? (
-                <Sheet visible title={selectedMeal.recipeTitle} close={() => setSelectedMeal(null)}>
-                  <Button title="Hỏi Veggie về bữa này" icon={MessageCircle} onPress={() => askAbout(selectedMeal)} />
+                <Sheet visible title="Tùy chọn bữa" close={() => setSelectedMeal(null)}>
+                  <View style={ui.between}>
+                    <FoodImage uri={selectedMeal.recipeImageUrl || selectedMeal.imageUrl} title={selectedMeal.recipeTitle}
+                      style={s.mealThumbnail} />
+                    <View style={[ui.fill, ui.group]}>
+                      <Text style={ui.small}>{mealNames[selectedMeal.mealType] || 'Bữa ăn'}</Text>
+                      <Text style={ui.h3} numberOfLines={2}>{selectedMeal.recipeTitle}</Text>
+                    </View>
+                  </View>
+                  {selectedMeal.recipeId ? <Button title="Xem công thức" icon={Utensils} onPress={() => {
+                    setSelectedMeal(null);
+                    navigation.navigate('RecipeDetail', { recipeId: selectedMeal.recipeId });
+                  }} /> : null}
+                  <Button title="Hỏi Veggie" icon={MessageCircle} variant="secondary"
+                    onPress={() => askAbout(selectedMeal)} />
                   {logged.has(String(selectedMeal.id)) ? <Text style={ui.small}>Đã ghi bữa. Chỉnh trong Nhật ký.</Text>
                     : canEditPlan && (!canLogDay || (diary.data?.date === day.date && !diary.isError)) ? (
                       <>
                         <View style={ui.between}>
                           <Text style={ui.label}>Khẩu phần</Text>
                           <View style={ui.row}>
-                            <Button title="−" variant="outline" disabled={servings <= 0.25} onPress={() => setServings(n => n - 0.25)} />
+                            <Button title="−" accessibilityLabel="Giảm khẩu phần" size="sm" variant="outline"
+                              disabled={servings <= 0.25} onPress={() => setServings(n => n - 0.25)} />
                             <Text style={ui.label}>{number(servings)}</Text>
-                            <Button title="+" variant="outline" disabled={servings >= 5} onPress={() => setServings(n => n + 0.25)} />
+                            <Button title="+" accessibilityLabel="Tăng khẩu phần" size="sm" variant="outline"
+                              disabled={servings >= 5} onPress={() => setServings(n => n + 0.25)} />
                           </View>
                         </View>
                         {servings !== selectedMeal.servings ? <Button title="Lưu khẩu phần" variant="ink" onPress={() => {
@@ -814,6 +849,57 @@ function Planner({ user, route, navigation }) {
         </QueryState>
       )}
     </Page>
+  );
+}
+
+function AddMealForm({ date, busy, compact, submit }) {
+  const [mealType, setMealType] = useState('lunch');
+  const [recipe, setRecipe] = useState(null);
+  const [search, setSearch] = useState('');
+  const [quantity, setQuantity] = useState('1');
+  const catalog = useQuery({
+    queryKey: ['recipes'],
+    queryFn: ({ signal }) => recipeService.getRecipes(signal),
+  });
+  const term = fold(search);
+  const options = listOf(catalog.data)
+    .filter(item => item.status === 'published' && Number.isInteger(item.numericId) && item.numericId > 0
+      && !isDemo(item) && fold(item.title).includes(term))
+    .slice(0, 8);
+  const servings = Number(quantity.trim().replace(',', '.'));
+  const validPortion = /^\d+(?:[.,]\d+)?$/.test(quantity.trim()) && servings >= 0.25 && servings <= 5;
+
+  return (
+    <>
+      <View style={ui.card}>
+        <Text accessibilityRole="header" style={ui.h2}>Ngày {shortDate(date)}</Text>
+        <View accessibilityLabel="Chọn bữa" style={ui.row}>
+          {defaultMeals.map(type => (
+            <Chip key={type} label={compact ? shortMealNames[type] : mealNames[type]}
+              accessibilityLabel={mealNames[type]} selected={type === mealType}
+              onPress={() => { if (!busy) setMealType(type); }} />
+          ))}
+        </View>
+        <Field label="Khẩu phần" inputMode="decimal" value={quantity} onChangeText={setQuantity} maxLength={5}
+          editable={!busy} error={quantity && !validPortion ? 'Chọn từ 0,25 đến 5 phần.' : undefined} />
+      </View>
+      <SearchBar label="Tìm món để thêm" placeholder="Tìm trong kho công thức…" value={search}
+        onChangeText={value => { if (!busy) setSearch(value); }} />
+      <QueryState query={catalog} skeletonCount={3}>
+        {options.length ? options.map(item => (
+          <Pressable key={item.numericId} accessibilityRole="button"
+            accessibilityLabel={item.title} accessibilityState={{ selected: recipe?.numericId === item.numericId, disabled: busy }}
+            disabled={busy} onPress={() => { setRecipe(item); Keyboard.dismiss(); }}
+            style={[ui.rowLink, { minHeight: 52 }]}>
+            <Text style={[ui.label, ui.fill]}>{item.title}</Text>
+            {recipe?.numericId === item.numericId && <Check size={20} color={c.primary} />}
+          </Pressable>
+        )) : <Empty title="Không tìm thấy món phù hợp" />}
+      </QueryState>
+      {recipe && <Text style={ui.small}>Đã chọn {recipe.title}</Text>}
+      <Button title="Thêm vào bữa" icon={Plus} loading={busy} disabled={!recipe || !validPortion}
+        onPress={() => submit({ planDate: date, mealType, recipeId: recipe.numericId, servings })} />
+    </>
   );
 }
 
@@ -916,14 +1002,12 @@ const s = StyleSheet.create({
   dayNumber: { fontFamily: font.semi, fontSize: 16, color: c.ink, fontVariant: ['tabular-nums'], includeFontPadding: false },
   dayTextSelected: { color: c.surfaceElevated },
   todayDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: c.primary, marginTop: 1 },
-  selectedDayTitle: {
-    fontFamily: font.serifBold,
-    fontSize: 17.5,
-    color: c.ink,
-    textTransform: 'capitalize',
-    includeFontPadding: false,
-  },
-  dayMetrics: { flexDirection: 'row', paddingVertical: 10, backgroundColor: c.primarySoft, borderRadius: r.md },
+  journalLink: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 4 },
+  dayOverview: { gap: 8, padding: 12, backgroundColor: c.surfaceElevated, borderRadius: r.lg, borderWidth: 1, borderColor: c.line },
+  selectedDayTitle: { ...type.section, color: c.ink },
+  dayMetrics: { paddingVertical: 10, gap: 8, backgroundColor: c.primarySoft, borderRadius: r.md },
+  metricRow: { flexDirection: 'row' },
+  energyTarget: { paddingHorizontal: 12 },
   dayMetric: { flex: 1, minWidth: 0, gap: 3, paddingHorizontal: 12 },
   energyMetric: { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: c.lineStrong },
   metricValue: {
@@ -935,12 +1019,10 @@ const s = StyleSheet.create({
     includeFontPadding: false,
   },
   progressStrip: {
-    flex: 1,
     flexDirection: 'row',
-    gap: 5,
-    height: 5,
+    gap: 4,
+    height: 4,
   },
-  progressRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   progressSeg: {
     flex: 1,
     borderRadius: r.pill,
@@ -952,34 +1034,11 @@ const s = StyleSheet.create({
   mealStack: { gap: 10 },
   mealRow: { borderRadius: r.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: c.line,
     backgroundColor: c.surfaceElevated, overflow: 'hidden' },
-  mealHeader: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 6 },
   mealStats: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, rowGap: 3 },
   mealFooter: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 12, paddingRight: 6, paddingBottom: 4 },
-  mealDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  mealSession: {
-    flexShrink: 1,
-    fontFamily: font.semi,
-    fontSize: 12,
-    includeFontPadding: false,
-  },
-  mealDishTitle: {
-    fontFamily: font.serifBold,
-    fontSize: 16.5,
-    lineHeight: 22,
-    color: c.ink,
-    includeFontPadding: false,
-  },
-  mealMeta: {
-    fontFamily: font.regular,
-    fontSize: 12.5,
-    color: c.muted,
-    fontVariant: ['tabular-nums'],
-    includeFontPadding: false,
-  },
+  mealSession: { ...type.caption, fontFamily: font.medium },
+  mealDishTitle: { ...type.item, color: c.ink },
+  mealMeta: { ...type.caption, color: c.muted, fontVariant: ['tabular-nums'] },
   mealLogButton: { alignSelf: 'flex-start', maxWidth: '100%', minHeight: 44, backgroundColor: c.limeSoft },
   mealLogStatus: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
   mealLogText: { flexShrink: 1, fontFamily: font.semi, fontSize: 13, color: c.primary },
