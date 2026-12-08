@@ -175,8 +175,8 @@ export const DashboardScreen = ({ onNavigate, pendingCount }) => {
       <ApiErrorBanner error={error} onDismiss={() => setError('')} onRetry={fetchOverview} />
 
       {summary.length > 0 ? (
-        <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
-          {summary.map(({ label, route, value, icon }) => (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {summary.map(({ label, route, value, icon }, index) => (
             <MetricCard
               key={route}
               label={label}
@@ -184,6 +184,7 @@ export const DashboardScreen = ({ onNavigate, pendingCount }) => {
               loading={loading && value == null}
               icon={icon}
               onClick={() => onNavigate(route)}
+              className={summary.length === 3 && index === 2 ? 'col-span-2 sm:col-span-1' : ''}
             />
           ))}
         </div>

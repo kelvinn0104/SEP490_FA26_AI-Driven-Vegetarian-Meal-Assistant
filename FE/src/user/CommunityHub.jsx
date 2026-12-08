@@ -699,6 +699,13 @@ export function ProductScansHub({ user, go, flash }) {
   );
 }
 
+export function cleanDisplayLabel(text = "") {
+  return String(text || "")
+    .replace(/\s*[\[(]\s*(?:demo|dummy|test)\s*[\])]/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 export function VeganShopsHub({ flash }) {
   const [keyword, setKeyword] = useState("");
   const [coords, setCoords] = useState(null);
@@ -777,13 +784,17 @@ export function VeganShopsHub({ flash }) {
                 </span>
                 {shop.phone && <span className="vp-hub-pill neutral">{shop.phone}</span>}
               </div>
-              <h2>{shop.name}</h2>
+              <h2>{cleanDisplayLabel(shop.name)}</h2>
               <p className="vp-hub-desc">{shop.address}</p>
               {Array.isArray(shop.tags) && shop.tags.length > 0 && (
                 <div className="vp-hub-tags">
-                  {shop.tags.slice(0, 4).map((t) => (
-                    <span key={t} className="vp-hub-tag">{t}</span>
-                  ))}
+                  {shop.tags
+                    .map((t) => cleanDisplayLabel(t))
+                    .filter(Boolean)
+                    .slice(0, 4)
+                    .map((t) => (
+                      <span key={t} className="vp-hub-tag">{t}</span>
+                    ))}
                 </div>
               )}
               {shop.latitude != null && shop.longitude != null && (

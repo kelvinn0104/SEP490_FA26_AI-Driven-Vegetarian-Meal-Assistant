@@ -34,7 +34,7 @@ function allergyLabel(allergy) {
     allergy.name
   );
 }
-export function Profile({ flash, go }) {
+export function Profile({ flash, go, fromPlanner }) {
   const { user, setUser } = useAuth();
   const resource = useResource(() => request("/health-profile"), []);
   const allergens = useResource(() => request("/allergies"), []);
@@ -153,7 +153,9 @@ export function Profile({ flash, go }) {
         <h1>Hồ sơ đã lưu.</h1>
         {allergiesChanged && <Notice>Đã cập nhật dị ứng. Kiểm tra các món trong thực đơn cũ trước khi dùng.</Notice>}
         <div className="vp-actions">
-          <Button onClick={() => go("planner")}>Xem thực đơn</Button>
+          <Button onClick={() => go(fromPlanner ? "create-plan" : "planner")}>
+            {fromPlanner ? "Tiếp tục tạo thực đơn" : "Xem thực đơn"}
+          </Button>
         </div>
         <button
           className="vp-text-button"
@@ -168,8 +170,8 @@ export function Profile({ flash, go }) {
     );
   return (
     <div className="vp-narrow vp-profile-shell">
-      <button type="button" className="vp-back vp-desktop-back" onClick={() => go("me")}>
-        <ArrowLeft size={17} /> Cá nhân
+      <button type="button" className={fromPlanner ? "vp-back" : "vp-back vp-desktop-back"} onClick={() => go(fromPlanner ? "planner" : "me")}>
+        <ArrowLeft size={17} aria-hidden="true" /> {fromPlanner ? "Về thực đơn" : "Cá nhân"}
       </button>
       <PageHeading title="Hồ sơ sức khỏe" />
       <p className="vp-profile-lead">

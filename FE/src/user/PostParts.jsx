@@ -42,7 +42,25 @@ export function PostMeta({ post }) {
   );
 }
 
-export function PostBody({ content }) {
+export function stripDuplicateHeading(content, title) {
+  const raw = String(content || "");
+  if (!title) return raw;
+  const match = raw.match(/^\s*#{1,3}\s+([^\r\n]+)(?:\r?\n|$)/);
+  if (!match) return raw;
+  const norm = (s) =>
+    String(s || "")
+      .normalize("NFC")
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim()
+      .toLowerCase();
+  if (norm(match[1]) === norm(title)) {
+    return raw.slice(match[0].length).replace(/^\s+/, "");
+  }
+  return raw;
+}
+
+export function PostBody({ content, title }) {
+  const cleaned = stripDuplicateHeading(content, title);
   return (
     <div className="vp-prose vp-post-prose">
       <ReactMarkdown
@@ -63,7 +81,7 @@ export function PostBody({ content }) {
           ),
         }}
       >
-        {content || ""}
+        {cleaned}
       </ReactMarkdown>
     </div>
   );

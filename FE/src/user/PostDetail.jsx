@@ -252,7 +252,7 @@ export function PostDetail({ id, go, user, flash, video }) {
                 </Notice>
               )}
 
-              <PostBody content={post.content} />
+              <PostBody content={post.content} title={post.title} />
               <PostMedia key={post.mediaUrl} post={post} />
 
               {post.videoSummary && (

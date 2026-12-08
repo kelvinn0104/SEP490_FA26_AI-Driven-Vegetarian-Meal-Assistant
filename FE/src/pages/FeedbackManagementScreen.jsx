@@ -266,7 +266,7 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
             handleOpenResolve(item);
           }}
           className={cn(
-            'h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors',
+            'h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors',
             !isReadOnly && item.status === 'open'
               ? 'bg-primary hover:bg-primary-container text-on-primary'
               : 'border border-outline-variant bg-surface-container-low hover:bg-surface-container text-on-surface'

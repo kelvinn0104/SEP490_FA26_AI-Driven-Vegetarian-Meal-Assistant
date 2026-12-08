@@ -419,12 +419,12 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
                 key={item.id}
                 className="bg-surface rounded-2xl border border-outline-variant flex flex-col overflow-hidden hover:border-primary/40 transition-colors"
               >
-                <div className="h-40 relative bg-surface-container">
+                <div className="h-44 relative bg-surface-container-low">
                   {frontImg ? (
                     <img
                       src={frontImg}
                       alt={item.productName}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain p-2"
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-on-surface-variant/50">

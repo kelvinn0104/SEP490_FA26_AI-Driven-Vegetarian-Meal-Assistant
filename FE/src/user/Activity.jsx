@@ -244,7 +244,7 @@ function CommunitySaved({ flash, go }) {
     </>
   );
 }
-export function Nutrition({ initialDate, go, flash }) {
+export function Nutrition({ initialDate, returnPlanId, go, flash }) {
   const today = vietnamDate();
   const [date, setDate] = useState(() => {
     if (!initialDate) return today;
@@ -252,6 +252,7 @@ export function Nutrition({ initialDate, go, flash }) {
     return Number.isFinite(+day) && day.toISOString().slice(0, 10) === initialDate ? initialDate : today;
   });
   const selectedDay = new Date(date + "T00:00:00Z");
+  const backToPlan = () => go("planner", returnPlanId, returnPlanId && initialDate ? { date: initialDate } : {});
   const dayLabel = new Intl.DateTimeFormat("vi-VN", {
     weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Ho_Chi_Minh",
   }).format(selectedDay);
@@ -297,7 +298,11 @@ export function Nutrition({ initialDate, go, flash }) {
   };
   return (
     <>
-      <PageHeading title="Nhật ký dinh dưỡng" />
+      <PageHeading title="Nhật ký dinh dưỡng">
+        {returnPlanId && <button type="button" className="vp-text-button" onClick={backToPlan}>
+          <ChevronLeft size={16} aria-hidden="true" /> Về thực đơn
+        </button>}
+      </PageHeading>
       <div className="vp-journal-date">
         <button type="button" className="vp-icon" aria-label="Ngày trước" disabled={busy} onClick={() => moveDay(-1)}>
           <ChevronLeft size={20} aria-hidden="true" />
@@ -401,7 +406,7 @@ export function Nutrition({ initialDate, go, flash }) {
                       Chưa có bữa ăn nào. Ghi nhận bữa đã ăn từ trang thực đơn.
                     </p>
                     {go && (
-                      <Button secondary onClick={() => go("planner")}>
+                      <Button secondary onClick={backToPlan}>
                         Mở thực đơn
                       </Button>
                     )}

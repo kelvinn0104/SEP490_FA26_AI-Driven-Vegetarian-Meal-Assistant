@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import React from 'react';
 import { Shapes } from 'lucide-react';
@@ -503,4 +505,45 @@ test('resolveIconElement safely instantiates ForwardRef, Lucide, string, and JSX
   const existingEl = React.createElement('span', { className: 'ok' });
   assert.equal(resolveIconElement(existingEl), existingEl);
   assert.equal(resolveIconElement(null), null);
+});
+
+test('normalizeModerationItem classifies violation reports prefixed with "Báo cáo" even if BE sends type=blog', () => {
+  const reportPost = normalizeModerationItem({
+    id: 'mod-8',
+    type: 'blog',
+    category: 'Blog Chia sẻ',
+    title: 'Báo cáo vi phạm: Bình luận nghi vấn quảng cáo sai lệch thực phẩm chức năng',
+    calories: 320,
+    protein: '16.5g',
+    carbs: '45.0g',
+    fat: '8.0g',
+  });
+  assert.equal(reportPost.type, 'report');
+  assert.equal(reportPost.isReport, true);
+  assert.equal(reportPost.hasValidNutrition, false);
+});
+
+test('no leftover material-symbols-outlined raw ligatures exist anywhere in FE/src', () => {
+  const srcRoot = path.resolve(import.meta.dirname, '../src');
+  const offenders = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(jsx?|css)$/.test(entry.name)) {
+        const text = fs.readFileSync(full, 'utf8');
+        if (text.includes('material-symbols-outlined')) {
+          offenders.push(path.relative(srcRoot, full));
+        }
+      }
+    }
+  };
+  walk(srcRoot);
+  assert.deepEqual(offenders, []);
+});
+
+test('App.jsx redirects authenticated regular Users away from admin routes to /home instead of /login', () => {
+  const appPath = path.resolve(import.meta.dirname, '../src/App.jsx');
+  const src = fs.readFileSync(appPath, 'utf8');
+  assert.match(src, /if \(!isAdmin && !isMod\)\s*\{\s*(?:window\.history\.replaceState\(\{\},\s*'',\s*'\/home'\);\s*return 'home';|setCurrentScreen\('home'\);)/);
 });

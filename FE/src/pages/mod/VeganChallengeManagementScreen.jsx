@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { Eye, Pencil, Plus, Trash2, X, ZoomIn } from 'lucide-react';
 import { challengesApi } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -8,6 +9,13 @@ import {
 } from '../../components/ui/OperationalHelpers';
 import { useDialog } from '../../components/ui/DialogProvider';
 import { AdminPageHeader, SectionSwitch } from '../../components/admin/AdminPrimitives';
+
+const CHALLENGE_STATUS_LABELS = {
+  active: 'Đang diễn ra',
+  upcoming: 'Sắp mở',
+  completed: 'Đã kết thúc',
+  draft: 'Bản nháp',
+};
 
 const CHECKIN_STATUS_META = {
   pending: { label: 'Chờ duyệt', cls: 'bg-amber-100 text-amber-800 border-amber-200' },
@@ -270,9 +278,9 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
       <ApiErrorBanner error={error} onDismiss={() => setError('')} onRetry={fetchData} />
 
       <AdminPageHeader title="Thử thách" actions={!isReadOnly && (
-        <button type="button" onClick={handleOpenCreate} className="va-button">
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
-          Tạo thử thách
+        <button type="button" onClick={handleOpenCreate} className="h-9 px-4 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+          <Plus className="w-4 h-4" aria-hidden="true" />
+          <span>Tạo thử thách</span>
         </button>
       )} />
 
@@ -381,7 +389,9 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                     <span className="px-2 py-0.5 rounded bg-black/60">
                       {challenge.durationDays} ngày
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-emerald-600">{challenge.status}</span>
+                    <span className="px-2 py-0.5 rounded bg-emerald-600">
+                      {CHALLENGE_STATUS_LABELS[challenge.status] || challenge.statusLabel || challenge.status}
+                    </span>
                   </div>
                   <div className="absolute bottom-3 left-3 right-3 text-white">
                     <p className="text-xs text-emerald-300">{challenge.badgeName}</p>
@@ -403,8 +413,8 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                     )}
                   </div>
 
-                  <div className="pt-3 border-t border-surface-container-high/60 flex items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2 font-mono text-outline">
+                  <div className="pt-3 border-t border-surface-container-high/60 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-outline whitespace-nowrap">
                       <span>{challenge.participantsCount || 0} tham gia</span>
                       {(challenge.pendingCheckinsCount || 0) > 0 && (
                         <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-sans font-semibold">
@@ -417,9 +427,9 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                         type="button"
                         onClick={() => handleOpenDetail(challenge)}
                         title="Xem chi tiết nội dung & người tham gia"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container text-on-surface hover:text-primary font-semibold cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container text-on-surface hover:text-primary font-semibold whitespace-nowrap cursor-pointer"
                       >
-                        <span className="material-symbols-outlined text-[16px]">visibility</span>
+                        <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Chi tiết</span>
                       </button>
                       {!isReadOnly && (
@@ -428,17 +438,19 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                             type="button"
                             onClick={() => handleOpenEdit(challenge)}
                             title="Chỉnh sửa thử thách"
+                            aria-label="Chỉnh sửa thử thách"
                             className="p-1.5 rounded-lg text-on-surface-variant hover:text-primary cursor-pointer"
                           >
-                            <span className="material-symbols-outlined text-[18px]">edit</span>
+                            <Pencil className="w-4 h-4" aria-hidden="true" />
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDeleteChallenge(challenge)}
                             title="Xóa thử thách"
+                            aria-label="Xóa thử thách"
                             className="p-1.5 rounded-lg text-on-surface-variant hover:text-error cursor-pointer"
                           >
-                            <span className="material-symbols-outlined text-[18px]">delete</span>
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
                           </button>
                         </>
                       )}
@@ -480,9 +492,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                       className="w-16 h-16 object-cover transition-transform group-hover:scale-105"
                     />
                     <span className="absolute inset-0 bg-black/0 group-hover:bg-black/30 grid place-items-center transition-colors">
-                      <span className="material-symbols-outlined text-white text-[18px] opacity-0 group-hover:opacity-100">
-                        zoom_in
-                      </span>
+                      <ZoomIn className="w-4 h-4 text-white opacity-0 group-hover:opacity-100" aria-hidden="true" />
                     </span>
                   </button>
                 )}
@@ -529,9 +539,10 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
               <button
                 type="button"
                 onClick={() => setIsChallengeModalOpen(false)}
+                aria-label="Đóng"
                 className="p-1 rounded-lg text-on-surface-variant cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[20px]">close</span>
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -589,10 +600,10 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                     onChange={(e) => setFormStatus(e.target.value)}
                     className="w-full px-3 py-2 bg-surface rounded-xl border border-surface-container-high"
                   >
-                    <option value="active">active</option>
-                    <option value="upcoming">upcoming</option>
-                    <option value="completed">completed</option>
-                    <option value="draft">draft</option>
+                    <option value="active">Đang diễn ra</option>
+                    <option value="upcoming">Sắp mở</option>
+                    <option value="completed">Đã kết thúc</option>
+                    <option value="draft">Bản nháp</option>
                   </select>
                 </div>
               </div>
@@ -682,9 +693,10 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
               <button
                 type="button"
                 onClick={() => setDetailChallenge(null)}
+                aria-label="Đóng"
                 className="absolute top-3 right-3 p-1.5 rounded-lg bg-black/60 text-white hover:bg-black/80 cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[20px]">close</span>
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
               <div className="absolute bottom-4 left-6 right-6 text-white space-y-1">
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
@@ -863,9 +875,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                                     className="w-14 h-14 object-cover transition-transform group-hover:scale-105"
                                   />
                                   <span className="absolute inset-0 bg-black/0 group-hover:bg-black/35 grid place-items-center transition-colors">
-                                    <span className="material-symbols-outlined text-white text-[16px] opacity-0 group-hover:opacity-100">
-                                      zoom_in
-                                    </span>
+                                    <ZoomIn className="w-4 h-4 text-white opacity-0 group-hover:opacity-100" aria-hidden="true" />
                                   </span>
                                 </button>
                               )}
@@ -968,7 +978,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                   className="w-full h-full object-cover"
                 />
                 <span className="absolute bottom-2 right-2 px-2 py-1 rounded-lg bg-black/65 text-white text-[11px] font-semibold inline-flex items-center gap-1">
-                  <span className="material-symbols-outlined text-[14px]">zoom_in</span>
+                  <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
                   Xem ảnh lớn
                 </span>
               </button>
@@ -1054,9 +1064,10 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                 <button
                   type="button"
                   onClick={() => setPreviewImage(null)}
+                  aria-label="Đóng"
                   className="p-1.5 rounded-lg bg-surface-container text-on-surface-variant hover:text-on-surface cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-[20px]">close</span>
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
             </div>

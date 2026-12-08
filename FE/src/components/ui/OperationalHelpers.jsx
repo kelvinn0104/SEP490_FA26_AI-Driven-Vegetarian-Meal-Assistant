@@ -1,13 +1,12 @@
-import React, { useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { AlertCircle, Eye, Upload, X } from 'lucide-react';
 import { uploadsApi, imgUrl } from '../../api';
 
 export const SuperAdminReadOnlyBanner = ({ readOnly }) => {
   if (!readOnly) return null;
   return (
     <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300/70 text-amber-900 dark:text-amber-200 text-xs flex items-center gap-2.5">
-      <span className="material-symbols-outlined text-[20px] text-amber-600 shrink-0">
-        visibility
-      </span>
+      <Eye className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
       <div>
         <span className="font-bold">Chế độ Giám sát (SuperAdmin - Chỉ xem):</span>{' '}
         <span>
@@ -23,7 +22,7 @@ export const ApiErrorBanner = ({ error, onDismiss, onRetry }) => {
   return (
     <div className="p-3.5 rounded-xl bg-error-container/40 border border-error/30 text-error text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
       <div className="flex items-center gap-2">
-        <span className="material-symbols-outlined text-[18px]">error</span>
+        <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
         <span>{error}</span>
       </div>
       <div className="flex items-center gap-2">
@@ -116,7 +115,7 @@ export const ImageUploadField = ({
           onClick={() => fileInputRef.current?.click()}
           className="h-9 px-3 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-bold flex items-center gap-1 shrink-0 disabled:opacity-50 cursor-pointer"
         >
-          <span className="material-symbols-outlined text-[16px]">upload</span>
+          <Upload className="w-3.5 h-3.5" aria-hidden="true" />
           <span>{uploading ? 'Đang tải...' : 'Tải ảnh'}</span>
         </button>
       </div>
@@ -142,7 +141,7 @@ export const ImageUploadField = ({
             title="Xóa ảnh"
             className="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30 cursor-pointer"
           >
-            <span className="material-symbols-outlined text-[16px]">close</span>
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       )}

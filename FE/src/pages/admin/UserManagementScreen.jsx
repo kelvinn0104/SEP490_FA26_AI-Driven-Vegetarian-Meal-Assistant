@@ -325,8 +325,11 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
                 )}
               </div>
               <p className="text-xs text-on-surface-variant truncate" title={user.email}>{user.email}</p>
-              <span className="mt-1 block sm:hidden">
+              <span className="mt-1.5 flex flex-wrap items-center gap-1.5 sm:hidden">
                 <StatusPill status={user.status} label={getStatusLabel(user.status)} size="xs" />
+                <span className="px-2 py-0.5 rounded-full bg-surface-container-low border border-outline-variant text-[11px] font-medium text-on-surface-variant">
+                  {normalizeRole(user.role) || user.role}
+                </span>
               </span>
             </div>
           </button>

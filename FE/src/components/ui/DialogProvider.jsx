@@ -1,4 +1,13 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, HelpCircle, FilePenLine, Trash2, Info } from 'lucide-react';
+
+const DIALOG_ICONS = {
+  warning: AlertTriangle,
+  help: HelpCircle,
+  edit_note: FilePenLine,
+  delete: Trash2,
+  info: Info,
+};
 
 const DialogContext = createContext(null);
 
@@ -118,7 +127,10 @@ export const DialogProvider = ({ children }) => {
                       : 'bg-primary-container text-on-primary-container'
                 }`}
               >
-                <span className="material-symbols-outlined text-[22px]">{modal.icon}</span>
+                {(() => {
+                  const IconComp = DIALOG_ICONS[modal.icon] || (isDanger ? AlertTriangle : HelpCircle);
+                  return <IconComp className="w-5 h-5" aria-hidden="true" />;
+                })()}
               </div>
               <div className="flex-1 min-w-0">
                 <h3 id="veggie-dialog-title" className="text-base font-bold text-on-surface leading-snug">

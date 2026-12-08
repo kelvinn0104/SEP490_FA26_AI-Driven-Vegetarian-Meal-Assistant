@@ -5,7 +5,7 @@ import { KitchenView } from "./KitchenView";
 import { useResource, Button, State, RecipeImage } from "./ui";
 import { amount, userError, categoryLabel, isTestContent, splitRecipeInstructions } from "./data";
 import { request } from "./api";
-export function RecipeDetail({ id, go, user, flash }) {
+export function RecipeDetail({ id, go, user, flash, returnPlanId, returnDate }) {
   const resource = useResource(
     (signal) =>
       id
@@ -53,15 +53,18 @@ export function RecipeDetail({ id, go, user, flash }) {
     ["Canxi", recipe?.calciumMg, "mg"],
     ["Kẽm", recipe?.zincMg, "mg"],
   ];
+  const planQuery = returnDate ? { date: returnDate } : {};
+  const backHref = returnPlanId ? `/planner?${new URLSearchParams({ id: returnPlanId, ...planQuery })}` : "/discover";
   return (
     <div className="vp-detail">
-      <a className="vp-back" href="/discover" onClick={(event) => {
+      <a className="vp-back" href={backHref} onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
-        go("discover");
+        if (returnPlanId) go("planner", returnPlanId, planQuery);
+        else go("discover");
       }}>
         <ArrowLeft size={17} aria-hidden="true" />
-        Công thức chay
+        {returnPlanId ? "Về thực đơn" : "Công thức chay"}
       </a>
       <State resource={resource} heading="h1">
         {recipe && (

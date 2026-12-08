@@ -628,7 +628,7 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
             {planId && !planContext.error && <button type="button" className="vp-text-button" disabled={!!busy}
               onClick={() => go("planner", planId, initialDate && planId === initialPlanId ? { date: initialDate } : {})}>
               <CalendarDays size={16} aria-hidden="true" />
-              Thực đơn đã gắn
+              {planId === initialPlanId ? "Về thực đơn" : "Thực đơn đã gắn"}
               {planContext.data?.startDate && <small>{planContext.data.startDate.slice(5).split("-").reverse().join("/")}</small>}
             </button>}
             {planId && planContext.error?.status === 404 && <small>Thực đơn đã gắn không còn.</small>}

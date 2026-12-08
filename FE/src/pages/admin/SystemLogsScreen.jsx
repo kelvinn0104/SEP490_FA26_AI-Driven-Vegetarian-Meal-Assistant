@@ -28,6 +28,16 @@ const BASE_LOG_CHIPS = [
   { id: 'ai', label: 'AI' },
 ];
 
+const LOG_TYPE_LABELS = {
+  auth: 'Xác thực',
+  user_management: 'Tài khoản',
+  role_management: 'Phân quyền',
+  moderation: 'Kiểm duyệt',
+  system: 'Hệ thống',
+  ai: 'AI',
+  error: 'Lỗi hệ thống',
+};
+
 const LOG_TYPE_TONE = {
   auth: 'active',
   user_management: 'pending',
@@ -174,7 +184,7 @@ export const SystemLogsScreen = () => {
           return (
             <StatusPill
               status={LOG_TYPE_TONE[t] || 'draft'}
-              label={log.logType || 'system'}
+              label={LOG_TYPE_LABELS[t] || log.logType || 'Hệ thống'}
               size="xs"
             />
           );

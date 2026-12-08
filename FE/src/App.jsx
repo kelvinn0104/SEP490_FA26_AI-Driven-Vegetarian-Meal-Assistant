@@ -75,7 +75,6 @@ function isModScreenAllowed(screen, hasPermission) {
   if (SUPERADMIN_EXCLUSIVE_SCREENS.includes(screen)) return false;
   switch (screen) {
     case 'dashboard':
-    case 'ai-model-monitoring':
       return true;
     case 'user-management':
       return hasPermission('usr_read');
@@ -99,7 +98,6 @@ function isModScreenAllowed(screen, hasPermission) {
 function isModGatedScreen(screen) {
   return (
     screen !== 'dashboard' &&
-    screen !== 'ai-model-monitoring' &&
     adminScreens.includes(screen)
   );
 }
@@ -161,9 +159,13 @@ export default function App() {
       return isAdmin || isMod ? 'dashboard' : 'home';
     }
     if (adminScreens.includes(path)) {
-      if (!isAuthed || (!isAdmin && !isMod)) {
+      if (!isAuthed) {
         window.history.replaceState({}, '', '/login');
         return 'login';
+      }
+      if (!isAdmin && !isMod) {
+        window.history.replaceState({}, '', '/home');
+        return 'home';
       }
       if ((isMod && SUPERADMIN_EXCLUSIVE_SCREENS.includes(path)) || (isAdmin && MOD_OPERATIONAL_SCREENS.includes(path))) {
         window.history.replaceState({}, '', '/dashboard');
@@ -223,6 +225,9 @@ export default function App() {
           } else {
             setCurrentScreen(path);
           }
+        } else if (isAuthed) {
+          window.history.replaceState({}, '', '/home');
+          setCurrentScreen('home');
         } else {
           window.history.replaceState({}, '', '/login');
           setCurrentScreen('login');
@@ -286,9 +291,15 @@ export default function App() {
     const { isAuthed, isAdmin, isMod } = checkAdminAccess(overrideUser);
 
     if (adminScreens.includes(target)) {
-      if (!isAuthed || (!isAdmin && !isMod)) {
+      if (!isAuthed) {
         setCurrentScreen('login');
         window.history.pushState({}, '', '/login');
+        window.scrollTo(0, 0);
+        return;
+      }
+      if (!isAdmin && !isMod) {
+        setCurrentScreen('home');
+        window.history.pushState({}, '', '/home');
         window.scrollTo(0, 0);
         return;
       }

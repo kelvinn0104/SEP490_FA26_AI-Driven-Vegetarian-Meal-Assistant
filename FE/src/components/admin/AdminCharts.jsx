@@ -108,7 +108,7 @@ export const GroupedBarChart = ({
                   y={y + 3.5}
                   textAnchor="end"
                   fill="var(--va-muted, #616d5e)"
-                  fontSize={10}
+                  fontSize={12}
                   fontFamily="var(--font-mono)"
                 >
                   {tick}
@@ -176,7 +176,7 @@ export const GroupedBarChart = ({
                     textAnchor="middle"
                     fill={isHovered ? 'var(--va-ink, #203b2c)' : 'var(--va-muted, #616d5e)'}
                     fontWeight={isHovered ? 700 : 500}
-                    fontSize={10}
+                    fontSize={12}
                     fontFamily="var(--font-mono)"
                   >
                     {row[xKey] || row.date || ''}

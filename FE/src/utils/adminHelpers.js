@@ -279,7 +279,9 @@ export function normalizeModerationItem(item) {
   const rawType = String(item.type || '').toLowerCase();
 
   const isReport =
-    rawType === 'report' || (rawType !== 'blog' && rawType !== 'video' && /báo cáo|bình luận|vi phạm/i.test(titleStr));
+    rawType === 'report' ||
+    /^báo cáo\b/i.test(titleStr.trim()) ||
+    (rawType !== 'blog' && rawType !== 'video' && /báo cáo|bình luận|vi phạm/i.test(titleStr));
   const isVideo = !isReport && rawType === 'video';
   const isBlog =
     !isReport &&

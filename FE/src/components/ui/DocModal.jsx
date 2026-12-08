@@ -1,4 +1,4 @@
-import React from 'react';
+import { Terminal, X } from 'lucide-react';
 
 export const DocModal = ({ isOpen, onClose }) => {
   if (!isOpen) return null;
@@ -8,7 +8,7 @@ export const DocModal = ({ isOpen, onClose }) => {
       <div className="w-full max-w-xl bg-surface-container-lowest rounded-2xl shadow-2xl border border-surface-container-high overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between px-6 py-4 border-b border-surface-container-high/60 bg-surface-container-low/40">
           <div className="flex items-center gap-2.5">
-            <span className="material-symbols-outlined text-primary text-[24px]">terminal</span>
+            <Terminal className="w-5 h-5 text-primary shrink-0" aria-hidden="true" />
             <h3 className="font-bold text-base text-on-surface">
               Tài liệu Kiến trúc & REST API VeggieAI (Web & Mobile)
             </h3>
@@ -18,7 +18,7 @@ export const DocModal = ({ isOpen, onClose }) => {
             onClick={onClose}
             className="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface cursor-pointer"
           >
-            <span className="material-symbols-outlined text-[20px]">close</span>
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 

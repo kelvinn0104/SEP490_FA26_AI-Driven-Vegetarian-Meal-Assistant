@@ -141,7 +141,21 @@ function DayOverview({ day }) {
   );
 }
 
-function DayTracking({ meals, resource, date, go }) {
+function PlanSteps({ current }) {
+  return (
+    <ol className="vp-plan-steps" aria-label="Quy trình thực đơn">
+      {["Chọn lịch", "Xem nháp", "Ghi bữa"].map((name, index) => (
+        <li key={name} aria-current={index === current ? "step" : undefined}>
+          <span aria-hidden="true">{index < current ? <Check size={14} /> : index + 1}</span>
+          {index < current && <span className="vp-visually-hidden">Đã xong: </span>}
+          {name}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function DayTracking({ meals, resource, date, openJournal }) {
   const ready = !resource.loading && !resource.error && resource.data?.date === date;
   const completed = meals.filter((meal) => meal.recorded).length;
   return (
@@ -152,7 +166,7 @@ function DayTracking({ meals, resource, date, go }) {
           : resource.loading ? "Đang tải nhật ký…" : "Chưa tải được nhật ký"}</strong>
         {resource.error && <button type="button" className="vp-text-button" onClick={resource.reload}>Thử lại</button>}
       </div>
-      <button type="button" className="vp-text-button vp-day-journal" onClick={() => go("user-nutrition", date)}>
+      <button type="button" className="vp-text-button vp-day-journal" onClick={openJournal}>
         Nhật ký <ArrowRight size={16} aria-hidden="true" />
       </button>
       {ready && meals.length > 0 && (
@@ -285,37 +299,43 @@ function PlanItemDialog({ plan, date, meal, busy, error, close, swap, askAbout, 
   </Dialog>;
 }
 
-export function Planner({ go, flash, open, history, create, hasProfile, scanId, initialPlanId, initialDate }) {
+export function Planner({ go, flash, history, create, hasProfile, scanId, initialPlanId, initialDate }) {
   const { user } = useAuth();
   const selectionKey = user
     ? `veggie:meal-plan:${user.id || user.email}`
     : null;
+  const readDraftId = () => {
+    try {
+      const id = selectionKey ? localStorage.getItem(selectionKey) : null;
+      return /^[1-9]\d*$/.test(id ?? "") ? id : null;
+    } catch {
+      return null;
+    }
+  };
   const rememberPlan = (next) => {
     setGenerated(next);
     if (!next?.id || !selectionKey) return;
     try {
-      localStorage.setItem(selectionKey, String(next.id));
+      if (next.status === "draft") localStorage.setItem(selectionKey, String(next.id));
+      else if (readDraftId() === String(next.id)) localStorage.removeItem(selectionKey);
     } catch {
       /* The server remains the source of the plan when storage is unavailable. */
     }
   };
-  const loadPlan = async (signal) => {
-    if (initialPlanId) return request(`/meal-plans/${initialPlanId}`, undefined, undefined, signal);
-    const current = await request("/meal-plans/current", undefined, undefined, signal);
-    if (current) return current;
-    let id;
+  const loadDraft = async (id, signal) => {
     try {
-      id = selectionKey ? localStorage.getItem(selectionKey) : null;
-    } catch {
-      /* The selected draft can also be opened from history. */
+      const draft = await request(`/meal-plans/${id}`, undefined, undefined, signal);
+      return draft?.status === "draft" && draft.endDate >= vietnamDate() ? draft : null;
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      return null;
     }
-    if (id && /^[1-9][0-9]*$/.test(id)) {
-      try {
-        const selected = await request(`/meal-plans/${id}`, undefined, undefined, signal);
-        if (selected?.status === "draft" && selected.endDate >= vietnamDate()) return selected;
-      } catch (error) {
-        if (error.status !== 404) throw error;
-      }
+  };
+  const findDraft = async (signal, detail) => {
+    const id = readDraftId();
+    if (id) {
+      const selected = await loadDraft(id, signal);
+      if (selected) return selected;
     }
     const drafts = await request(
       "/meal-plans?status=draft&page=1&pageSize=1",
@@ -324,9 +344,14 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
       signal,
     );
     const draft = listOf(drafts).find((item) => item.endDate >= vietnamDate());
-    return draft
+    return draft && detail
       ? request(`/meal-plans/${draft.id}`, undefined, undefined, signal)
-      : null;
+      : draft ?? null;
+  };
+  const loadPlan = async (signal) => {
+    if (initialPlanId) return request(`/meal-plans/${initialPlanId}`, undefined, undefined, signal);
+    const current = await request("/meal-plans/current", undefined, undefined, signal);
+    return current || findDraft(signal, true);
   };
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState(!!create);
@@ -364,6 +389,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
   const [shoppingOpen, setShoppingOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(initialDate || vietnamDate());
   const dayPicker = useRef(null);
+  const overviewHeading = useRef(null);
   const [warnings, setWarnings] = useState([]);
   const plan = generated || resource.data;
   const recipeFacts = new Map((planSelection?.planId === plan?.id ? planSelection?.recipes || [] : [])
@@ -371,6 +397,13 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
   const distinctRecipes = new Set(plan?.days?.flatMap((day) => (day.meals || []).map((meal) => meal.recipeId))).size;
   const today = vietnamDate();
   const pastPlan = !!plan && plan.endDate < today;
+  const isDraft = plan?.status === "draft";
+  const isActive = plan?.status === "active" && !pastPlan;
+  const showDraftResume = isActive && !initialPlanId && !history && !editing;
+  const { data: savedDraft } = useResource(
+    (signal) => showDraftResume ? findDraft(signal, false) : Promise.resolve(null),
+    [showDraftResume, plan?.id],
+  );
   const canEdit = !!plan && !pastPlan && ["active", "draft"].includes(plan.status);
   const selectedDay =
     plan?.days?.find((day) => day.date === selectedDate) || plan?.days?.[0];
@@ -380,6 +413,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
     if (!editing && generated && showNewPlan.current) {
       showNewPlan.current = false;
       window.scrollTo({ top: 0, behavior: "instant" });
+      overviewHeading.current?.focus({ preventScroll: true });
     }
   }, [editing, generated]);
   useEffect(() => {
@@ -392,17 +426,19 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
       picker.scrollLeft += selectedBox.left - pickerBox.left - (picker.clientWidth - selectedBox.width) / 2;
     }
   }, [selectedDay?.date, plan?.id, editing]);
+  const trackingDate = !editing && !isDraft && (!history || generated) && selectedDay?.date <= today
+    ? selectedDay.date : null;
   const daily = useResource(
     (signal) =>
-      !editing && (!history || generated) && selectedDay?.date
+      trackingDate
         ? request(
-            `/nutrition/daily?date=${selectedDay.date}`,
+            `/nutrition/daily?date=${trackingDate}`,
             undefined,
             undefined,
             signal,
           )
         : Promise.resolve(null),
-    [editing, history, generated?.id, selectedDay?.date],
+    [plan?.id, trackingDate],
   );
   const trackedMeals = mealsForDate(
     plan,
@@ -520,7 +556,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
             một lần.
           </p>
           <div className="vp-actions">
-            <Button onClick={() => go("user-profile")}>Thiết lập hồ sơ</Button>
+            <Button onClick={() => go("user-profile", undefined, { from: "planner" })}>Thiết lập hồ sơ</Button>
             <Button secondary onClick={() => go("home")}>
               Khám phá món
             </Button>
@@ -582,7 +618,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
         title={editing ? "Tạo thực đơn" : "Thực đơn"}
       >
         <div className="vp-plan-heading-actions">
-          {!editing && !history && !resource.loading && (initialPlanId || generated?.status === "draft") && (
+          {!editing && !history && !resource.loading && (initialPlanId || (isDraft && resource.data?.status === "active")) && (
             <button type="button" className="vp-text-button" onClick={() => {
               if (initialPlanId) go("planner");
               else {
@@ -591,7 +627,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                 setSelectedDate(vietnamDate());
                 resource.reload();
               }
-            }}>Về thực đơn hiện hành</button>
+            }}>Về thực đơn của bạn</button>
           )}
           {!editing && <button
             className="vp-text-button"
@@ -637,6 +673,7 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
       <div className={`vp-planner-layout ${editing ? "vp-plan-create" : "vp-plan-view"}`}>
         {editing && (
           <form className="vp-panel" onSubmit={generate}>
+            <PlanSteps current={0} />
             <fieldset className="vp-plan-fields" disabled={!!busy}>
               <legend className="vp-visually-hidden">Tạo thực đơn</legend>
               <div className="vp-plan-mode" role="group" aria-label="Cách tạo thực đơn">
@@ -709,20 +746,22 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                 </details>
               </div>}
               <div className="vp-plan-form-actions">
+                <p>Veggie lưu bản nháp để bạn xem và chỉnh món trước khi áp dụng.</p>
                 <Button disabled={!!busy}>
                   {busy?.kind === "profile"
                     ? "Đang kiểm tra hồ sơ…"
                     : busy
-                      ? "Đang tạo thực đơn…"
-                      : quick ? `Tạo thực đơn ${quickDays} ngày` : "Tạo thực đơn"}
-                  <ArrowRight size={17} />
+                      ? "Đang tạo bản nháp…"
+                      : quick ? `Tạo bản nháp ${quickDays} ngày` : "Tạo bản nháp"}
+                  {!busy && <ArrowRight size={17} aria-hidden="true" />}
                 </Button>
               </div>
             </fieldset>
+            {busy?.kind === "profile" && <span className="vp-visually-hidden" role="status">Đang kiểm tra hồ sơ sức khỏe.</span>}
             {error && <Notice error>{error}</Notice>}
             {generationUncertain && <Notice>Chưa xác nhận được kết quả. Kiểm tra <a href="/meal-history" onClick={(event) => { event.preventDefault(); go("meal-history"); }}>lịch sử thực đơn</a> trước khi tạo lại.</Notice>}
             {profileRequired && (
-              <Button secondary onClick={() => go("user-profile")}>
+              <Button secondary onClick={() => go("user-profile", undefined, { from: "planner" })}>
                 Thiết lập hồ sơ
               </Button>
             )}
@@ -731,9 +770,6 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
         )}
         {!editing && <section>
           {!editing && !shoppingOpen && !statusAction && !itemEditor && error && <Notice error>{error}</Notice>}
-          {warnings.map((w, i) => (
-            <Notice key={i}>{w}</Notice>
-          ))}
           {!editing && !generated && (resource.loading || resource.error) && (
             <State resource={resource} />
           )}
@@ -745,18 +781,20 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
           )}
           {!editing && !testPlan && plan?.days && (
             <>
+              {!pastPlan && (isDraft || isActive) && <PlanSteps current={isDraft ? 1 : 2} />}
               <div className="vp-plan-overview">
-                <div className="vp-section-heading">
-                  <div>
-                    <h2>
-                      {formatPlanDate(plan.startDate)}
-                      {plan.startDate !== plan.endDate && ` – ${formatPlanDate(plan.endDate)}`}
-                    </h2>
-                  </div>
+                <div className="vp-plan-overview-copy">
                   <span className="vp-plan-status">
-                    {pastPlan && plan.status === "active" ? "Đã kết thúc" : statusLabel(plan.status)}
+                    {pastPlan && plan.status === "active" ? "Đã kết thúc"
+                      : isActive && plan.startDate > today ? "Đã lên lịch" : statusLabel(plan.status)}
                     {plan.days.length > 1 && ` · ${plan.days.length} ngày`}
                   </span>
+                  <h2 ref={overviewHeading} tabIndex={-1}>
+                    {formatPlanDate(plan.startDate)}
+                    {plan.startDate !== plan.endDate && ` – ${formatPlanDate(plan.endDate)}`}
+                  </h2>
+                  {isDraft && !pastPlan && <p>Chỉnh món và khẩu phần trước khi áp dụng.</p>}
+                  {isActive && plan.startDate > today && <p>Chuẩn bị nguyên liệu trước ngày bắt đầu.</p>}
                 </div>
                 <div className="vp-actions">
                   {plan.status !== "active" && !pastPlan && distinctRecipes > 0 && (
@@ -764,12 +802,13 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                       disabled={!!busy}
                       onClick={() => { setError(""); setStatusAction("active"); }}
                     >
-                      {plan.status === "draft" ? "Dùng thực đơn này" : "Dùng lại thực đơn"}
+                      {isDraft ? "Áp dụng thực đơn" : "Dùng lại thực đơn"}
                     </Button>
                   )}
                   <Button
                     secondary
                     aria-label="Danh sách đi chợ"
+                    aria-busy={busy?.kind === "shopping" || undefined}
                     disabled={!!busy || distinctRecipes === 0}
                     onClick={() =>
                       action(async () => {
@@ -789,20 +828,22 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                           );
                         }
                         setShoppingOpen(true);
-                      })
+                      }, undefined, { kind: "shopping" })
                     }
                   >
-                    <ShoppingBasket size={18} />
-                    Đi chợ
+                    <ShoppingBasket size={18} aria-hidden="true" />
+                    {busy?.kind === "shopping" ? "Đang tải…" : "Đi chợ"}
                   </Button>
                   {plan.status === "active" && !pastPlan && <button type="button" className="vp-text-button" disabled={!!busy}
                     onClick={() => { setError(""); setStatusAction("cancelled"); }}>Dừng áp dụng</button>}
                 </div>
-                {statusAction && <Dialog title={statusAction === "active" ? "Dùng thực đơn này?" : "Dừng áp dụng thực đơn?"}
+                {statusAction && <Dialog title={statusAction === "active" ? "Áp dụng thực đơn này?" : "Dừng áp dụng thực đơn?"}
                   busy={!!busy} close={() => { setError(""); setStatusAction(null); }}>
                   <div className="vp-plan-dialog">
                     <p>{statusAction === "active"
-                      ? `Áp dụng từ ${formatPlanDate(plan.startDate)} đến ${formatPlanDate(plan.endDate)}. Thực đơn đang dùng sẽ ngừng áp dụng nếu trùng lịch.`
+                      ? `Áp dụng ${plan.startDate === plan.endDate
+                        ? `ngày ${formatPlanDate(plan.startDate)}`
+                        : `từ ${formatPlanDate(plan.startDate)} đến ${formatPlanDate(plan.endDate)}`}. Thực đơn đang dùng sẽ ngừng áp dụng nếu trùng lịch.`
                       : "Thực đơn vẫn nằm trong lịch sử. Nhật ký đã ghi được giữ lại."}</p>
                     {error && <Notice error>{error}</Notice>}
                     <Button disabled={!!busy} onClick={() => action(async () => {
@@ -810,11 +851,20 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                       rememberPlan(next);
                       setStatusAction(null);
                     }, statusAction === "active" ? "Đã kích hoạt thực đơn." : "Đã dừng áp dụng thực đơn.")}>
-                      {statusAction === "active" ? "Xác nhận dùng thực đơn" : "Xác nhận dừng áp dụng"}
+                      {statusAction === "active" ? "Xác nhận áp dụng" : "Xác nhận dừng áp dụng"}
                     </Button>
                   </div>
                 </Dialog>}
               </div>
+              {showDraftResume && savedDraft && (
+                <div className="vp-plan-resume">
+                  <span>Bản nháp ngày {formatPlanDate(savedDraft.startDate)}</span>
+                  <button type="button" className="vp-text-button" onClick={() => go("planner", savedDraft.id)}>
+                    Xem tiếp <ArrowRight size={16} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+              {warnings.map((warning, index) => <Notice key={index}>{warning}</Notice>)}
               {plan.days.length > 7 && (
                 <div className="vp-plan-calendar-label">
                   <span>Tuần {Math.floor(weekStart / 7) + 1} / {Math.ceil(plan.days.length / 7)}</span>
@@ -858,11 +908,11 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                       }}><Plus size={17} aria-hidden="true" /> Thêm món</button>}
                     </div>
                   </div>
-                  {day.date <= today && <DayTracking
+                  {trackingDate && <DayTracking
                     meals={trackedMeals}
                     resource={daily}
                     date={day.date}
-                    go={go}
+                    openJournal={() => go("user-nutrition", day.date, { planId: plan.id })}
                   />}
                   <details className="vp-plan-nutrition-details">
                     <summary>
@@ -884,14 +934,15 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                       const canLog = ready && !recorded && day.date <= today && ["active", "completed"].includes(plan.status);
                       const facts = recipeFacts.get(meal.recipeId);
                       return (
-                        <article className="vp-meal" key={meal.id} id={`plan-meal-${meal.id}`} data-recorded={recorded}>
+                        <article className="vp-meal" key={meal.id} id={`plan-meal-${meal.id}`} data-recorded={recorded}
+                          data-draft={isDraft && canEdit ? "true" : undefined}>
                           <PlanMealVisual meal={meal} />
                           <div className="vp-plan-meal-copy">
                             <span className="vp-plan-meal-time">{mealLabels[meal.mealType] || meal.mealType}</span>
-                            <h4><a href={`/article-detail?id=${encodeURIComponent(meal.recipeId)}`} onClick={(event) => {
+                            <h4><a href={`/article-detail?${new URLSearchParams({ id: meal.recipeId, planId: plan.id, date: day.date })}`} onClick={(event) => {
                               if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                               event.preventDefault();
-                              open(meal.recipeId);
+                              go("article-detail", meal.recipeId, { planId: plan.id, date: day.date });
                             }}>{meal.recipeTitle}</a></h4>
                             <div className="vp-plan-meal-values">
                               {meal.servings != null && <span>{amount(meal.servings)} khẩu phần</span>}
@@ -917,7 +968,8 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                             {canEdit && <button type="button" className="vp-icon"
                               disabled={!!busy} aria-label={`Tùy chọn ${meal.recipeTitle}`} title="Tùy chọn bữa ăn"
                               onClick={() => { setError(""); setItemEditor({ date: day.date, meal }); }}>
-                              <MoreHorizontal size={20} aria-hidden="true" />
+                              {isDraft ? <SlidersHorizontal size={18} aria-hidden="true" /> : <MoreHorizontal size={20} aria-hidden="true" />}
+                              {isDraft && <span className="vp-plan-edit-label">Chỉnh bữa</span>}
                             </button>}
                           </div>}
                         </article>
@@ -961,8 +1013,10 @@ export function Planner({ go, flash, open, history, create, hasProfile, scanId, 
                 >
                   {error && <Notice error>{error}</Notice>}
                   <p className="vp-shopping-summary">
-                    {boughtCount}/{shopItems.length} nguyên liệu đã mua
+                    {formatPlanDate(plan.startDate)}{plan.startDate !== plan.endDate && ` – ${formatPlanDate(plan.endDate)}`}
+                    {shopItems.length > 0 && ` · ${boughtCount}/${shopItems.length} nguyên liệu đã mua`}
                   </p>
+                  {shopItems.length === 0 && <p>Chưa có nguyên liệu trong danh sách đi chợ.</p>}
                   {shopItems.length > 0 && (
                     <progress
                       className="vp-shopping-progress"

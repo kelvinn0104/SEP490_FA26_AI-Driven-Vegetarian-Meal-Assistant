@@ -110,14 +110,14 @@ export function VeggieLauncher({ go, screen, user }) {
     };
   }, []);
 
-  const hideOnMobileForm = narrow && (typing || ["create-post", "create-video", "post-detail", "user-profile", "user-settings"].includes(screen));
+  const hideOnMobileForm = narrow && (typing || ["create-post", "create-video", "post-detail", "user-profile", "user-settings", "notifications"].includes(screen));
   const conversationOpen = conversation && !hideOnMobileForm;
   const conversationPlaced = placement != null;
 
   const inPlanner = ["planner", "create-plan", "create-mealplan", "meal-history"].includes(screen);
-  const showGreeting = !inPlanner
-    && !["user-nutrition", "article-detail", "notifications", "scan"].includes(screen)
-    && !(narrow && ["community", "videos", "video-detail", "user-posts"].includes(screen));
+  const showGreeting = !narrow
+    && !inPlanner
+    && !["user-nutrition", "article-detail", "notifications", "scan"].includes(screen);
   const inCommunity = ["community", "post-detail", "video-detail"].includes(screen);
   const inLibrary = ["discover", "article-detail", "user-collection"].includes(screen);
 

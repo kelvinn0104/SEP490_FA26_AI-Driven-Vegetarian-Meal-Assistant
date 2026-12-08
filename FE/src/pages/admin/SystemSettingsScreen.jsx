@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Download, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Download, Loader2, Plus, Trash2 } from 'lucide-react';
 import { settingsApi } from '../../api';
 import { exportToJson } from '../../utils/exportUtils';
 import {

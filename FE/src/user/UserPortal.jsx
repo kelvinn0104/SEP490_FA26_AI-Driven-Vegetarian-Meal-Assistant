@@ -265,7 +265,9 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
   let content;
   const routeParams = new URLSearchParams(routeSearch);
   const routeId = routeParams.get("id");
-  const numericId = /^[1-9]\d{0,9}$/.test(routeId ?? "") && Number(routeId) <= 2147483647 ? Number(routeId) : null;
+  const parseId = (value) => /^[1-9]\d{0,9}$/.test(value ?? "") && Number(value) <= 2147483647 ? Number(value) : null;
+  const numericId = parseId(routeId);
+  const returnPlanId = parseId(routeParams.get("planId"));
   const rawDate = routeParams.get("date");
   const routeDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate ?? "") ? rawDate : null;
   const ask = routeParams.get("ask");
@@ -310,6 +312,8 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
         go={go}
         user={user}
         flash={flash}
+        returnPlanId={returnPlanId}
+        returnDate={routeDate}
       />
     );
   else if (screen === "home" && user)
@@ -334,7 +338,6 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
         key={`${user?.id || user?.email}:${screen}:${routeSearch}`}
         go={go}
         flash={flash}
-        open={open}
         history={screen === "meal-history"}
         hasProfile={user?.hasHealthProfile}
         create={["create-plan", "create-mealplan"].includes(screen)}
@@ -360,7 +363,7 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
   else if (screen === "vegan-shops")
     content = <VeganShopsHub flash={flash} />;
   else if (screen === "user-profile")
-    content = <Profile flash={flash} go={go} />;
+    content = <Profile flash={flash} go={go} fromPlanner={routeParams.get("from") === "planner"} />;
   else if (screen === "user-settings") content = <Account user={user} go={go} />;
   else if (
     screen === "create-post" &&
@@ -408,7 +411,9 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
   else if (screen === "user-collection")
     content = <Collection open={open} flash={flash} go={go} />;
   else if (screen === "user-nutrition")
-    content = <Nutrition key={routeId} initialDate={/^\d{4}-\d{2}-\d{2}$/.test(routeId) ? routeId : undefined} go={go} flash={flash} />;
+    content = <Nutrition key={routeSearch} initialDate={/^\d{4}-\d{2}-\d{2}$/.test(routeId) ? routeId : undefined}
+      returnPlanId={returnPlanId}
+      go={go} flash={flash} />;
   else if (screen === "notifications") content = <Notifications key={routeId || "inbox"}
     selectedId={numericId} revision={notificationRevision} onChange={refreshNotifications} />;
   else

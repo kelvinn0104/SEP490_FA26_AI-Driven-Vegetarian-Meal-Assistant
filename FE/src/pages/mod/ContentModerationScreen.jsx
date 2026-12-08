@@ -11,7 +11,6 @@ import {
   ShieldAlert,
   Utensils,
   Video,
-  XCircle,
 } from 'lucide-react';
 import { moderationApi, recipesApi, recipeImageUrl } from '../../api';
 import { useAuth } from '../../context/AuthContext';
@@ -654,10 +653,10 @@ export const ContentModerationScreen = ({
                       </span>
                       <span className="min-w-0 flex-1 space-y-1">
                         <span className="block text-sm font-semibold leading-5 break-words">{item.title}</span>
-                        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-on-surface-variant">
-                          <span>{label}</span>
-                          {item.author && <span className="min-w-0 break-words">· {item.author}</span>}
-                          {item.submittedAt && <time className="whitespace-nowrap">· {item.submittedAt.split(' ')[0]}</time>}
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-on-surface-variant">
+                          <span className="font-medium text-on-surface/80">{label}</span>
+                          {item.author && <span className="min-w-0 break-words">{item.author}</span>}
+                          {item.submittedAt && <time className="whitespace-nowrap font-mono text-[11px]">{item.submittedAt.split(' ')[0]}</time>}
                           {viewMode === 'history' && item.decision && <StatusPill status={item.decision} />}
                         </span>
                       </span>
