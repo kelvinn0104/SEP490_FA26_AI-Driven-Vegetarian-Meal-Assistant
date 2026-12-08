@@ -336,3 +336,15 @@ export function emailChallenge(email, response, now = Date.now(), defaultCooldow
     resendAt: now + (Number.isFinite(cooldown) ? Math.max(0, cooldown) : defaultCooldown) * 1000,
   };
 }
+
+export function stripDuplicateHeading(content, title) {
+  const raw = String(content ?? '').trim();
+  const heading = fold(String(title ?? '').replace(/^#{1,6}\s+/, ''));
+  if (!raw || !heading) return raw;
+  const lines = raw.split(/\r?\n/);
+  const firstClean = fold(lines[0].replace(/^#{1,6}\s+/, '').replace(/^\*\*|\*\*$/g, ''));
+  if (firstClean && firstClean === heading) {
+    return lines.slice(1).join('\n').trim();
+  }
+  return raw;
+}

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Image, Linking, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { BackHandler, Image, Keyboard, Linking, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -135,8 +135,9 @@ export function VisionScanScreen({ navigation }) {
   useEffect(() => {
     let live = true;
     ImagePicker.getPendingResultAsync()
-      .then(pending => {
+      .then(raw => {
         if (!live) return;
+        const pending = Array.isArray(raw) ? raw[0] : raw;
         if (pending?.assets?.[0]) accept(pending.assets[0]);
         if (pending?.code) setError('Chưa khôi phục được ảnh đã chọn. Hãy chọn lại.');
       })
@@ -148,6 +149,7 @@ export function VisionScanScreen({ navigation }) {
 
   async function choose(camera) {
     if (picking.current || submitting.current) return;
+    Keyboard.dismiss();
     picking.current = true;
     setChoosing(true);
     setSourcesOpen(false);
@@ -164,7 +166,7 @@ export function VisionScanScreen({ navigation }) {
         }
       }
       const pick = camera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
-      const next = await pick({ mediaTypes: ['images'], quality: 0.85, allowsEditing: false });
+      const next = await pick({ mediaTypes: ['images'], quality: 0.82, allowsEditing: false });
       if (!next.canceled && next.assets?.[0]) accept(next.assets[0]);
     } catch {
       setError('Chưa mở được ảnh. Vui lòng thử lại.');

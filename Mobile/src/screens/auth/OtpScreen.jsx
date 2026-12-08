@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Keyboard, StyleSheet, Text, View } from 'react-native';
 import { RefreshCw } from 'lucide-react-native';
 import { useMutation } from '@tanstack/react-query';
 import { AuthLayout } from './AuthLayout';
@@ -58,6 +58,7 @@ export function OtpScreen({ route, navigation }) {
 
   function submit() {
     if (!email || busy || otp.length !== 6 || expiresIn === 0) return;
+    Keyboard.dismiss();
     resend.reset();
     verify.mutate();
   }

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { usePreventRemove } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { BookOpen, Clock3, Film, ImagePlus, Link2, Send, X } from 'lucide-react-native';
@@ -150,8 +150,9 @@ function Composer({ post, tool, navigation, setSubmitting }) {
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     let mounted = true;
-    ImagePicker.getPendingResultAsync().then(result => {
+    ImagePicker.getPendingResultAsync().then(raw => {
       if (!mounted) return;
+      const result = Array.isArray(raw) ? raw[0] : raw;
       if (result?.assets?.[0]) acceptMedia(result.assets[0]);
       if (result?.code) setFileError('Chưa khôi phục được tệp đã chọn. Hãy chọn lại.');
     }).catch(() => {});
@@ -160,12 +161,13 @@ function Composer({ post, tool, navigation, setSubmitting }) {
 
   async function pickAttachment() {
     if (openingPicker.current || busy) return;
+    Keyboard.dismiss();
     openingPicker.current = true;
     setChoosingMedia(true);
     setFileError('');
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images', 'videos'], allowsEditing: false, quality: 1,
+        mediaTypes: ['images', 'videos'], allowsEditing: false, quality: 0.82,
       });
       if (!result.canceled && result.assets?.[0]) acceptMedia(result.assets[0]);
     } catch {
@@ -279,6 +281,7 @@ function Composer({ post, tool, navigation, setSubmitting }) {
         disabled={busy || choosingMedia || (!content.trim() && !media.trim() && !attachment)}
         onPress={() => {
           if (submitLock.current) return;
+          Keyboard.dismiss();
           submitLock.current = true;
           mutation.mutate();
         }} />

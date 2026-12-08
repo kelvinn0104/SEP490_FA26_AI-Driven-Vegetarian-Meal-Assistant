@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { Bookmark, CalendarDays, ChevronDown, ChevronUp, LogOut, MessageCircle, UserRound } from 'lucide-react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -64,8 +64,25 @@ export function ProfileScreen({ navigation }) {
   const savedTotal = favorites.data ? totalCountOf(favorites.data, savedList) : '—';
   const postTotal = myPosts.data ? totalCountOf(myPosts.data, postList) : '—';
   const planTotal = plans.data ? totalCountOf(plans.data, planList) : '—';
+  const refreshing =
+    unread.isRefetching || favorites.isRefetching || myPosts.isRefetching || plans.isRefetching;
+  const refreshAll = () => {
+    if (!user) return;
+    unread.refetch();
+    favorites.refetch();
+    myPosts.refetch();
+    plans.refetch();
+  };
   return (
-    <Page title="Cá nhân" tab>
+    <Page
+      title="Cá nhân"
+      tab
+      refreshControl={
+        user ? (
+          <RefreshControl refreshing={refreshing} onRefresh={refreshAll} colors={[c.terracotta]} />
+        ) : undefined
+      }
+    >
       {!user ? (
           <GuestGate
             navigation={navigation}

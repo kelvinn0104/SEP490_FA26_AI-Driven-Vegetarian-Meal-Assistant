@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   ArrowUpRight,
   BookOpen,
@@ -28,7 +28,7 @@ import { Button } from '../../components/ui/Button';
 import { IconButton } from '../../components/ui/Header';
 import { Readable } from '../../components/ui/Readable';
 import { c, font, r, type } from '../../styles/theme';
-import { formatPostDate, isDemo, listOf } from '../../styles/content.mjs';
+import { formatPostDate, isDemo, listOf, stripDuplicateHeading } from '../../styles/content.mjs';
 import { PostMedia } from './PostMedia';
 import { postStatus } from './CommunityScreen';
 
@@ -127,6 +127,7 @@ export function PostDetailScreen({ route, navigation }) {
   const run = (type, extra = {}) => {
     if (!signedIn) return navigation.navigate('Login');
     if (writing.current) return;
+    if (['comment', 'edit-comment', 'report'].includes(type)) Keyboard.dismiss();
     writing.current = true;
     setFeedback('');
     action.mutate({ type, ...extra });
@@ -257,22 +258,32 @@ export function PostDetailScreen({ route, navigation }) {
                   </View>
                 </View>
               </View>
-              {post.content?.trim().split('\n')[0]?.slice(0, 200) !== post.title ? (
-                <Text accessibilityRole="header" style={ui.h2}>{post.title}</Text>
-              ) : null}
+              {(() => {
+                const rawBody = post.content || post.videoSummary || '';
+                const firstLine = rawBody.trim().split(/\r?\n/)[0] || '';
+                const truncatedTitle = firstLine.length > 200 && firstLine.slice(0, 200) === post.title;
+                const body = truncatedTitle ? rawBody : stripDuplicateHeading(rawBody, post.title);
+                return (
+                  <>
+                    {post.title && !truncatedTitle ? (
+                      <Text accessibilityRole="header" style={ui.h2}>{post.title}</Text>
+                    ) : null}
 
-              {!published ? (
-                <Notice warning>
-                  {postStatus(post)}
-                  {post.moderation?.note ? '\n' + post.moderation.note : ''}
-                </Notice>
-              ) : null}
+                    {!published ? (
+                      <Notice warning>
+                        {postStatus(post)}
+                        {post.moderation?.note ? '\n' + post.moderation.note : ''}
+                      </Notice>
+                    ) : null}
 
-              {post.content || post.videoSummary ? (
-                <View style={s.articleBody}>
-                  <Readable content={post.content || post.videoSummary} />
-                </View>
-              ) : null}
+                    {body ? (
+                      <View style={s.articleBody}>
+                        <Readable content={body} />
+                      </View>
+                    ) : null}
+                  </>
+                );
+              })()}
 
               <PostMedia key={post.mediaUrl} value={post.mediaUrl} video={post.postType === 'video'} />
 
@@ -528,6 +539,7 @@ const s = StyleSheet.create({
     maxHeight: 110,
     color: c.ink,
     paddingVertical: 6,
+    textAlignVertical: 'center',
     includeFontPadding: false,
     outlineStyle: 'none',
   },

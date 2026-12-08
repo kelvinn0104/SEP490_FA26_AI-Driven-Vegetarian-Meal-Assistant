@@ -22,7 +22,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Chip,
   Empty,
-  FormScroll,
   Frame,
   Notice,
   QueryState,
@@ -226,10 +225,10 @@ export function HomeScreen({ navigation }) {
       }
     >
       <FlatList
+        keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[ui.content, { gap: 10 }]}
-        renderScrollComponent={props => <FormScroll {...props} />}
         data={results}
         initialNumToRender={8}
         keyExtractor={item => String(item.id)}

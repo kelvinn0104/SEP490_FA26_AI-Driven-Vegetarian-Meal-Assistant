@@ -21,6 +21,7 @@ import {
   planDisplayStatus,
   planQuestion,
   sortRecipes,
+  stripDuplicateHeading,
   today,
   validDate,
 } from '../src/styles/content.mjs';
@@ -169,4 +170,19 @@ test('OTP ưu tiên hạn từ máy chủ, giữ thời gian chờ bằng 0 và 
   assert.deepEqual(emailChallenge('input@sample.test', { expiresInSeconds: 0 }, now), {
     email: 'input@sample.test', expiresAt: now, resendAt: now + 60_000,
   });
+});
+
+test('loại bỏ tiêu đề markdown trùng lặp ở đầu nội dung bài viết', () => {
+  assert.equal(
+    stripDuplicateHeading('# Đậu hũ kho nấm\n\nMón chay đậm đà.', 'Đậu hũ kho nấm'),
+    'Món chay đậm đà.'
+  );
+  assert.equal(
+    stripDuplicateHeading('## **Canh chua chay**\nNấu với thơm và cà chua.', 'Canh chua chay'),
+    'Nấu với thơm và cà chua.'
+  );
+  assert.equal(
+    stripDuplicateHeading('Nội dung mở đầu bình thường.', 'Tiêu đề khác'),
+    'Nội dung mở đầu bình thường.'
+  );
 });

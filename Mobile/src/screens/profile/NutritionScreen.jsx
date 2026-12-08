@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, Keyboard, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Flame, Footprints, Pencil } from 'lucide-react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { mealPlanService } from '../../api/services/mealPlanService';
@@ -53,6 +53,7 @@ export function NutritionScreen({ route, navigation }) {
   };
 
   const openPicker = () => {
+    Keyboard.dismiss();
     const base = validDate(date) ? date : currentToday;
     setY(Number(base.slice(0, 4)));
     setM(Number(base.slice(5, 7)));
@@ -205,6 +206,7 @@ function Diary({ date, data }) {
   const [showMicros, setShowMicros] = useState(false);
   const [steps, setSteps] = useState(data.steps == null ? '' : String(data.steps));
   const [burned, setBurned] = useState(data.kcalBurned == null ? '' : String(data.kcalBurned));
+  const burnedRef = useRef(null);
   const [saved, setSaved] = useState('');
   const [logEditor, setLogEditor] = useState(null);
   const [portion, setPortion] = useState('');
@@ -347,12 +349,22 @@ function Diary({ date, data }) {
                     <View style={ui.card}>
                       <SectionHeader title="Sửa bữa đã ghi" detail={logEditor.recipeTitle} />
                       <Field label="Khẩu phần đã ăn" placeholder="0,25–10" value={portion}
-                        onChangeText={setPortion} inputMode="decimal" editable={!action.isPending} />
+                        onChangeText={setPortion} inputMode="decimal" returnKeyType="done"
+                        onSubmitEditing={() => {
+                          if (!action.isPending && validPortion && amount !== Number(logEditor.servings)) {
+                            Keyboard.dismiss();
+                            action.mutate({ id: logEditor.id, servings: amount });
+                          }
+                        }}
+                        editable={!action.isPending} />
                       <Text style={ui.small}>Từ 0,25 đến 10 phần.</Text>
                       <Notice error>{action.error?.message}</Notice>
                       <Button title="Lưu khẩu phần" loading={action.isPending && action.variables?.servings != null}
                         disabled={action.isPending || !validPortion || amount === Number(logEditor.servings)}
-                        onPress={() => action.mutate({ id: logEditor.id, servings: amount })} />
+                        onPress={() => {
+                          Keyboard.dismiss();
+                          action.mutate({ id: logEditor.id, servings: amount });
+                        }} />
                       <Button title="Đóng" variant="outline" disabled={action.isPending}
                         onPress={() => { action.reset(); setLogEditor(null); }} />
                       <Button title="Bỏ ghi nhận" variant="danger" disabled={action.isPending}
@@ -401,6 +413,9 @@ function Diary({ date, data }) {
             <Field
               label="Số bước chân"
               inputMode="numeric"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => burnedRef.current?.focus()}
               placeholder="0"
               value={steps}
               onChangeText={setSteps}
@@ -409,8 +424,16 @@ function Diary({ date, data }) {
           </View>
           <View style={ui.fill}>
             <Field
+              ref={burnedRef}
               label="Tiêu hao (kcal)"
               inputMode="decimal"
+              returnKeyType="done"
+              onSubmitEditing={() => {
+                if (!action.isPending) {
+                  Keyboard.dismiss();
+                  action.mutate({});
+                }
+              }}
               placeholder="0"
               value={burned}
               onChangeText={setBurned}
@@ -422,7 +445,10 @@ function Diary({ date, data }) {
           title="Lưu vận động"
           loading={action.isPending && !action.variables?.id}
           disabled={action.isPending}
-          onPress={() => action.mutate({})}
+          onPress={() => {
+            Keyboard.dismiss();
+            action.mutate({});
+          }}
         />
       </View>
     </>

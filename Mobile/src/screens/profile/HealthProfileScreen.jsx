@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { BackHandler, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { Check, Square, SquareCheck } from 'lucide-react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { healthProfileService } from '../../api/services/healthProfileService';
@@ -47,6 +48,8 @@ const allergyLabel = allergy =>
   allergy.nameVi || allergenLabels[allergy.name?.trim().toLowerCase()] || allergy.name;
 
 export function HealthProfileScreen({ navigation }) {
+  const [step, setStep] = useState(1);
+  const [saving, setSaving] = useState(false);
   const profile = useQuery({
     queryKey: ['profile'],
     queryFn: ({ signal }) => healthProfileService.getProfile(signal),
@@ -56,17 +59,48 @@ export function HealthProfileScreen({ navigation }) {
     queryFn: ({ signal }) => healthProfileService.getAllergens(signal),
   });
 
+  const handleBack = useCallback(() => {
+    if (saving) return;
+    Keyboard.dismiss();
+    if (step === 2) {
+      setStep(1);
+      return;
+    }
+    navigation.goBack();
+  }, [navigation, saving, step]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (step !== 2) return;
+      const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (!saving) {
+          Keyboard.dismiss();
+          setStep(1);
+        }
+        return true;
+      });
+      return () => listener.remove();
+    }, [saving, step])
+  );
+
   return (
-    <Page title="Hồ sơ sức khỏe" back={navigation.goBack} keyboard>
+    <Page title="Hồ sơ sức khỏe" back={handleBack} keyboard>
       <Text style={ui.small}>Dùng để tính khẩu phần và lọc nguyên liệu gây dị ứng.</Text>
       <QueryState query={profile} skeletonCount={2}>
-        <ProfileForm profile={profile.data} allergies={allergies} navigation={navigation} />
+        <ProfileForm
+          profile={profile.data}
+          allergies={allergies}
+          navigation={navigation}
+          step={step}
+          setStep={setStep}
+          onSavingChange={setSaving}
+        />
       </QueryState>
     </Page>
   );
 }
 
-function ProfileForm({ profile, allergies, navigation }) {
+function ProfileForm({ profile, allergies, navigation, step, setStep, onSavingChange }) {
   const [form, setForm] = useState(() => ({
     gender: profile?.gender || '',
     dateOfBirth: profile?.dateOfBirth || '',
@@ -77,11 +111,11 @@ function ProfileForm({ profile, allergies, navigation }) {
     allergyIds: (profile?.allergies || []).map(item => item.id),
   }));
   const [none, setNone] = useState(!!profile && !profile.allergies?.length);
-  const [step, setStep] = useState(1);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [saved, setSaved] = useState(null);
   const [allergiesChanged, setAllergiesChanged] = useState(false);
+  const weightRef = useRef(null);
 
   const client = useQueryClient();
   const updateUser = useAuthStore(state => state.updateUser);
@@ -101,6 +135,8 @@ function ProfileForm({ profile, allergies, navigation }) {
         weightKg: measurement(form.weightKg),
       });
     },
+    onMutate: () => onSavingChange?.(true),
+    onSettled: () => onSavingChange?.(false),
     onSuccess: data => {
       if (!data?.id) throw new Error('Chưa xác nhận được hồ sơ đã lưu.');
       client.setQueryData(['profile'], data);
@@ -108,11 +144,13 @@ function ProfileForm({ profile, allergies, navigation }) {
       const before = (profile?.allergies || []).map(item => item.id);
       setAllergiesChanged(form.allergyIds.length !== before.length || form.allergyIds.some(id => !before.includes(id)));
       updateUser({ hasHealthProfile: true });
+      setStep(1);
       setSaved(data);
     },
   });
 
   const next = () => {
+    Keyboard.dismiss();
     const current = today();
     const dob = form.dateOfBirth.trim();
     const age =
@@ -217,6 +255,9 @@ function ProfileForm({ profile, allergies, navigation }) {
                     <Field
                       label="Chiều cao (cm)"
                       inputMode="decimal"
+                      returnKeyType="next"
+                      submitBehavior="submit"
+                      onSubmitEditing={() => weightRef.current?.focus()}
                       placeholder="165"
                       value={form.heightCm}
                       onChangeText={value => change('heightCm', value)}
@@ -224,8 +265,11 @@ function ProfileForm({ profile, allergies, navigation }) {
                   </View>
                   <View style={ui.fill}>
                     <Field
+                      ref={weightRef}
                       label="Cân nặng (kg)"
                       inputMode="decimal"
+                      returnKeyType="done"
+                      onSubmitEditing={next}
                       placeholder="56"
                       value={form.weightKg}
                       onChangeText={value => change('weightKg', value)}
@@ -321,13 +365,17 @@ function ProfileForm({ profile, allergies, navigation }) {
                   title="Lưu hồ sơ sức khỏe"
                   loading={mutation.isPending}
                   disabled={allergies.isPending || allergies.isError}
-                  onPress={() => mutation.mutate()}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    mutation.mutate();
+                  }}
                 />
                 <Button
                   title="Quay lại chỉ số"
                   variant="outline"
                   disabled={mutation.isPending}
                   onPress={() => {
+                    Keyboard.dismiss();
                     mutation.reset();
                     setStep(1);
                   }}

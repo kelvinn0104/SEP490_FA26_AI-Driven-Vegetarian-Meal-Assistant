@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Pressable } from 'react-native';
+import { Keyboard, Pressable } from 'react-native';
 import { Eye, EyeOff } from 'lucide-react-native';
 import { useMutation } from '@tanstack/react-query';
 import { AuthLayout } from './AuthLayout';
@@ -37,6 +37,7 @@ export function RegisterScreen({ navigation }) {
 
   function submit() {
     if (canSubmit && !mutation.isPending) {
+      Keyboard.dismiss();
       mutation.mutate({ email: address, password, name: name.trim() });
     }
   }
@@ -54,6 +55,7 @@ export function RegisterScreen({ navigation }) {
         placeholder="Ví dụ: Minh Khang"
         autoComplete="name"
         returnKeyType="next"
+        submitBehavior="submit"
         onSubmitEditing={() => emailRef.current?.focus()}
         maxLength={100}
         value={name}
@@ -66,6 +68,7 @@ export function RegisterScreen({ navigation }) {
         autoComplete="email"
         autoCorrect={false}
         returnKeyType="next"
+        submitBehavior="submit"
         onSubmitEditing={() => passwordRef.current?.focus()}
         autoCapitalize="none"
         keyboardType="email-address"
@@ -78,6 +81,7 @@ export function RegisterScreen({ navigation }) {
         ref={passwordRef}
         autoCapitalize="none"
         returnKeyType="next"
+        submitBehavior="submit"
         onSubmitEditing={() => confirmRef.current?.focus()}
         autoComplete="new-password"
         secureTextEntry={!showPwd}

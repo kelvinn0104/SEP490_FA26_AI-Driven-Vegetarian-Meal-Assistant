@@ -145,6 +145,16 @@ function Chat({ navigation, route }) {
     return () => listener.remove();
   }, [history, focused]);
 
+  useEffect(() => {
+    if (!focused || history) return;
+    const sub = Keyboard.addListener('keyboardDidShow', () => {
+      if (atBottom.current) {
+        setTimeout(() => list.current?.scrollToEnd({ animated: true }), 40);
+      }
+    });
+    return () => sub.remove();
+  }, [focused, history]);
+
   const send = useMutation({
     mutationFn: async ({ text, original, scan, id, linkedPlan }) => {
       if (!id) {
@@ -757,6 +767,7 @@ const s = StyleSheet.create({
     color: c.ink,
     paddingVertical: 9,
     maxHeight: 106,
+    textAlignVertical: 'center',
     includeFontPadding: false,
     outlineStyle: 'none',
   },

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Eye, EyeOff, MailCheck } from 'lucide-react-native';
 import { useMutation } from '@tanstack/react-query';
 import { AuthLayout } from './AuthLayout';
@@ -54,6 +54,7 @@ export function LoginScreen({ navigation, route }) {
         autoComplete="email"
         autoCorrect={false}
         returnKeyType="next"
+        submitBehavior="submit"
         onSubmitEditing={() => passwordRef.current?.focus()}
         autoCapitalize="none"
         keyboardType="email-address"
@@ -68,7 +69,12 @@ export function LoginScreen({ navigation, route }) {
         autoComplete="current-password"
         autoCapitalize="none"
         returnKeyType="go"
-        onSubmitEditing={() => { if (canSubmit && !mutation.isPending) mutation.mutate(); }}
+        onSubmitEditing={() => {
+          if (canSubmit && !mutation.isPending) {
+            Keyboard.dismiss();
+            mutation.mutate();
+          }
+        }}
         secureTextEntry={!showPwd}
         editable={!mutation.isPending}
         value={password}
@@ -92,7 +98,10 @@ export function LoginScreen({ navigation, route }) {
         title="Đăng nhập"
         loading={mutation.isPending}
         disabled={!canSubmit}
-        onPress={() => mutation.mutate()}
+        onPress={() => {
+          Keyboard.dismiss();
+          mutation.mutate();
+        }}
       />
       <View style={s.links}>
         {[

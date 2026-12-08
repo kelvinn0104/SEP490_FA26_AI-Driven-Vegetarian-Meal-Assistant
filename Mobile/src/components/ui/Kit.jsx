@@ -10,6 +10,7 @@ import {
   StyleSheet,
   Animated,
   Image,
+  Keyboard,
   Modal,
 } from 'react-native';
 import { KeyboardAvoidingView, KeyboardAwareScrollView } from 'react-native-keyboard-controller';
@@ -144,7 +145,10 @@ export function SearchBar({
         placeholderTextColor={c.subtle}
         value={value}
         onChangeText={onChangeText}
-        onSubmitEditing={onSubmit}
+        onSubmitEditing={event => {
+          onSubmit?.(event);
+          Keyboard.dismiss();
+        }}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         selectionColor={c.terracotta}
@@ -383,8 +387,16 @@ export function DateField({
     return arr;
   }, [minYear, maxYear]);
 
+  const scrollWheels = () => {
+    const yrIdx = Math.max(0, years.indexOf(y));
+    dayRef.current?.scrollTo({ y: Math.max(0, (safeDay - 2) * 44), animated: false });
+    monthRef.current?.scrollTo({ y: Math.max(0, (m - 2) * 44), animated: false });
+    yearRef.current?.scrollTo({ y: Math.max(0, (yrIdx - 2) * 44), animated: false });
+  };
+
   const openModal = () => {
     if (disabled) return;
+    Keyboard.dismiss();
     const base = validDate(value) ? value : '2000-06-15';
     const nextY = Number(base.slice(0, 4));
     const nextM = Number(base.slice(5, 7));
@@ -393,12 +405,6 @@ export function DateField({
     setM(nextM);
     setD(nextD);
     setOpen(true);
-    setTimeout(() => {
-      const yrIdx = Math.max(0, years.indexOf(nextY));
-      dayRef.current?.scrollTo({ y: Math.max(0, (nextD - 3) * 38), animated: false });
-      monthRef.current?.scrollTo({ y: Math.max(0, (nextM - 3) * 38), animated: false });
-      yearRef.current?.scrollTo({ y: Math.max(0, (yrIdx - 2) * 38), animated: false });
-    }, 60);
   };
 
   const formattedDisplay = validDate(value)
@@ -419,83 +425,81 @@ export function DateField({
         <CalendarDays size={18} color={c.muted} strokeWidth={1.8} />
       </Pressable>
 
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={ui.modalBackdrop} onPress={() => setOpen(false)}>
-          <Pressable style={ui.modalSheet} onPress={() => {}}>
-            <View style={ui.between}>
-              <Text style={ui.h2}>{label || 'Chọn ngày'}</Text>
-              <Pressable hitSlop={8} onPress={() => setOpen(false)}>
-                <X size={20} color={c.muted} />
-              </Pressable>
-            </View>
+      <Sheet title={label || 'Chọn ngày'} visible={open} close={() => setOpen(false)} onShow={scrollWheels}>
+        <View style={ui.pickerCols}>
+          {/* Day Column */}
+          <View style={ui.pickerCol}>
+            <Text style={ui.small}>Ngày</Text>
+            <ScrollView ref={dayRef} style={ui.pickerScroll} showsVerticalScrollIndicator={false} nestedScrollEnabled>
+              {Array.from({ length: daysInMonth }, (_, i) => i + 1).map(dayNum => (
+                <Pressable
+                  key={dayNum}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: safeDay === dayNum }}
+                  accessibilityLabel={`Ngày ${dayNum}`}
+                  onPress={() => setD(dayNum)}
+                  style={[ui.pickerOption, safeDay === dayNum && ui.pickerOptionActive]}
+                >
+                  <Text style={[ui.pickerOptionText, safeDay === dayNum && ui.pickerOptionTextActive]}>
+                    {String(dayNum).padStart(2, '0')}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
 
-            <View style={ui.pickerCols}>
-              {/* Day Column */}
-              <View style={ui.pickerCol}>
-                <Text style={ui.small}>Ngày</Text>
-                <ScrollView ref={dayRef} style={ui.pickerScroll} showsVerticalScrollIndicator={false}>
-                  {Array.from({ length: daysInMonth }, (_, i) => i + 1).map(dayNum => (
-                    <Pressable
-                      key={dayNum}
-                      onPress={() => setD(dayNum)}
-                      style={[ui.pickerOption, safeDay === dayNum && ui.pickerOptionActive]}
-                    >
-                      <Text style={[ui.pickerOptionText, safeDay === dayNum && ui.pickerOptionTextActive]}>
-                        {String(dayNum).padStart(2, '0')}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              </View>
+          {/* Month Column */}
+          <View style={ui.pickerCol}>
+            <Text style={ui.small}>Tháng</Text>
+            <ScrollView ref={monthRef} style={ui.pickerScroll} showsVerticalScrollIndicator={false} nestedScrollEnabled>
+              {Array.from({ length: 12 }, (_, i) => i + 1).map(monthNum => (
+                <Pressable
+                  key={monthNum}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: m === monthNum }}
+                  accessibilityLabel={`Tháng ${monthNum}`}
+                  onPress={() => setM(monthNum)}
+                  style={[ui.pickerOption, m === monthNum && ui.pickerOptionActive]}
+                >
+                  <Text style={[ui.pickerOptionText, m === monthNum && ui.pickerOptionTextActive]}>
+                    Thg {monthNum}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
 
-              {/* Month Column */}
-              <View style={ui.pickerCol}>
-                <Text style={ui.small}>Tháng</Text>
-                <ScrollView ref={monthRef} style={ui.pickerScroll} showsVerticalScrollIndicator={false}>
-                  {Array.from({ length: 12 }, (_, i) => i + 1).map(monthNum => (
-                    <Pressable
-                      key={monthNum}
-                      onPress={() => setM(monthNum)}
-                      style={[ui.pickerOption, m === monthNum && ui.pickerOptionActive]}
-                    >
-                      <Text style={[ui.pickerOptionText, m === monthNum && ui.pickerOptionTextActive]}>
-                        Thg {monthNum}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              </View>
+          {/* Year Column */}
+          <View style={ui.pickerCol}>
+            <Text style={ui.small}>Năm</Text>
+            <ScrollView ref={yearRef} style={ui.pickerScroll} showsVerticalScrollIndicator={false} nestedScrollEnabled>
+              {years.map(yr => (
+                <Pressable
+                  key={yr}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: y === yr }}
+                  accessibilityLabel={`Năm ${yr}`}
+                  onPress={() => setY(yr)}
+                  style={[ui.pickerOption, y === yr && ui.pickerOptionActive]}
+                >
+                  <Text style={[ui.pickerOptionText, y === yr && ui.pickerOptionTextActive]}>
+                    {yr}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
 
-              {/* Year Column */}
-              <View style={ui.pickerCol}>
-                <Text style={ui.small}>Năm</Text>
-                <ScrollView ref={yearRef} style={ui.pickerScroll} showsVerticalScrollIndicator={false}>
-                  {years.map(yr => (
-                    <Pressable
-                      key={yr}
-                      onPress={() => setY(yr)}
-                      style={[ui.pickerOption, y === yr && ui.pickerOptionActive]}
-                    >
-                      <Text style={[ui.pickerOptionText, y === yr && ui.pickerOptionTextActive]}>
-                        {yr}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              </View>
-            </View>
-
-            <Button
-              title={`Chọn ${String(safeDay).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`}
-              onPress={() => {
-                const next = `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
-                onChange(next);
-                setOpen(false);
-              }}
-            />
-          </Pressable>
-        </Pressable>
-      </Modal>
+        <Button
+          title={`Chọn ${String(safeDay).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`}
+          onPress={() => {
+            const next = `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
+            onChange(next);
+            setOpen(false);
+          }}
+        />
+      </Sheet>
     </View>
   );
 }
@@ -558,7 +562,7 @@ export function RowLink({ label, detail, onPress, rightText, border = true }) {
 export function Avatar({ name, uri, size = 44, tone = 'paper' }) {
   const [failed, setFailed] = useState(false);
   const resolved = imgUrl(uri);
-  const isGeneratedAvatar = resolved && /ui-avatars\.com/i.test(resolved);
+  const isGeneratedAvatar = resolved && /(ui-avatars\.com|dicebear\.com)/i.test(resolved);
   if (resolved && !isGeneratedAvatar && !failed) {
     return (
       <Image
@@ -898,8 +902,10 @@ export const ui = StyleSheet.create({
     borderColor: c.lineStrong,
   },
   pickerOption: {
-    paddingVertical: 10,
+    minHeight: 44,
+    paddingVertical: 6,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   pickerOptionActive: {
     backgroundColor: c.ink,
