@@ -195,12 +195,12 @@ function PlanMealVisual({ meal }) {
 function PlanItemDialog({ plan, date, meal, busy, error, close, swap, askAbout, save, remove }) {
   const [planDate, setDate] = useState(date);
   const [mealType, setMealType] = useState(meal?.mealType ?? "lunch");
-  const [servings, setServings] = useState(meal?.servings ?? 1);
   const [recipe, setRecipe] = useState(null);
   const [search, setSearch] = useState("");
   const [lookup, setLookup] = useState(() =>
     meal ? null : { path: "/recipes/paged?page=1&pageSize=6" },
   );
+  const [swapReason, setSwapReason] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
   const recipes = useResource((signal) => lookup
     ? request(lookup.path, undefined, undefined, signal)
@@ -232,7 +232,7 @@ function PlanItemDialog({ plan, date, meal, busy, error, close, swap, askAbout, 
           {matches.map((item) => (
             <button type="button" key={item.numericId} aria-pressed={recipe?.numericId === item.numericId}
               onClick={() => setRecipe(item)}>
-              <strong>{item.title}</strong><small>{amount(item.kcalPerServing)} kcal / phần</small>
+              <strong>{item.title}</strong><small>{amount(item.kcalPerServing)} kcal / người</small>
             </button>
           ))}
         </div>
@@ -251,20 +251,17 @@ function PlanItemDialog({ plan, date, meal, busy, error, close, swap, askAbout, 
       {locked ? <p>Đã ghi bữa. Bạn có thể chỉnh trong Nhật ký.</p> : (
         <form onSubmit={(event) => {
           event.preventDefault();
-          save({ planDate, mealType, servings: Number(servings), ...(recipe && { recipeId: recipe.numericId }) });
+          save({ planDate, mealType, ...(recipe && { recipeId: recipe.numericId }) });
         }}>
           <fieldset className="vp-plan-item-fields" disabled={!!busy}>
-            <div className="vp-plan-date-fields">
+            <div>
               <label>Bữa
                 <select value={mealType} onChange={(event) => setMealType(event.target.value)}>
                   {meal?.mealType === "snack" && <option value="snack" disabled>{mealLabels.snack}</option>}
                   {mainMeals.map((key) => <option key={key} value={key}>{mealLabels[key]}</option>)}
                 </select>
               </label>
-              <label>Khẩu phần
-                <input type="number" min=".25" max="5" step=".25" required value={servings}
-                  onChange={(event) => setServings(event.target.value)} />
-              </label>
+              <small>Thực đơn dành cho 1 người. Hệ thống tự điều chỉnh lượng ăn theo mục tiêu năng lượng.</small>
             </div>
             {meal ? <details>
               <summary>Đổi ngày hoặc món</summary>
@@ -282,8 +279,12 @@ function PlanItemDialog({ plan, date, meal, busy, error, close, swap, askAbout, 
           </fieldset>
         </form>
       )}
+      {meal && !locked && <label>Muốn đổi sang món gì? (tùy chọn)
+        <input maxLength={300} value={swapReason} disabled={!!busy} onChange={event => setSwapReason(event.target.value)}
+          placeholder="Ví dụ: món khô dễ mang đi làm" />
+      </label>}
       {meal && !locked && <div className="vp-actions">
-        <Button type="button" secondary disabled={!!busy} onClick={() => swap(meal)}>
+        <Button type="button" secondary disabled={!!busy} onClick={() => swap(meal, swapReason.trim())}>
           <RefreshCw size={17} aria-hidden="true" /> Veggie chọn món khác
         </Button>
         <button type="button" className="vp-text-button" disabled={!!busy} onClick={() => setConfirmRemove(!confirmRemove)}>
@@ -314,6 +315,7 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
   };
   const rememberPlan = (next) => {
     setGenerated(next);
+    setPlanSelection(null);
     if (!next?.id || !selectionKey) return;
     try {
       if (next.status === "draft") localStorage.setItem(selectionKey, String(next.id));
@@ -517,7 +519,7 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
           );
         showNewPlan.current = true;
         rememberPlan(next);
-        setPlanSelection(result.selection ? { ...result.selection, planId: next.id } : null);
+        setPlanSelection({ ...result.selection, planId: next.id, explanation: result.aiNotes });
         setEditing(false);
         setWarnings(result.validationWarnings || []);
         setShopping(null);
@@ -527,12 +529,12 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
       { kind: hasProfile === true ? "generate" : "profile" },
     );
   };
-  const swap = (meal) =>
+  const swap = (meal, reason) =>
     action(
       async () => {
         const result = await request(
           `/meal-plans/ai/${plan.id}/items/${meal.id}/swap`,
-          { reason: "Tôi muốn đổi món khác phù hợp với hồ sơ và dị ứng." },
+          reason ? { reason } : {},
         );
         const next =
           result?.plan ||
@@ -540,6 +542,7 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
         if (!next?.days?.length)
           throw new Error("Chưa xác nhận được thực đơn sau khi đổi món.");
         rememberPlan(next);
+        setWarnings(result.validationWarnings || []);
         setItemEditor(null);
       },
       "Đã đổi món.",
@@ -730,7 +733,7 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
                   </div>
                 </div>
                 <details className="vp-plan-preferences">
-                  <summary>Mục tiêu và sở thích</summary>
+                  <summary>Mục tiêu sức khỏe</summary>
                   <label>Mục tiêu
                     <select value={goal} onChange={(event) => setGoal(event.target.value)}>
                       <option value="">Theo hồ sơ sức khỏe</option>
@@ -739,14 +742,15 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
                       <option value="gain">Tăng cân</option>
                     </select>
                   </label>
-                  <label>Sở thích
-                    <textarea maxLength={500} rows={2} value={note} onChange={(event) => setNote(event.target.value)}
-                      placeholder="Ví dụ: món Việt, ít cay…" />
-                  </label>
                 </details>
+                <label>Yêu cầu riêng (tùy chọn)
+                  <textarea maxLength={500} rows={2} value={note} onChange={(event) => setNote(event.target.value)}
+                    placeholder="Sáng ăn nhẹ, trưa mang đi làm, tối muốn món nước." />
+                  <small>Veggie dùng AI để chọn món theo lời bạn dặn. Để trống nếu chỉ cần xếp theo hồ sơ.</small>
+                </label>
               </div>}
               <div className="vp-plan-form-actions">
-                <p>Veggie lưu bản nháp để bạn xem và chỉnh món trước khi áp dụng.</p>
+                <p>Veggie lập thực đơn cho 1 người. Bạn có thể đổi món trong bản nháp.</p>
                 <Button disabled={!!busy}>
                   {busy?.kind === "profile"
                     ? "Đang kiểm tra hồ sơ…"
@@ -793,7 +797,7 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
                     {formatPlanDate(plan.startDate)}
                     {plan.startDate !== plan.endDate && ` – ${formatPlanDate(plan.endDate)}`}
                   </h2>
-                  {isDraft && !pastPlan && <p>Chỉnh món và khẩu phần trước khi áp dụng.</p>}
+                  {isDraft && !pastPlan && <p>Thực đơn cho 1 người. Bạn có thể đổi món trước khi áp dụng.</p>}
                   {isActive && plan.startDate > today && <p>Chuẩn bị nguyên liệu trước ngày bắt đầu.</p>}
                 </div>
                 <div className="vp-actions">
@@ -863,6 +867,12 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
                     Xem tiếp <ArrowRight size={16} aria-hidden="true" />
                   </button>
                 </div>
+              )}
+              {planSelection?.planId === plan.id && planSelection.explanation && (
+                <details className="vp-plan-preferences">
+                  <summary>Vì sao Veggie chọn những món này?</summary>
+                  <p>{planSelection.explanation}</p>
+                </details>
               )}
               {warnings.map((warning, index) => <Notice key={index}>{warning}</Notice>)}
               {plan.days.length > 7 && (
@@ -939,13 +949,13 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
                           <PlanMealVisual meal={meal} />
                           <div className="vp-plan-meal-copy">
                             <span className="vp-plan-meal-time">{mealLabels[meal.mealType] || meal.mealType}</span>
-                            <h4><a href={`/article-detail?${new URLSearchParams({ id: meal.recipeId, planId: plan.id, date: day.date })}`} onClick={(event) => {
+                            <h4><a href={`/article-detail?${new URLSearchParams({ id: meal.recipeId, planId: plan.id, date: day.date, scale: meal.servings ?? 1 })}`} onClick={(event) => {
                               if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                               event.preventDefault();
-                              go("article-detail", meal.recipeId, { planId: plan.id, date: day.date });
+                              go("article-detail", meal.recipeId, { planId: plan.id, date: day.date, scale: meal.servings ?? 1 });
                             }}>{meal.recipeTitle}</a></h4>
                             <div className="vp-plan-meal-values">
-                              {meal.servings != null && <span>{amount(meal.servings)} khẩu phần</span>}
+                              <span>1 người</span>
                               {meal.nutrition?.kcal != null && <span>{amount(meal.nutrition.kcal)} kcal</span>}
                             </div>
                             {facts && <div className="vp-plan-recipe-facts">

@@ -142,7 +142,7 @@ CREATE TEMP TABLE catalog_recipe (
 INSERT INTO catalog_recipe VALUES
     ('Cháo yến mạch chuối quế', 'Breakfast', 2, '{"oat":90,"banana":180,"soyalt":320,"water":160,"cinnamon":1,"chia":10}', '1. Đun yến mạch với sữa đậu nành và nước 5 phút, khuấy từ đáy.
 2. Dằm một nửa chuối vào cháo khi bắc xuống.
-3. Chia hai bát, xếp chuối còn lại rồi rắc quế và hạt chia.'),
+3. Múc ra bát, xếp chuối còn lại rồi rắc quế và hạt chia.'),
     ('Bánh mì bơ nghiền chanh mè', 'Breakfast', 2, '{"bread":140,"avocado":180,"lime":18,"sesame":10,"salt":1}', '1. Nướng bánh mì đến khi hai mặt giòn.
 2. Dằm bơ, trộn nước cốt chanh và muối.
 3. Phết bơ lên bánh ngay trước khi ăn, rắc mè rang.'),
@@ -187,7 +187,7 @@ INSERT INTO catalog_recipe VALUES
 3. Trộn cà chua xắt nhỏ với húng quế và dầu còn lại, múc lên ngay trước khi dùng.'),
     ('Bún nước gừng cải thìa đậu nành non', 'Breakfast', 2, '{"bun":280,"edamame":160,"bok":160,"ginger":14,"water":700,"soysauce":18}', '1. Đun gừng thái lát trong nước 10 phút, thêm nước tương.
 2. Luộc cải thìa trong nước dùng rồi cho đậu nành non đã luộc vào hâm nóng.
-3. Trụng bún, chia hai bát và chan nước dùng đang nóng.'),
+3. Trụng bún, cho vào bát và chan nước dùng đang nóng.'),
     ('Súp sáng cà rốt đậu lăng sánh', 'Breakfast', 2, '{"carrot":270,"lentil":240,"onion":70,"water":500,"oil":9,"curry":3,"salt":2}', '1. Xào hành với dầu và bột cà ri tới khi thơm.
 2. Thêm cà rốt và nước, nấu mềm rồi xay mịn.
 3. Khuấy đậu lăng đã luộc vào súp, đun lại và thêm muối.'),
@@ -196,7 +196,7 @@ INSERT INTO catalog_recipe VALUES
 3. Tắt bếp rồi trộn hành lá.'),
     ('Sinh tố bơ chuối sữa đậu nành tăng cường', 'Breakfast', 2, '{"avocado":160,"banana":160,"soyalt":350,"lime":10}', '1. Làm lạnh sữa và chuối.
 2. Xay với bơ và nước cốt chanh đến khi mịn.
-3. Rót ngay sau khi xay và chia đều hai ly.'),
+3. Rót ra ly ngay sau khi xay.'),
     ('Bánh dẹt khoai lang nguyên cám', 'Breakfast', 2, '{"sweet":260,"whole":100,"water":55,"oil":12,"salt":2}', '1. Hấp chín khoai, nghiền rồi nhào với bột mì, nước và muối.
 2. Chia bột thành bốn miếng và cán mỏng.
 3. Quét dầu chảo, áp bánh lửa vừa, lật khi xuất hiện đốm vàng và nướng tới khi bột chín.'),
@@ -421,7 +421,7 @@ INSERT INTO catalog_recipe VALUES
 3. Khuấy lửa nhỏ tới khi sánh và sôi lục bục, đổ khuôn rồi làm lạnh trước khi cắt.'),
     ('Sữa đậu nành quế và cam', 'Dessert', 2, '{"soyalt":420,"orange":190,"cinnamon":1,"sugar":10}', '1. Gọt lấy ít vỏ cam mỏng và bỏ phần cùi trắng.
 2. Hâm sữa với vỏ, quế và đường trên lửa nhỏ 5 phút, vớt vỏ.
-3. Chia sữa vào hai cốc, dọn kèm múi cam riêng.'),
+3. Rót sữa vào cốc, dọn kèm múi cam riêng.'),
     ('Chuối hấp nước cốt dừa mè rang', 'Dessert', 3, '{"banana":430,"coconut":130,"water":100,"cornflour":10,"sesame":13,"sugar":18,"salt":1}', '1. Hấp chuối cắt đôi khoảng 8 phút đến nóng mềm.
 2. Hòa bột bắp vào nước nguội, đun với cốt dừa, đường và muối đến khi sánh.
 3. Chan lên chuối và rắc mè.'),
@@ -478,7 +478,7 @@ WITH portions AS (
         ("CategoryId", "CreatedBy", "Title", "Instructions", "Servings", "Status",
          "KcalPerServing", "ProteinG", "CarbG", "FatG", "IronMg", "B12Mcg", "CalciumMg", "ZincMg",
          "CreatedAt", "UpdatedAt", "ViewCount")
-    SELECT c."Id", u."Id", r.title, r.instructions, r.portions, 'pending_verification',
+    SELECT c."Id", u."Id", r.title, r.instructions, 1, 'pending_verification',
            p.kcal, p.protein, p.carb, p.fat, p.iron, p.b12, p.calcium, p.zinc, now(), now(), 0
     FROM catalog_recipe r
     JOIN portions p ON p.title = r.title
@@ -490,7 +490,7 @@ WITH portions AS (
     RETURNING "Id", "Title"
 )
 INSERT INTO "RecipeIngredient" ("RecipeId", "IngredientId", "QuantityG")
-SELECT inserted."Id", i."Id", q.value::numeric
+SELECT inserted."Id", i."Id", round(q.value::numeric / r.portions, 2)
 FROM inserted
 JOIN catalog_recipe r ON r.title = inserted."Title"
 CROSS JOIN LATERAL jsonb_each_text(r.quantities) q

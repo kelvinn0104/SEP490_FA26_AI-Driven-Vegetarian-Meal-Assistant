@@ -13,6 +13,7 @@ RUN dotnet restore VeggieAI.API/VeggieAI.API.csproj
 COPY VeggieAI.API/ VeggieAI.API/
 COPY VeggieAI.Model/ VeggieAI.Model/
 COPY VeggieAI.Repository/ VeggieAI.Repository/
+COPY database/migrations/20261219_single_serving.sql database/migrations/
 COPY VeggieAI.Service/ VeggieAI.Service/
 RUN dotnet publish VeggieAI.API/VeggieAI.API.csproj -c Release -o /app/publish --no-restore /p:UseAppHost=false
 

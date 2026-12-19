@@ -77,14 +77,14 @@ BEGIN
     IF v_cat IS NULL THEN RAISE EXCEPTION 'Unknown category %', p_category; END IF;
     IF EXISTS (SELECT 1 FROM veggieai."Recipe" WHERE "Title" = p_title AND "CreatedBy" = v_mod) THEN RETURN; END IF;  -- idempotent
     INSERT INTO veggieai."Recipe" ("CategoryId", "CreatedBy", "VerifiedBy", "Title", "Instructions", "Servings", "Status", "VerifiedAt")
-    VALUES (v_cat, v_mod, v_mod, p_title, p_instructions, p_servings, 'published', now())
+    VALUES (v_cat, v_mod, v_mod, p_title, p_instructions, 1, 'published', now())
     RETURNING "Id" INTO v_id;
     FOR k, v IN SELECT * FROM jsonb_each(p_ings) LOOP
         IF NOT EXISTS (SELECT 1 FROM veggieai."Ingredient" WHERE "Name" = k) THEN
             RAISE EXCEPTION 'Unknown ingredient % in recipe %', k, p_title;
         END IF;
         INSERT INTO veggieai."RecipeIngredient" ("RecipeId", "IngredientId", "QuantityG")
-        SELECT v_id, "Id", (v #>> '{}')::NUMERIC FROM veggieai."Ingredient" WHERE "Name" = k;
+        SELECT v_id, "Id", round((v #>> '{}')::NUMERIC / p_servings, 2) FROM veggieai."Ingredient" WHERE "Name" = k;
     END LOOP;
 END;
 $$ LANGUAGE plpgsql;

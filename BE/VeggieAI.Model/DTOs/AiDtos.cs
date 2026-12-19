@@ -263,7 +263,7 @@ public class SwapMealRequest
     /// <summary>Món thay thế người dùng tự chọn. Bỏ trống → AI/rule-based chọn giúp.</summary>
     public int? RecipeId { get; set; }
 
-    /// <summary>Khẩu phần mới (0.25–5). Bỏ trống → tự tính để giữ năng lượng xấp xỉ món cũ.</summary>
+    /// <summary>Để trống. Hệ thống tính lượng ăn cho 1 người khi đổi món.</summary>
     [Range(0.25, 5.0)] public decimal? Servings { get; set; }
 }
 

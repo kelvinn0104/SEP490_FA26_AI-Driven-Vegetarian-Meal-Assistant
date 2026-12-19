@@ -107,7 +107,7 @@ export function ProfileScreen({ navigation }) {
 
           {user.hasHealthProfile === false ? (
             <Notice warning>
-              Thêm hồ sơ sức khỏe để tính khẩu phần và lọc dị ứng.
+              Thêm hồ sơ sức khỏe để tính nhu cầu năng lượng và lọc dị ứng.
             </Notice>
           ) : null}
 

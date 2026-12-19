@@ -85,7 +85,7 @@ export function HealthProfileScreen({ navigation }) {
 
   return (
     <Page title="Hồ sơ sức khỏe" back={handleBack} keyboard>
-      <Text style={ui.small}>Dùng để tính khẩu phần và lọc nguyên liệu gây dị ứng.</Text>
+      <Text style={ui.small}>Dùng để tính nhu cầu năng lượng và lọc nguyên liệu gây dị ứng.</Text>
       <QueryState query={profile} skeletonCount={2}>
         <ProfileForm
           profile={profile.data}

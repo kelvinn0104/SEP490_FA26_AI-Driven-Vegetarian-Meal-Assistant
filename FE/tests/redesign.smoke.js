@@ -107,6 +107,14 @@ async (page) => {
   await record.nth(1).click();
   await page.waitForFunction(() => Array.from(document.querySelectorAll('.vp-record-meal')).every(button => button.disabled));
   check(writes.filter(w => w.p.endsWith('/nutrition/logs')).length === 1 && writes[0].body.planItemId === 102, 'Home logging uses wrong ID');
+  // The fixture recipe contains 200 g for two. The catalog and planned meal both serve one person.
+  for (const [query, grams, kcal] of [['id=r1', 100, 300], ['id=1&planId=7&scale=1.25', 125, 375]]) {
+    await page.goto(base + '/article-detail?' + query);
+    await page.getByText('Tính cho 1 người').waitFor();
+    const text = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
+    check(text.includes(grams + ' g') && text.includes(kcal + ' kcal'), 'Incorrect ingredient or calorie scaling');
+    check(!await page.locator('input[type=number]').count(), 'Recipe quantity must be read-only');
+  }
   await page.goto(base + '/planner');
   await page.getByRole('region', {name:'Theo dõi bữa ăn'}).getByText('2/2', {exact:true}).waitFor();
   check(await page.locator('.vp-plan-view .vp-meal[data-recorded="true"]').count() === 2, 'Planner lost recorded meals');

@@ -174,7 +174,7 @@ export function Card({ recipe, open }) {
               <span>·</span> {amount(recipe.proteinG)} g đạm
             </>
           )}{" "}
-          <small>/ khẩu phần</small>
+          <small>/ người</small>
         </p>
         <button
           className="vp-recipe-open"

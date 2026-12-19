@@ -95,7 +95,7 @@ public class RecipeIngredientDto
     public string Name { get; set; } = string.Empty;
     public string IngredientName { get => Name; set => Name = value; }
     public string? DataSource { get; set; }
-    /// <summary>Khối lượng cho cả công thức (ứng với Servings khẩu phần).</summary>
+    /// <summary>Khối lượng tính bằng gam cho một người.</summary>
     public decimal QuantityG { get; set; }
     public decimal Kcal { get; set; }
     public decimal ProteinG { get; set; }
@@ -115,6 +115,7 @@ public class CreateRecipeRequest
     [Required(ErrorMessage = "Hướng dẫn chế biến không được để trống")]
     public string Instructions { get; set; } = string.Empty;
 
+    [Range(1, 1, ErrorMessage = "Công thức chỉ dành cho một người.")]
     public int Servings { get; set; } = 1;
     public string? Status { get; set; }
     public List<RecipeIngredientItemDto>? Ingredients { get; set; }
@@ -133,6 +134,7 @@ public class UpdateRecipeRequest
     [Required(ErrorMessage = "Hướng dẫn chế biến không được để trống")]
     public string Instructions { get; set; } = string.Empty;
 
+    [Range(1, 1, ErrorMessage = "Công thức chỉ dành cho một người.")]
     public int Servings { get; set; } = 1;
     public string Status { get; set; } = "published";
     public List<RecipeIngredientItemDto>? Ingredients { get; set; }

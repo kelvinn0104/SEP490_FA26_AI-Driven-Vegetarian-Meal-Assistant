@@ -777,6 +777,22 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
         }
 
         await EnsureDemoRecipeIngredientsAsync(context);
+        if (context.Database.IsNpgsql())
+        {
+            using var sql = new StreamReader(typeof(DatabaseSeeder).Assembly.GetManifestResourceStream("SingleServing.sql")!);
+            await context.Database.ExecuteSqlRawAsync(await sql.ReadToEndAsync());
+        }
+        else
+        {
+            var batches = await context.Recipes.Include(r => r.RecipeIngredients).Where(r => r.Servings > 1).ToListAsync();
+            foreach (var recipe in batches)
+            {
+                foreach (var item in recipe.RecipeIngredients)
+                    item.QuantityG = Math.Max(0.01m, Math.Round(item.QuantityG / recipe.Servings, 2, MidpointRounding.AwayFromZero));
+                recipe.Servings = 1;
+            }
+            if (batches.Count > 0) await context.SaveChangesAsync();
+        }
         await AllergenLinker.EnsureAsync(context);
     }
 

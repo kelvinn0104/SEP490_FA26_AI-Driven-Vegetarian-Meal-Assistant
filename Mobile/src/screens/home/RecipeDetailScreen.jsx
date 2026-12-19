@@ -7,8 +7,6 @@ import {
   ChevronDown,
   ChevronUp,
   CookingPot,
-  Minus,
-  Plus,
   RotateCcw,
   Square,
   SquareCheck,
@@ -64,7 +62,6 @@ export function RecipeDetailScreen({ route, navigation }) {
   const allRecipes = client.getQueryData(['recipes']);
   const dupes = useMemo(() => duplicateImageUrls(listOf(allRecipes)), [allRecipes]);
 
-  const [portions, setPortions] = useState(null);
   const [cooking, setCooking] = useState(false);
   const [checkedIngredients, setCheckedIngredients] = useState([]);
   const [doneSteps, setDoneSteps] = useState([]);
@@ -82,9 +79,8 @@ export function RecipeDetailScreen({ route, navigation }) {
   );
 
   const recipe = query.data;
-  const original = Number(recipe?.servings) || 1;
-  const servings = portions ?? original;
-  const scaled = servings !== original;
+  const scale = route.params?.mealScale || 1;
+  const ingredientScale = scale / Math.max(1, Number(recipe?.servings) || 1);
   const ingredients = recipe?.ingredients || [];
   const steps = useMemo(() => parseSteps(recipe?.instructions), [recipe?.instructions]);
   const rawPhoto = recipe?.imageUrl ? String(recipe.imageUrl).trim() : '';
@@ -178,41 +174,19 @@ export function RecipeDetailScreen({ route, navigation }) {
 
               <Notice error>{favorite.error?.message}</Notice>
 
-              {/* Self-explanatory single-line Portion Stepper (zero redundant explanation) */}
               <View style={s.portionRow}>
-                <Text style={[ui.label, ui.fill]}>
-                  Khẩu phần{scaled ? ` (gốc ${original})` : ''}
-                </Text>
-                <View style={s.stepper}>
-                  <IconButton
-                    label="Giảm khẩu phần"
-                    icon={Minus}
-                    size={34}
-                    tone="soft"
-                    disabled={servings <= 1}
-                    onPress={() => setPortions(servings - 1)}
-                  />
-                  <Text style={s.portionCount}>{servings} phần</Text>
-                  <IconButton
-                    label="Tăng khẩu phần"
-                    icon={Plus}
-                    size={34}
-                    tone="soft"
-                    disabled={servings >= 20}
-                    onPress={() => setPortions(servings + 1)}
-                  />
-                </View>
+                <Text style={ui.label}>Công thức cho 1 người</Text>
               </View>
 
               {/* Flat Tabular Nutrition Strip (Normal Mode) */}
               {!cooking ? (
                 <View style={ui.flatSection}>
-                  <Text accessibilityRole="header" style={ui.h3}>Dinh dưỡng mỗi phần</Text>
+                  <Text accessibilityRole="header" style={ui.h3}>Dinh dưỡng mỗi người</Text>
                   <View style={s.macroStrip}>
                     {macros.map(([label, key, unit], idx) => (
                       <View key={key} style={[s.macroCol, splitNutrition && s.macroHalf, (splitNutrition ? idx % 2 === 0 : idx < macros.length - 1) && s.colBorder]}>
                         <Text style={ui.small}>{label}</Text>
-                        <Text style={s.numValue}>{number(recipe[key], unit)}</Text>
+                        <Text style={s.numValue}>{number(recipe[key] == null ? null : recipe[key] * scale, unit)}</Text>
                       </View>
                     ))}
                   </View>
@@ -222,7 +196,7 @@ export function RecipeDetailScreen({ route, navigation }) {
                       {micronutrients.map(([label, key, unit], idx) => (
                         <View key={key} style={[s.macroCol, splitNutrition && s.macroHalf, (splitNutrition ? idx % 2 === 0 : idx < micronutrients.length - 1) && s.colBorder]}>
                           <Text style={ui.small}>{label}</Text>
-                          <Text style={s.numValue}>{number(recipe[key], unit)}</Text>
+                          <Text style={s.numValue}>{number(recipe[key] == null ? null : recipe[key] * scale, unit)}</Text>
                         </View>
                       ))}
                     </View>
@@ -234,7 +208,7 @@ export function RecipeDetailScreen({ route, navigation }) {
                     style={s.microToggle}
                   >
                     <Text style={ui.linkText}>
-                      {micros ? 'Thu gọn vi chất' : 'Vi chất mỗi phần'}
+                      {micros ? 'Thu gọn vi chất' : 'Vi chất mỗi người'}
                     </Text>
                     {micros ? (
                       <ChevronUp size={15} color={c.terracotta} />
@@ -264,7 +238,7 @@ export function RecipeDetailScreen({ route, navigation }) {
                         const done = checkedIngredients.includes(i);
                         const Icon = done ? SquareCheck : Square;
                         const qty = number(
-                          ingredient.quantityG == null ? null : (ingredient.quantityG * servings) / original,
+                          ingredient.quantityG == null ? null : ingredient.quantityG * ingredientScale,
                           'g'
                         );
                         const label = ingredientLabel(ingredient.name || ingredient.ingredientName);
@@ -281,7 +255,7 @@ export function RecipeDetailScreen({ route, navigation }) {
                             >
                               <Icon size={19} color={done ? c.success : c.muted} strokeWidth={1.9} />
                               <Text style={[s.ingName, ui.fill, done && s.strikeText]}>{label}</Text>
-                              <Text style={[s.qtyText, scaled && s.qtyScaled]}>{qty}</Text>
+                              <Text style={s.qtyText}>{qty}</Text>
                             </Pressable>
                           );
                         }
@@ -292,7 +266,7 @@ export function RecipeDetailScreen({ route, navigation }) {
                             style={[s.ingredientRow, i === ingredients.length - 1 && { borderBottomWidth: 0 }]}
                           >
                             <Text style={[s.ingName, ui.fill]}>{label}</Text>
-                            <Text style={[s.qtyText, scaled && s.qtyScaled]}>{qty}</Text>
+                            <Text style={s.qtyText}>{qty}</Text>
                           </View>
                         );
                       })}
@@ -382,20 +356,6 @@ const s = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: c.line,
   },
-  stepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  portionCount: {
-    minWidth: 58,
-    textAlign: 'center',
-    fontFamily: font.medium,
-    fontSize: 15,
-    color: c.ink,
-    fontVariant: ['tabular-nums'],
-    includeFontPadding: false,
-  },
   macroStrip: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, paddingVertical: 4 },
   macroCol: { width: '25%', paddingHorizontal: 8, gap: 2 },
   macroHalf: { width: '50%' },
@@ -441,10 +401,6 @@ const s = StyleSheet.create({
     color: c.muted,
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
-  },
-  qtyScaled: {
-    fontFamily: font.semi,
-    color: c.terracotta,
   },
   staticStep: {
     flexDirection: 'row',

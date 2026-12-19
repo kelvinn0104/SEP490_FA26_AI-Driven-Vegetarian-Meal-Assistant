@@ -8,7 +8,6 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
-  Users,
 } from "lucide-react";
 import { Button, Notice } from "./ui";
 import { request } from "./api";
@@ -35,7 +34,7 @@ export function RecipeBody({ recipe, interactive = true }) {
     <>
       {recipe.summary && <p className="vp-crecipe-summary">{recipe.summary}</p>}
       <div className="vp-crecipe-meta">
-        {recipe.servings && <span><Users size={14} aria-hidden="true" /> {recipe.servings} khẩu phần</span>}
+
         {recipe.cookMinutes && <span><Clock3 size={14} aria-hidden="true" /> {recipe.cookMinutes} phút</span>}
         {ingredients.length > 0 && <span>{ingredients.length} nguyên liệu</span>}
         {steps.length > 0 && <span>{steps.length} bước</span>}

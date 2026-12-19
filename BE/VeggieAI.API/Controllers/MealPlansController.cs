@@ -61,7 +61,7 @@ public class MealPlansController : AiApiControllerBase
     }
 
     /// <summary>
-    /// Thêm món thủ công: { planDate, mealType, recipeId, servings }. Món phải published, đủ nguyên liệu và không chứa chất dị ứng.
+    /// Thêm món thủ công: { planDate, mealType, recipeId }. Món phải published, đủ nguyên liệu và không chứa chất dị ứng.
     /// Danh sách đi chợ (nếu có) tự cập nhật. Trả về chi tiết thực đơn mới.
     /// </summary>
     [HttpPost("{planId:int}/items")]
@@ -71,7 +71,7 @@ public class MealPlansController : AiApiControllerBase
         return Ok(ApiResponse<MealPlanDetailDto>.Ok(result, "Đã thêm món vào thực đơn"));
     }
 
-    /// <summary>Sửa món: { servings?, mealType?, planDate?, recipeId? } — chỉ gửi trường cần đổi.</summary>
+    /// <summary>Sửa món: { mealType?, planDate?, recipeId? } — chỉ gửi trường cần đổi.</summary>
     [HttpPatch("{planId:int}/items/{itemId:int}")]
     public async Task<ActionResult<ApiResponse<MealPlanDetailDto>>> UpdateItem(int planId, int itemId, [FromBody] UpdateMealPlanItemRequest req, CancellationToken ct)
     {

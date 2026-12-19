@@ -313,6 +313,7 @@ export default function UserPortal({ screen, onNavigate, onLogin }) {
         user={user}
         flash={flash}
         returnPlanId={returnPlanId}
+        mealScale={routeParams.get("scale")}
         returnDate={routeDate}
       />
     );

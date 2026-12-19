@@ -235,7 +235,7 @@ function Diary({ date, data }) {
     },
     onSuccess: async (_, { id, servings }) => {
       if (id) setLogEditor(null);
-      setSaved(servings != null ? 'Đã lưu khẩu phần.' : id ? 'Đã bỏ ghi nhận bữa ăn.' : 'Đã cập nhật chỉ số vận động.');
+      setSaved(servings != null ? 'Đã cập nhật lượng ăn.' : id ? 'Đã bỏ ghi nhận bữa ăn.' : 'Đã cập nhật chỉ số vận động.');
       await client.invalidateQueries({ queryKey: ['diary', date] });
     },
   });
@@ -334,7 +334,7 @@ function Diary({ date, data }) {
                       <Text style={s.dishTitle}>{log.recipeTitle}</Text>
                     </View>
                     <IconButton
-                      label={'Sửa khẩu phần ' + log.recipeTitle}
+                      label={'Sửa lượng đã ăn ' + log.recipeTitle}
                       icon={Pencil}
                       tone="plain"
                       disabled={action.isPending}
@@ -348,7 +348,7 @@ function Diary({ date, data }) {
                   {logEditor?.id === log.id && (
                     <View style={ui.card}>
                       <SectionHeader title="Sửa bữa đã ghi" detail={logEditor.recipeTitle} />
-                      <Field label="Khẩu phần đã ăn" placeholder="0,25–10" value={portion}
+                      <Field label="Lượng đã ăn (suất chuẩn)" placeholder="0,25–10" value={portion}
                         onChangeText={setPortion} inputMode="decimal" returnKeyType="done"
                         onSubmitEditing={() => {
                           if (!action.isPending && validPortion && amount !== Number(logEditor.servings)) {
@@ -359,7 +359,7 @@ function Diary({ date, data }) {
                         editable={!action.isPending} />
                       <Text style={ui.small}>Từ 0,25 đến 10 phần.</Text>
                       <Notice error>{action.error?.message}</Notice>
-                      <Button title="Lưu khẩu phần" loading={action.isPending && action.variables?.servings != null}
+                      <Button title="Lưu lượng đã ăn" loading={action.isPending && action.variables?.servings != null}
                         disabled={action.isPending || !validPortion || amount === Number(logEditor.servings)}
                         onPress={() => {
                           Keyboard.dismiss();

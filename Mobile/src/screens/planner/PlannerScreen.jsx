@@ -143,7 +143,6 @@ function Planner({ user, route, navigation }) {
   const [showNote, setShowNote] = useState(false);
   const [note, setNote] = useState('');
   const [selectedMeal, setSelectedMeal] = useState(null);
-  const [servings, setServings] = useState(1);
   const [dayDate, setDayDate] = useState(today);
   const [generation, setGeneration] = useState(null);
   const [statusAction, setStatusAction] = useState(null);
@@ -227,7 +226,7 @@ function Planner({ user, route, navigation }) {
   }
 
   const mutation = useMutation({
-    mutationFn: async ({ type, id, item, portion, logDate }) => {
+    mutationFn: async ({ type, id, item, logDate }) => {
       if (type === 'generate') {
         return api.generatePlan({
           startDate: start,
@@ -245,7 +244,6 @@ function Planner({ user, route, navigation }) {
         return result?.plan || api.getPlan(plan.id);
       }
       if (type === 'add') return api.add(plan.id, item);
-      if (type === 'edit') return api.edit(plan.id, item.id, { servings: portion });
       if (type === 'remove') return api.remove(plan.id, item.id);
       if (type === 'log') return api.log(item.id, logDate);
       if (type === 'shop') return api.shopping(plan.id);
@@ -258,11 +256,11 @@ function Planner({ user, route, navigation }) {
         setShowWarnings(false);
         setScreen('plan');
         navigation.setParams({ scanId: undefined, createRequestedAt: undefined });
-      } else if (['open', 'activate', 'stop', 'swap', 'add', 'edit', 'remove'].includes(type)) {
+      } else if (['open', 'activate', 'stop', 'swap', 'add', 'remove'].includes(type)) {
         selectPlan(data);
         if (type === 'open' || type === 'add') setScreen('plan');
         if (type !== 'open') {
-          setFeedback({ activate: 'Đã áp dụng thực đơn.', stop: 'Đã dừng áp dụng.', swap: 'Đã đổi món.', add: 'Đã thêm món vào thực đơn.', edit: 'Đã lưu khẩu phần.', remove: 'Đã bỏ món.' }[type]);
+          setFeedback({ activate: 'Đã áp dụng thực đơn.', stop: 'Đã dừng áp dụng.', swap: 'Đã đổi món.', add: 'Đã thêm món vào thực đơn.', remove: 'Đã bỏ món.' }[type]);
         }
       } else if (type === 'log') {
         await client.invalidateQueries({ queryKey: ['diary', logDate] });
@@ -279,7 +277,7 @@ function Planner({ user, route, navigation }) {
           items: previous.items.map(entry => (entry.id === item.id ? data : entry)),
         }));
       }
-      if (['generate', 'activate', 'stop', 'swap', 'add', 'edit', 'remove'].includes(type)) {
+      if (['generate', 'activate', 'stop', 'swap', 'add', 'remove'].includes(type)) {
         client.invalidateQueries({ queryKey: ['plan', null] });
         client.invalidateQueries({ queryKey: ['plan-history'] });
         client.invalidateQueries({ queryKey: ['current-plan-home'] });
@@ -339,7 +337,7 @@ function Planner({ user, route, navigation }) {
     setSelectedMeal(null);
     navigation.navigate('ChatTab', { planId: plan.id, planDate: day.date, mealType: meal?.mealType });
   };
-  const openRecipe = recipeId => navigation.navigate('RecipePreview', { recipeId });
+  const openRecipe = meal => navigation.navigate('RecipePreview', { recipeId: meal.recipeId, mealScale: meal.servings });
   const details = generation?.id === plan?.id ? generation : null;
   const generationPending = busy && mutation.variables?.type === 'generate';
   const checkHistory =
@@ -475,9 +473,9 @@ function Planner({ user, route, navigation }) {
                   {styles.map(([value, label]) => <Chip key={value} label={label} selected={value === style}
                     disabled={busy} onPress={() => setStyle(value)} />)}
                 </View>
-                <RowLink label="Khẩu vị" detail={note.trim() || undefined} border={false}
+                <RowLink label="Yêu cầu riêng" detail={note.trim() || undefined} border={false}
                   onPress={() => !busy && setShowNote(value => !value)} />
-                {showNote && <Field label="Ghi chú" placeholder="Ví dụ: ít cay" value={note}
+                {showNote && <Field label="Gợi ý bằng AI" placeholder="Trưa mang đi làm, tối thích món nước" value={note}
                   onChangeText={setNote} multiline maxLength={500} editable={!busy} />}
               </>
             )}
@@ -754,7 +752,7 @@ function Planner({ user, route, navigation }) {
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={'Xem công thức ' + meal.recipeTitle}
-                          onPress={() => openRecipe(meal.recipeId)}
+                          onPress={() => openRecipe(meal)}
                           style={({ pressed }) => [s.mealPress, pressed && { opacity: 0.74 }]}
                         >
                           <FoodImage uri={meal.recipeImageUrl || meal.imageUrl} title={meal.recipeTitle}
@@ -765,7 +763,7 @@ function Planner({ user, route, navigation }) {
                             </Text>
                             <Text style={s.mealDishTitle}>{meal.recipeTitle}</Text>
                             <View style={s.mealStats}>
-                              {meal.servings != null && <Text style={s.mealMeta}>{number(meal.servings, 'phần')}</Text>}
+                              <Text style={s.mealMeta}>1 người</Text>
                               {meal.nutrition?.kcal != null && <Text style={s.mealMeta}>{number(meal.nutrition.kcal, 'kcal')}</Text>}
                               {meal.nutrition?.proteinG != null && <Text style={s.mealMeta}>{number(meal.nutrition.proteinG, 'g')} đạm</Text>}
                             </View>
@@ -787,7 +785,6 @@ function Planner({ user, route, navigation }) {
                           </View>
                           <IconButton label={'Tùy chọn ' + mealLabel.toLowerCase()} icon={MoreHorizontal}
                             disabled={busy} onPress={() => {
-                              setServings(Number(meal.servings) || 1);
                               setSelectedMeal(meal);
                             }} />
                         </View>
@@ -808,27 +805,14 @@ function Planner({ user, route, navigation }) {
                   </View>
                   {selectedMeal.recipeId ? <Button title="Xem công thức" icon={Utensils} onPress={() => {
                     setSelectedMeal(null);
-                    navigation.navigate('RecipeDetail', { recipeId: selectedMeal.recipeId });
+                    navigation.navigate('RecipeDetail', { recipeId: selectedMeal.recipeId, mealScale: selectedMeal.servings });
                   }} /> : null}
                   <Button title="Hỏi Veggie" icon={MessageCircle} variant="secondary"
                     onPress={() => askAbout(selectedMeal)} />
                   {logged.has(String(selectedMeal.id)) ? <Text style={ui.small}>Đã ghi bữa. Chỉnh trong Nhật ký.</Text>
                     : canEditPlan && (!canLogDay || (diary.data?.date === day.date && !diary.isError)) ? (
                       <>
-                        <View style={ui.between}>
-                          <Text style={ui.label}>Khẩu phần</Text>
-                          <View style={ui.row}>
-                            <Button title="−" accessibilityLabel="Giảm khẩu phần" size="sm" variant="outline"
-                              disabled={servings <= 0.25} onPress={() => setServings(n => n - 0.25)} />
-                            <Text style={ui.label}>{number(servings)}</Text>
-                            <Button title="+" accessibilityLabel="Tăng khẩu phần" size="sm" variant="outline"
-                              disabled={servings >= 5} onPress={() => setServings(n => n + 0.25)} />
-                          </View>
-                        </View>
-                        {servings !== selectedMeal.servings ? <Button title="Lưu khẩu phần" variant="ink" onPress={() => {
-                          setSelectedMeal(null);
-                          run('edit', { item: selectedMeal, portion: servings });
-                        }} /> : null}
+                        <Text style={ui.small}>Thực đơn dành cho 1 người. Hệ thống tự điều chỉnh lượng ăn theo mục tiêu năng lượng.</Text>
                         <Button title="Veggie chọn món khác" icon={RefreshCw} variant="outline" onPress={() => {
                           setSelectedMeal(null);
                           run('swap', { item: selectedMeal });
@@ -856,7 +840,6 @@ function AddMealForm({ date, busy, compact, submit }) {
   const [mealType, setMealType] = useState('lunch');
   const [recipe, setRecipe] = useState(null);
   const [search, setSearch] = useState('');
-  const [quantity, setQuantity] = useState('1');
   const catalog = useQuery({
     queryKey: ['recipes'],
     queryFn: ({ signal }) => recipeService.getRecipes(signal),
@@ -866,9 +849,6 @@ function AddMealForm({ date, busy, compact, submit }) {
     .filter(item => item.status === 'published' && Number.isInteger(item.numericId) && item.numericId > 0
       && !isDemo(item) && fold(item.title).includes(term))
     .slice(0, 8);
-  const servings = Number(quantity.trim().replace(',', '.'));
-  const validPortion = /^\d+(?:[.,]\d+)?$/.test(quantity.trim()) && servings >= 0.25 && servings <= 5;
-
   return (
     <>
       <View style={ui.card}>
@@ -880,8 +860,7 @@ function AddMealForm({ date, busy, compact, submit }) {
               onPress={() => { if (!busy) setMealType(type); }} />
           ))}
         </View>
-        <Field label="Khẩu phần" inputMode="decimal" value={quantity} onChangeText={setQuantity} maxLength={5}
-          editable={!busy} error={quantity && !validPortion ? 'Chọn từ 0,25 đến 5 phần.' : undefined} />
+        <Text style={ui.small}>Thêm một suất chuẩn cho 1 người.</Text>
       </View>
       <SearchBar label="Tìm món để thêm" placeholder="Tìm trong kho công thức…" value={search}
         onChangeText={value => { if (!busy) setSearch(value); }} />
@@ -897,8 +876,8 @@ function AddMealForm({ date, busy, compact, submit }) {
         )) : <Empty title="Không tìm thấy món phù hợp" />}
       </QueryState>
       {recipe && <Text style={ui.small}>Đã chọn {recipe.title}</Text>}
-      <Button title="Thêm vào bữa" icon={Plus} loading={busy} disabled={!recipe || !validPortion}
-        onPress={() => submit({ planDate: date, mealType, recipeId: recipe.numericId, servings })} />
+      <Button title="Thêm vào bữa" icon={Plus} loading={busy} disabled={!recipe}
+        onPress={() => submit({ planDate: date, mealType, recipeId: recipe.numericId })} />
     </>
   );
 }

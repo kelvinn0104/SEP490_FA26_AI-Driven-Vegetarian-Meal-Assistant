@@ -81,7 +81,6 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
   // Form fields
   const [formTitle, setFormTitle] = useState('');
   const [formCategoryId, setFormCategoryId] = useState('');
-  const [formServings, setFormServings] = useState(2);
   const [formStatus, setFormStatus] = useState('draft');
   const [formImageUrl, setFormImageUrl] = useState('');
   const [formInstructions, setFormInstructions] = useState('');
@@ -155,7 +154,6 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
       setEditingRecipe(full);
       setFormTitle(full.title || '');
       setFormCategoryId(String(full.categoryId || categories[0]?.id || ''));
-      setFormServings(full.servings || 2);
       setFormStatus(full.status || 'published');
       setFormImageUrl(full.imageUrl || '');
       setFormInstructions(full.instructions || '');
@@ -163,7 +161,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
         (Array.isArray(full.ingredients) ? full.ingredients : []).map((ri) => ({
           ingredientId: ri.ingredientId,
           ingredientName: ri.name || ri.ingredientName || `Nguyên liệu #${ri.ingredientId}`,
-          quantityG: Number(ri.quantityG) || 100,
+          quantityG: Number((Number(ri.quantityG) / Math.max(1, full.servings || 1)).toFixed(2)),
         }))
       );
     } catch (err) {
@@ -183,7 +181,6 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
     setModalError('');
     setFormTitle('');
     setFormCategoryId(categories[0]?.id ? String(categories[0].id) : '');
-    setFormServings(2);
     setFormStatus('draft');
     setFormImageUrl('');
     setFormInstructions('');
@@ -198,7 +195,6 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
     setModalError('');
     setFormTitle(recipe.title || '');
     setFormCategoryId(String(recipe.categoryId || categories[0]?.id || ''));
-    setFormServings(recipe.servings || 2);
     setFormStatus(recipe.status || 'published');
     setFormImageUrl(recipe.imageUrl || '');
     setFormInstructions(recipe.instructions || '');
@@ -249,7 +245,6 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
 
   // Live macro & micronutrient preview per serving
   const liveNutritionPreview = useMemo(() => {
-    const servings = Math.max(1, parseInt(formServings, 10) || 1);
     if (formIngredients.length === 0) {
       return { kcal: 0, protein: 0, carb: 0, fat: 0, fiber: null, iron: 0, b12: 0, calcium: 0, zinc: 0 };
     }
@@ -268,7 +263,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
     for (const row of formIngredients) {
       const ing = ingMap.get(row.ingredientId);
       if (!ing) continue;
-      const factor = (Number(row.quantityG) || 0) / 100 / servings;
+      const factor = (Number(row.quantityG) || 0) / 100;
       kcal += (Number(ing.kcalPer100g) || 0) * factor;
       protein += (Number(ing.proteinPer100g) || 0) * factor;
       carb += (Number(ing.carbPer100g) || 0) * factor;
@@ -295,7 +290,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
       calcium: Math.round(calcium * 10) / 10,
       zinc: Math.round(zinc * 100) / 100,
     };
-  }, [formIngredients, allIngredients, formServings]);
+  }, [formIngredients, allIngredients]);
 
   const handleSaveRecipe = async (e) => {
     e.preventDefault();
@@ -340,7 +335,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
       const payload = {
         title: formTitle.trim(),
         categoryId: categoryIdInt,
-        servings: Math.max(1, parseInt(formServings, 10) || 1),
+        servings: 1,
         status: formStatus,
         imageUrl: formImageUrl.trim() || null,
         instructions: formInstructions.trim(),
@@ -458,7 +453,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
                 {recipe.title}
               </button>
               <p className="text-[11px] text-on-surface-variant font-mono">
-                {recipe.id} • {recipe.servings || 1} KP • {recipe.publishedAt}
+                {recipe.id} • 1 người • {recipe.publishedAt}
               </p>
             </div>
           </div>
@@ -647,7 +642,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
         title={detailRecipe?.title || 'Chi tiết công thức'}
         subtitle={
           detailRecipe
-            ? `${detailRecipe.id} • Tác giả: ${detailRecipe.author || 'VeggieAI Chef'} • ${detailRecipe.servings || 1} khẩu phần`
+            ? `${detailRecipe.id} • Tác giả: ${detailRecipe.author || 'VeggieAI Chef'} • 1 người`
             : ''
         }
         headerBadge={detailRecipe && <StatusPill status={detailRecipe.status} />}
@@ -731,7 +726,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
             {/* Full Micronutrients */}
             <div>
               <h4 className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant mb-2">
-                Vi chất dinh dưỡng / Khẩu phần
+                Vi chất cho 1 người
               </h4>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 {[
@@ -759,7 +754,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
             {/* Ingredients Breakdown (from getRecipeById) */}
             <div>
               <h4 className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant mb-2">
-                Nguyên liệu định lượng{' '}
+                Nguyên liệu cho 1 người{' '}
                 {Array.isArray(detailRecipe.ingredients)
                   ? `(${detailRecipe.ingredients.length})`
                   : ''}
@@ -913,15 +908,8 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
               </select>
             </div>
             <div>
-              <label className="font-semibold text-on-surface block mb-1">Khẩu phần</label>
-              <input
-                type="number"
-                min="1"
-                max="20"
-                value={formServings}
-                onChange={(e) => setFormServings(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-xs font-mono text-on-surface focus:outline-none focus:border-primary"
-              />
+              <span className="font-semibold text-on-surface block mb-1">Định lượng</span>
+              <p className="py-2">Cho 1 người</p>
             </div>
             <div>
               <label className="font-semibold text-on-surface block mb-1">Trạng thái</label>
@@ -948,7 +936,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
           <div className="p-3.5 rounded-xl bg-surface-container-low/70 border border-outline-variant space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="font-semibold text-primary">
-                Nguyên liệu định lượng ({formIngredients.length})
+                Nguyên liệu cho 1 người ({formIngredients.length})
               </label>
               <span className="font-mono text-[11px] text-on-surface-variant tabular-nums">
                 Dự tính/KP: <b className="text-primary">{liveNutritionPreview.kcal} kcal</b> • P:{' '}
@@ -982,7 +970,8 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
                 </select>
                 <input
                   type="number"
-                  min="1"
+                  min="0.01"
+                  step="0.01"
                   value={pickQuantityG}
                   onChange={(e) => setPickQuantityG(e.target.value)}
                   placeholder="Gram"
@@ -1013,8 +1002,8 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
                     <div className="flex items-center gap-2 shrink-0">
                       <input
                         type="number"
-                        min="1"
-                        step="1"
+                        min="0.01"
+                        step="0.01"
                         value={item.quantityG}
                         onChange={(e) =>
                           handleUpdateIngredientQty(item.ingredientId, e.target.value)

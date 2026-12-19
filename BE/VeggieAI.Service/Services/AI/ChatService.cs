@@ -825,7 +825,7 @@ public class ChatService : IChatService
                     text.Add($"- **{label}:** Công thức hiện không có trong kho công khai.");
                     continue;
                 }
-                text.Add($"- **{label}:** {i.Title} · {i.Servings:0.##} khẩu phần");
+                text.Add($"- **{label}:** {i.Title} · 1 người");
                 if (citations.Count < 6 && !citations.Any(c => c.Id == i.RecipeId))
                     citations.Add(new(citations.Count + 1, "recipe", i.RecipeId, i.Title));
             }
@@ -950,8 +950,8 @@ public class ChatService : IChatService
             var paragraph = $"**{recipe.Title}** · {recipe.KcalPerServing:0.#} kcal · {recipe.ProteinG:0.#} g đạm mỗi phần";
             if (includePreparation && recipes.Count == 1)
             {
-                var ingredients = string.Join(", ", recipe.Ingredients.Select(i => $"{i.Name} ({i.QuantityG:0.#} g)"));
-                paragraph += $"\n\n**Nguyên liệu cho {recipe.Servings} phần:** {ingredients}\n\n{recipe.Instructions}";
+                var ingredients = string.Join(", ", recipe.Ingredients.Select(i => $"{i.Name} ({i.QuantityG / Math.Max(1, recipe.Servings):0.#} g)"));
+                paragraph += $"\n\n**Nguyên liệu cho 1 người:** {ingredients}\n\n{recipe.Instructions}";
             }
             paragraphs.Add(paragraph);
         }

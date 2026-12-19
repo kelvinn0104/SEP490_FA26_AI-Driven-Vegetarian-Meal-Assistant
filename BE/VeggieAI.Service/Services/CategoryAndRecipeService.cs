@@ -283,8 +283,6 @@ public class RecipeService : IRecipeService
         if (!await db.Categories.AnyAsync(c => c.Id == request.CategoryId))
             throw new InvalidOperationException("Danh mục không tồn tại.");
 
-        var servings = request.Servings > 0 ? request.Servings : 1;
-
         // Gộp nguyên liệu trùng, kiểm tra số lượng và sự tồn tại trong thư viện
         var items = (request.Ingredients ?? new List<RecipeIngredientItemDto>())
             .GroupBy(i => i.IngredientId)
@@ -313,7 +311,7 @@ public class RecipeService : IRecipeService
             throw new AppException("Trạng thái công thức không hợp lệ.");
 
         var meetsPublishRequirements = !string.IsNullOrWhiteSpace(request.Instructions) &&
-            Math.Round(items.Sum(it => ingredients[it.IngredientId].KcalPer100g * it.QuantityG / 100m / servings), 2) > 0;
+            Math.Round(items.Sum(it => ingredients[it.IngredientId].KcalPer100g * it.QuantityG / 100m), 2) > 0;
         var nextStatus = isStaff
             ? requestedStatus ?? (meetsPublishRequirements ? "published" : "draft")
             : "pending_verification";
@@ -326,7 +324,7 @@ public class RecipeService : IRecipeService
             CreatedBy = creatorId,
             ImageUrl = request.ImageUrl,
             Instructions = request.Instructions,
-            Servings = servings,
+            Servings = 1,
             Status = nextStatus,
             VerifiedBy = publishNow ? creatorId : null,
             VerifiedAt = publishNow ? now : null,
@@ -338,7 +336,7 @@ public class RecipeService : IRecipeService
         foreach (var it in items)
         {
             var ing = ingredients[it.IngredientId];
-            var f = it.QuantityG / 100m / servings;
+            var f = it.QuantityG / 100m;
             recipe.KcalPerServing += ing.KcalPer100g * f;
             recipe.ProteinG += ing.ProteinPer100g * f;
             recipe.CarbG += ing.CarbPer100g * f;
@@ -437,14 +435,14 @@ public class RecipeService : IRecipeService
         recipe.CategoryId = request.CategoryId;
         recipe.ImageUrl = string.IsNullOrWhiteSpace(request.ImageUrl) ? null : request.ImageUrl.Trim();
         recipe.Instructions = request.Instructions.Trim();
-        recipe.Servings = request.Servings > 0 ? request.Servings : 1;
+        recipe.Servings = 1;
         recipe.Status = nextStatus;
         recipe.UpdatedAt = DateTime.UtcNow;
 
         var portions = quantities.Select(pair => new
         {
             Ingredient = ingredients[pair.Key],
-            Factor = pair.Value / 100m / recipe.Servings
+            Factor = pair.Value / 100m
         }).ToArray();
         recipe.KcalPerServing = Math.Round(portions.Sum(item => item.Ingredient.KcalPer100g * item.Factor), 2);
         recipe.ProteinG = Math.Round(portions.Sum(item => item.Ingredient.ProteinPer100g * item.Factor), 2);

@@ -1,6 +1,6 @@
 # Kho công thức VeggieAI
 
-[VeggieAI_RecipeCatalog_100.sql](VeggieAI_RecipeCatalog_100.sql) nhập 100 công thức chay tiếng Việt, mỗi nhóm 20 món gồm bữa sáng, món chính, món nước, salad và tráng miệng. Mỗi công thức có khẩu phần, định lượng cho cả mẻ, ba bước nấu và dinh dưỡng trên một phần.
+[VeggieAI_RecipeCatalog_100.sql](VeggieAI_RecipeCatalog_100.sql) nhập 100 công thức chay tiếng Việt, mỗi nhóm 20 món gồm bữa sáng, món chính, món nước, salad và tráng miệng. Kho lưu định lượng và dinh dưỡng cho một người. Khi nhập, chia số gam của mẻ gốc cho số người đúng một lần. Với kho cũ, backend chạy [chuyển đổi một người](migrations/20261219_single_serving.sql) sau khi seed. Bản gốc và số gam được lưu trong bảng RecipeYieldBackup20261219. Chạy lại bỏ qua các món đã chuyển đổi.
 
 76 nguyên liệu có mã FDC và trạng thái cân cụ thể trong [USDA FoodData Central SR Legacy](https://fdc.nal.usda.gov/download-datasets/). Phép tính dùng 8 chỉ số trên 100 g gồm năng lượng, đạm, carbohydrate, chất béo, sắt, B12, canxi và kẽm. Giá trị trên món là ước tính từ thành phần nguyên liệu. Nước ngâm, luộc hoặc trụng rồi bỏ đi nằm ngoài định lượng. B12 và canxi trong thực phẩm tăng cường phụ thuộc vào nhãn sản phẩm thực tế.
 

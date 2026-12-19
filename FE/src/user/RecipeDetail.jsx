@@ -5,7 +5,7 @@ import { KitchenView } from "./KitchenView";
 import { useResource, Button, State, RecipeImage } from "./ui";
 import { amount, userError, categoryLabel, isTestContent, splitRecipeInstructions } from "./data";
 import { request } from "./api";
-export function RecipeDetail({ id, go, user, flash, returnPlanId, returnDate }) {
+export function RecipeDetail({ id, go, user, flash, returnPlanId, returnDate, mealScale }) {
   const resource = useResource(
     (signal) =>
       id
@@ -22,14 +22,13 @@ export function RecipeDetail({ id, go, user, flash, returnPlanId, returnDate }) 
         : Promise.reject(new Error("Liên kết thiếu mã công thức.")),
     [id, user?.id],
   );
-  const [servings, setServings] = useState(null);
   const [cooking, setCooking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [favorite, setFavorite] = useState(null);
   const recipe = resource.data;
   const saved = favorite ?? (recipe?.isFavorite === true);
-  const base = Number(recipe?.servings) || 1;
-  const factor = (servings || base) / base;
+  const scale = returnPlanId && mealScale >= 0.5 && mealScale <= 2.5 ? Number(mealScale) : 1;
+  const ingredientScale = scale / Math.max(1, Number(recipe?.servings) || 1);
   const save = async () => {
     if (!user) return go("login");
     setSaving(true);
@@ -78,31 +77,14 @@ export function RecipeDetail({ id, go, user, flash, returnPlanId, returnDate }) 
                 <h1>{recipe.title}</h1>
                 {recipe.description && <p>{recipe.description}</p>}
                 <div className="vp-recipe-facts">
-                  <label className="vp-recipe-portions">
-                    Số khẩu phần
-                    <input
-                      name="servings"
-                      autoComplete="off"
-                      inputMode="numeric"
-                      type="number"
-                      min="1"
-                      max="20"
-                      value={servings || base}
-                      onChange={(e) =>
-                        setServings(
-                          Math.max(
-                            1,
-                            Math.min(20, Number(e.target.value) || 1),
-                          ),
-                        )
-                      }
-                    />
-                  </label>
-
                   <div>
-                    <small>Mỗi khẩu phần</small>
+                    <small>Công thức cho</small>
+                    <strong>1 người</strong>
+                  </div>
+                  <div>
+                    <small>{scale === 1 ? "Năng lượng" : "Theo thực đơn"}</small>
                     <strong>
-                      {amount(recipe.kcalPerServing)}{recipe.kcalPerServing != null && <small> kcal</small>}
+                      {amount(recipe.kcalPerServing, scale)}{recipe.kcalPerServing != null && <small> kcal</small>}
                     </strong>
                   </div>
                 </div>
@@ -142,15 +124,14 @@ export function RecipeDetail({ id, go, user, flash, returnPlanId, returnDate }) 
                         <span>
                           {item.quantityG == null && item.quantity == null
                             ? "—"
-                            : `${amount(item.quantityG ?? item.quantity, factor)} ${item.unit || "g"}`}
+                            : `${amount(item.quantityG ?? item.quantity, ingredientScale)} ${item.unit || "g"}`}
                         </span>
                       </li>
                     ))}
                   </ul>
                 ) : (
                   <p>
-                    Định lượng nguyên liệu chưa được cung cấp. Không tự điều
-                    chỉnh nguyên liệu theo số khẩu phần.
+                    Chưa có định lượng nguyên liệu.
                   </p>
                 )}
                 <h2 id="cach-lam">Cách làm</h2>
@@ -201,13 +182,13 @@ export function RecipeDetail({ id, go, user, flash, returnPlanId, returnDate }) 
               </section>
               <aside className="vp-panel">
                 <h2 id="dinh-duong">Dinh dưỡng</h2>
-                <p aria-live="polite">Tổng cho {amount(servings || base)} khẩu phần</p>
+                <p>Tính cho 1 người</p>
                 <dl className="vp-nutrients">
                   {nutrients.slice(0, 4).map(([label, value, unit]) => (
                     <div key={label}>
                       <dt>{label}</dt>
                       <dd>
-                        {amount(value, servings || base)} <small>{unit}</small>
+                        {amount(value, scale)} <small>{unit}</small>
                       </dd>
                     </div>
                   ))}
@@ -219,7 +200,7 @@ export function RecipeDetail({ id, go, user, flash, returnPlanId, returnDate }) 
                       <div key={label}>
                         <dt>{label}</dt>
                         <dd>
-                          {amount(value, servings || base)}{" "}
+                          {amount(value, scale)}{" "}
                           <small>{unit}</small>
                         </dd>
                       </div>
@@ -246,7 +227,7 @@ export function RecipeDetail({ id, go, user, flash, returnPlanId, returnDate }) 
       {cooking && recipe && (
         <KitchenView
           recipe={recipe}
-          servings={servings || base}
+          ingredientScale={ingredientScale}
           onClose={() => setCooking(false)}
         />
       )}

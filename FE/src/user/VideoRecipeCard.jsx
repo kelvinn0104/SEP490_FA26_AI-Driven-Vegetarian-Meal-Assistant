@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, Clock3, ExternalLink, Leaf, Lightbulb, Play, Sparkles, Users, X } from "lucide-react";
+import { AlertTriangle, Clock3, ExternalLink, Leaf, Lightbulb, Play, Sparkles, X } from "lucide-react";
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 
@@ -80,7 +80,7 @@ export function VideoRecipeCard({ recipe }) {
 
       {recipe.summary && <p className="vp-crecipe-summary">{recipe.summary}</p>}
       <div className="vp-crecipe-meta">
-        {recipe.servings > 0 && <span><Users size={14} aria-hidden="true" /> {recipe.servings} khẩu phần</span>}
+
         {recipe.cookMinutes > 0 && <span><Clock3 size={14} aria-hidden="true" /> {recipe.cookMinutes} phút</span>}
         <span>{ingredients.length} nguyên liệu</span>
         <span>{steps.length} bước</span>

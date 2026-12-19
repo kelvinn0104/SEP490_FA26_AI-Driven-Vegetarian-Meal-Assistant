@@ -4,12 +4,11 @@ import ReactMarkdown from "react-markdown";
 import { amount, splitRecipeInstructions } from "./data";
 import { Dialog } from "./ui";
 
-export function KitchenView({ recipe, servings, onClose }) {
+export function KitchenView({ recipe, ingredientScale, onClose }) {
   const [checked, setChecked] = useState([]);
   const ingredients = Array.isArray(recipe.ingredients)
     ? recipe.ingredients
     : [];
-  const factor = servings / (Number(recipe.servings) || 1);
   const { steps, videos } = splitRecipeInstructions(recipe.instructions);
   return (
     <Dialog
@@ -25,7 +24,7 @@ export function KitchenView({ recipe, servings, onClose }) {
               <Leaf size={14} /> Trong bếp
             </span>
             <h1>{recipe.title}</h1>
-            <p>{servings} khẩu phần</p>
+            <p>Cho 1 người</p>
           </div>
           <button
             className="vp-icon"
@@ -72,7 +71,7 @@ export function KitchenView({ recipe, servings, onClose }) {
                   <span>
                     {item.name || item.ingredientName}
                     <small>
-                      {amount(item.quantityG ?? item.quantity, factor)}{" "}
+                      {amount(item.quantityG ?? item.quantity, ingredientScale)}{" "}
                       {item.unit || "g"}
                     </small>
                   </span>

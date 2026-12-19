@@ -87,7 +87,7 @@ public static class ChatKnowledge
         return s;
     }
 
-    private static List<string> Expand(string question, List<string> tokens)
+    internal static List<string> Expand(string question, List<string> tokens)
     {
         var folded = " " + string.Join(" ", Words(Fold(question))) + " ";
         var all = new List<string>(tokens);
@@ -138,7 +138,7 @@ public static class ChatKnowledge
             if (wantsIdeas) s += MinScore + (wantsProtein ? Math.Min(10, (double)r.ProteinG / 4) : 0);
             if (s < MinScore) continue;
             hits.Add(new("recipe", r.Id, r.Title,
-                $"Món \"{r.Title}\" ({r.Category}): {r.KcalPerServing:0} kcal, đạm {r.ProteinG:0.#} g, sắt {r.IronMg:0.#} mg / khẩu phần; nguyên liệu: {string.Join(", ", r.Ing)}.", s));
+                $"Món \"{r.Title}\" ({r.Category}): {r.KcalPerServing:0} kcal, đạm {r.ProteinG:0.#} g, sắt {r.IronMg:0.#} mg cho 1 người; nguyên liệu: {string.Join(", ", r.Ing)}.", s));
         }
 
         var catalogIngredients = catalog.SelectMany(r => r.RecipeIngredients).Select(ri => ri.IngredientId);

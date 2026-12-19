@@ -129,7 +129,7 @@ function CatalogFavorites({ open, flash, go }) {
                     {recipe.title}
                   </button>
                 </h2>
-                <small>{amount(recipe.kcalPerServing)} kcal / khẩu phần</small>
+                <small>{amount(recipe.kcalPerServing)} kcal / suất chuẩn</small>
               </div>
               <button
                 className="vp-icon"
@@ -384,19 +384,19 @@ export function Nutrition({ initialDate, returnPlanId, go, flash }) {
                       <div>
                         <h3>{log.recipeTitle}</h3>
                         <p>
-                          {amount(log.servings)} khẩu phần ·{" "}
+                          {amount(log.servings)} suất chuẩn ·{" "}
                           {amount(log.kcalConsumed)} kcal
                         </p>
                       </div>
                       <button type="button" className="vp-text-button" disabled={busy}
-                        aria-label={`Sửa khẩu phần ${log.recipeTitle}`}
+                        aria-label={`Sửa lượng đã ăn ${log.recipeTitle}`}
                         onClick={() => {
                           setPortion(String(log.servings ?? ""));
                           setLogEditor(log);
                           setConfirmDeleteLog(false);
                           setError("");
                         }}>
-                        Sửa khẩu phần
+                        Sửa lượng đã ăn
                       </button>
                     </article>
                   ))
@@ -476,10 +476,10 @@ export function Nutrition({ initialDate, returnPlanId, go, flash }) {
               await request(`/nutrition/logs/${logEditor.id}`, { servings: portionValue }, "PATCH");
               setLogEditor(null);
               setConfirmDeleteLog(false);
-            }, "Đã lưu khẩu phần.");
+            }, "Đã cập nhật lượng ăn.");
           }}>
             <p>{logEditor.recipeTitle}</p>
-            <label>Khẩu phần đã ăn
+            <label>Lượng đã ăn (suất chuẩn)
               <input autoFocus inputMode="decimal" value={portion} onChange={(event) => setPortion(event.target.value)}
                 aria-describedby="vp-log-editor-hint" />
             </label>
@@ -506,7 +506,7 @@ export function Nutrition({ initialDate, returnPlanId, go, flash }) {
               </div>
             ) : (
               <div className="vp-actions">
-                <Button disabled={busy || !validPortion || portionValue === Number(logEditor.servings)}>Lưu khẩu phần</Button>
+                <Button disabled={busy || !validPortion || portionValue === Number(logEditor.servings)}>Lưu lượng đã ăn</Button>
                 <button type="button" className="vp-text-button" disabled={busy} onClick={() => setConfirmDeleteLog(true)}>Bỏ ghi nhận</button>
               </div>
             )}

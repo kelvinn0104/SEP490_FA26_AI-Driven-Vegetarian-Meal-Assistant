@@ -11,6 +11,7 @@ import { r } from '../../styles/theme';
 
 export function RecipePreviewScreen({ navigation, route }) {
   const recipeId = route.params?.recipeId;
+  const mealScale = route.params?.mealScale || 1;
   const query = useQuery({
     queryKey: ['recipe', recipeId],
     queryFn: ({ signal }) => recipeService.getRecipeById(recipeId, signal),
@@ -19,8 +20,8 @@ export function RecipePreviewScreen({ navigation, route }) {
   const recipe = query.data;
   const published = recipe?.status === 'published' && !isDemo(recipe);
   const facts = published ? [
-    recipe.kcalPerServing != null && number(recipe.kcalPerServing, 'kcal'),
-    recipe.proteinG != null && number(recipe.proteinG, 'g') + ' đạm',
+    recipe.kcalPerServing != null && number(recipe.kcalPerServing * mealScale, 'kcal'),
+    recipe.proteinG != null && number(recipe.proteinG * mealScale, 'g') + ' đạm',
   ].filter(Boolean) : [];
 
   return (
@@ -44,7 +45,7 @@ export function RecipePreviewScreen({ navigation, route }) {
         )}
       </ScrollView>
       {published && <Button title="Xem công thức đầy đủ" icon={BookOpen}
-        onPress={() => navigation.replace('RecipeDetail', { recipeId })} />}
+        onPress={() => navigation.replace('RecipeDetail', { recipeId, mealScale })} />}
     </SheetPanel>
   );
 }

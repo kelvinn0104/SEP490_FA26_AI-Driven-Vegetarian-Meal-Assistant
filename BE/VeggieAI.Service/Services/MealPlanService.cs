@@ -118,7 +118,7 @@ public class MealPlanService : IMealPlanService
 
     /// <summary>
     /// Tạo (hoặc làm mới) danh sách đi chợ: cộng dồn nguyên liệu của mọi món trong thực đơn,
-    /// khối lượng = QuantityG của công thức × (khẩu phần trong thực đơn / số khẩu phần của công thức).
+    /// Khối lượng = QuantityG của công thức / số người của công thức × hệ số lượng ăn của bữa.
     /// Nguyên liệu đã đánh dấu "đã mua" ở danh sách cũ được giữ trạng thái.
     /// </summary>
     public async Task<ShoppingListDto> GenerateShoppingListAsync(int userId, int planId, CancellationToken ct = default)
@@ -164,13 +164,15 @@ public class MealPlanService : IMealPlanService
         var mealType = NormalizeMealType(req.MealType);
         await EnsureEligibleRecipeAsync(userId, req.RecipeId, ct);
 
+        if (req.Servings != 1m)
+            throw new AppException("Món thêm thủ công có một suất chuẩn cho 1 người.");
         _db.MealPlanItems.Add(new MealPlanItem
         {
             PlanId = planId,
             PlanDate = req.PlanDate,
             MealType = mealType,
             RecipeId = req.RecipeId,
-            Servings = AiMealPlanner.ClampManualServings(req.Servings),
+            Servings = 1m,
         });
         await _db.SaveChangesAsync(ct);
         await ShoppingListBuilder.RebuildAsync(_db, planId, createIfMissing: false, ct);
@@ -184,8 +186,10 @@ public class MealPlanService : IMealPlanService
                    ?? throw AppException.NotFound("Món trong thực đơn");
 
         if (await _db.MealLogs.AnyAsync(l => l.UserId == userId && l.PlanItemId == item.Id, ct))
-            throw AppException.Conflict("Bữa này đã ghi vào nhật ký. Chỉnh khẩu phần đã ăn trong Nhật ký.");
+            throw AppException.Conflict("Bữa này đã ghi vào nhật ký. Chỉnh lượng đã ăn trong Nhật ký.");
 
+        if (req.Servings is decimal amount && amount != item.Servings)
+            throw new AppException("Lượng ăn trong thực đơn do hệ thống xác định.");
         if (req.PlanDate is DateOnly d)
         {
             EnsureDateInPlan(plan, d);
@@ -196,8 +200,8 @@ public class MealPlanService : IMealPlanService
         {
             await EnsureEligibleRecipeAsync(userId, rid, ct);
             item.RecipeId = rid;
+            item.Servings = 1m;
         }
-        if (req.Servings is decimal s) item.Servings = AiMealPlanner.ClampManualServings(s);
 
         await _db.SaveChangesAsync(ct);
         await ShoppingListBuilder.RebuildAsync(_db, planId, createIfMissing: false, ct);
