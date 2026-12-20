@@ -3202,3 +3202,23 @@
   .vp-journal-picker { justify-content: center; flex-basis: 100%; margin: 0; border-top: 1px solid var(--line); padding-top: 6px; }
   .vp-scan-layout .vp-pantry-illustration img { height: 102px; }
 }
+
+.vp-plan-quick-intro { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; padding: 16px; background: var(--mint); }
+.vp-quick-dates { grid-column: 1 / -1; display: flex; gap: clamp(3px,1vw,8px); }
+.vp-quick-dates > div { display: grid; flex: 1; text-align: center; padding-block: 8px; background: var(--surface); border-radius: 12px; color: var(--ink); line-height: 1.5; }
+.vp-quick-dates > div:first-child { color: var(--surface); background: var(--green); }
+.vp-quick-dates span { font-size: 11px; font-weight: 500; }
+.vp-quick-dates b { font-size: 16px; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  .vp-quick-dates > div { animation: vp-day-in .24s var(--ease-out) calc(var(--index) * 35ms) backwards; }
+  @keyframes vp-day-in { from { opacity: 0; transform: translateY(6px); } }
+}
+@media (max-width: 480px) {
+  .vp-plan-quick-intro { padding: 10px; gap: 8px; }
+  .vp-plan-quick-art { --veggie-size: 46px; }
+  .vp-plan-quick-intro h2 { font-size: 16px; }
+  .vp-plan-quick-intro p { font-size: 12px; }
+}
+@media (max-width: 380px) {
+  .vp-quick-meals { display: none; }
+}

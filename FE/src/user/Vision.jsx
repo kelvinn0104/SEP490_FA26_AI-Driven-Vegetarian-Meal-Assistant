@@ -1,3 +1,4 @@
+import { displayMessage } from "../api/feedback.js";
 import { useState, useEffect, useRef } from "react";
 import { Camera, Check, ScanLine, ArrowUpRight } from "lucide-react";
 import { AiActivity } from "./AiActivity";
@@ -174,7 +175,7 @@ export function Vision({ open, flash, go }) {
             </div>
           ) : (
             <>
-              {result.message && <Notice>{result.message}</Notice>}
+              {result.message && <Notice>{displayMessage(result.message, "Hãy kiểm tra kết quả nhận diện trước khi xác nhận.")}</Notice>}
               {result.dishName && (
                 <div className="vp-scan-dish">
                   <span className="vp-eyebrow">

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { displayMessage } from "../api/feedback.js";
 import { AiActivity } from "./AiActivity";
 import { VeggieMascot } from "./VeggieMascot";
 import {
@@ -46,6 +47,32 @@ import {
 } from "./data";
 import { request } from "./api";
 import { useAuth } from "../context/AuthContext";
+
+function planWarnings(warnings) {
+  if (!Array.isArray(warnings)) return [];
+  return [...new Set(warnings.map(text => displayMessage(text, "Hãy kiểm tra các món và mục tiêu dinh dưỡng trước khi áp dụng.")))];
+}
+
+function QuickPreview({ start, count }) {
+  const dates = Array.from({ length: count }, (_, index) => {
+    const day = new Date(start + "T12:00:00Z");
+    day.setUTCDate(day.getUTCDate() + index);
+    return day.toISOString().slice(0, 10);
+  });
+  return <div className="vp-plan-quick-intro" role="status" aria-atomic="true">
+    <span className="vp-plan-quick-art"><VeggieMascot pose="happy" /></span>
+    <div>
+      <h2>{count * mainMeals.length} bữa {count === 1 ? "hôm nay" : "trong " + count + " ngày"}</h2>
+      <p><span className="vp-quick-meals">Sáng, trưa, tối · </span>{formatPlanDate(start)}{count > 1 && " – " + formatPlanDate(dates.at(-1))}</p>
+    </div>
+    <div className="vp-quick-dates" aria-hidden="true">
+      {dates.map((date, i) => <div key={date} style={{ "--index": i }}>
+        <span>{["CN", "T2", "T3", "T4", "T5", "T6", "T7"][new Date(date + "T12:00Z").getUTCDay()]}</span>
+        <b>{date.slice(8)}</b>
+      </div>)}
+    </div>
+  </div>;
+}
 
 function formatPlanDate(date, withYear = false) {
   if (!date) return "—";
@@ -519,9 +546,9 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
           );
         showNewPlan.current = true;
         rememberPlan(next);
-        setPlanSelection({ ...result.selection, planId: next.id, explanation: result.aiNotes });
+        setPlanSelection({ ...result.selection, planId: next.id, explanation: displayMessage(result.aiNotes, "") });
         setEditing(false);
-        setWarnings(result.validationWarnings || []);
+        setWarnings(planWarnings(result.validationWarnings));
         setShopping(null);
         setSelectedDate(next.days[0].date);
       },
@@ -542,7 +569,7 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
         if (!next?.days?.length)
           throw new Error("Chưa xác nhận được thực đơn sau khi đổi món.");
         rememberPlan(next);
-        setWarnings(result.validationWarnings || []);
+        setWarnings(planWarnings(result.validationWarnings));
         setItemEditor(null);
       },
       "Đã đổi món.",
@@ -689,10 +716,7 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
               </div>
               {scanId && <Notice>Ưu tiên nguyên liệu đã xác nhận.</Notice>}
               {quick ? <>
-                <div className="vp-plan-quick-intro">
-                  <span className="vp-plan-quick-art"><VeggieMascot pose="happy" /></span>
-                  <div><h2>Sáng, trưa, tối</h2><p>Bắt đầu hôm nay</p></div>
-                </div>
+                <QuickPreview start={today} count={quickDays} />
                 <div className="vp-plan-quick-days" role="group" aria-label="Số ngày">
                   {[1, 3, 7].map((value) => (
                     <button type="button" key={value} aria-pressed={quickDays === value}
@@ -762,7 +786,7 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
               </div>
             </fieldset>
             {busy?.kind === "profile" && <span className="vp-visually-hidden" role="status">Đang kiểm tra hồ sơ sức khỏe.</span>}
-            {error && <Notice error>{error}</Notice>}
+            {error && !generationUncertain && <Notice error>{error}</Notice>}
             {generationUncertain && <Notice>Chưa xác nhận được kết quả. Kiểm tra <a href="/meal-history" onClick={(event) => { event.preventDefault(); go("meal-history"); }}>lịch sử thực đơn</a> trước khi tạo lại.</Notice>}
             {profileRequired && (
               <Button secondary onClick={() => go("user-profile", undefined, { from: "planner" })}>

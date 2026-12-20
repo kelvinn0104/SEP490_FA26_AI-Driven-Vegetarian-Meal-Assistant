@@ -1,3 +1,5 @@
+import { displayMessage } from "../api/feedback.js";
+
 export function listOf(value) {
   return Array.isArray(value)
     ? value
@@ -30,19 +32,11 @@ export function safeImage(value) {
   }
 }
 export function userError(error) {
-  if (error.status === 404 || error.status === 405)
-    return "Tính năng này hiện chưa sẵn sàng. Vui lòng quay lại sau.";
-  if (error.status === 401)
-    return "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.";
-  if (error.status === 403)
-    return "Tài khoản chưa được phép thực hiện thao tác này.";
-  if ([408, 504].includes(error.status) || error.name === "AbortError")
-    return "Máy chủ phản hồi chậm. Vui lòng thử lại sau ít phút.";
-  if (error instanceof TypeError)
-    return "Không thể kết nối. Kiểm tra mạng rồi thử lại.";
-  return error.message?.startsWith("<")
-    ? "Dịch vụ tạm thời không khả dụng."
-    : error.message || "Không thể hoàn tất. Vui lòng thử lại.";
+  if (error?.status === 404 || error?.status === 405)
+    return "Nội dung này không còn hoặc chưa sẵn sàng.";
+  if (error?.name === "AbortError") return "Kết nối bị gián đoạn. Hãy kiểm tra lại trước khi tiếp tục.";
+  if (error instanceof TypeError) return "Không thể kết nối. Kiểm tra mạng rồi thử lại.";
+  return displayMessage(error?.message, "Chưa thể hoàn tất thao tác. Vui lòng thử lại sau.");
 }
 export function validatePhoto(file) {
   if (!file || !["image/jpeg", "image/png", "image/webp"].includes(file.type))
@@ -90,6 +84,8 @@ export function postStatusLabel(post) {
   return statusLabel(post?.status);
 }
 export function isUnavailableChat(text) {
+  if (typeof text !== "string" || !text.trim()) return true;
+  if (/^\s*(?:<(!doctype|html)|(?:HTTP(?:\/\d(?:\.\d)?)?\s+)?5\d\d\s+(?:internal|bad gateway|service unavailable)|(?:System|Npgsql|Microsoft)\.[\w.]+Exception|(?:Gemini|OpenAI|API)\s+(?:error|exception)\b|failed to fetch|internal server error|SQLSTATE\b)|\b(?:stackTrace|traceId)"\s*:/i.test(text)) return true;
   return [
     "Xin lỗi, trợ lý AI đang bận. Bạn vui lòng thử lại sau ít phút.",
     "Trợ lý AI chưa được cấu hình (thiếu API key). Vui lòng liên hệ quản trị viên.",

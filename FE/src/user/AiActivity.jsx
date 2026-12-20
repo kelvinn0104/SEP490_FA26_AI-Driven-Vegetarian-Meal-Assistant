@@ -6,7 +6,7 @@ const activities = {
   generate: [
     CalendarDays,
     "Đang tạo thực đơn",
-    "Chờ máy chủ trả về thực đơn theo yêu cầu của bạn.",
+    "Veggie đang xếp các món phù hợp cho từng bữa.",
   ],
   swap: [
     Shuffle,

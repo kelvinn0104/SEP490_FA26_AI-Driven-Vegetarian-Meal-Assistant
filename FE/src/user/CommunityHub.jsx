@@ -84,14 +84,12 @@ function UserImageUploadField({ label, value, onChange }) {
       const data = await uploadsApi.uploadImage(file);
       if (data?.url) {
         onChange(data.url);
-        if (data.provider === "appwrite" || String(data.url).includes("/storage/buckets/")) {
-          setUploadNote("Đã tải ảnh lên Appwrite.");
-        } else if (data.durable) {
-          setUploadNote("Đã lưu ảnh lên Cloud Storage.");
-        }
+        setUploadNote("Đã tải ảnh lên.");
+      } else {
+        setUploadError("Chưa nhận được ảnh. Hãy chọn lại tệp.");
       }
     } catch (err) {
-      setUploadError(err?.message || "Tải ảnh thất bại.");
+      setUploadError(userError(err));
     } finally {
       setUploading(false);
       if (inputRef.current) inputRef.current.value = "";

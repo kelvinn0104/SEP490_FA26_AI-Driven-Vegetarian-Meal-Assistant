@@ -1,3 +1,4 @@
+import { displayMessage } from "../api/feedback.js";
 import { VeggieMascot } from "./VeggieMascot";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Loader2, Minus, X } from "lucide-react";
@@ -91,10 +92,10 @@ function StepList({ steps }) {
           <span className="vp-step-icon">{icons[s.status] || icons.running}</span>
           <span className="vp-step-text">
             <span className="vp-step-label">
-              {s.label}
+              {displayMessage(s.label, "Xử lý yêu cầu")}
               <span className="vp-visually-hidden"> – {statusText[s.status] || s.status}</span>
             </span>
-            {s.detail && <small>{s.detail}</small>}
+            {displayMessage(s.detail, "") && <small>{s.detail}</small>}
           </span>
         </li>
       ))}
@@ -122,7 +123,7 @@ export function ChatSteps({ steps }) {
         )}
         {slow && (
           <p className="vp-step-slow">
-            Máy chủ đang mất nhiều thời gian hơn thường lệ. Yêu cầu vẫn đang xử lý.
+            Veggie cần thêm chút thời gian. Bạn không cần gửi lại.
           </p>
         )}
       </div>

@@ -172,7 +172,7 @@ export function CommunityRecipe({ post, user, go, flash, update }) {
         {pending ? (
           <p><Loader2 size={16} className="vp-crecipe-spin" aria-hidden="true" /> Veggie đang đọc công thức trong bài…</p>
         ) : recipe.status === "failed" ? (
-          <p><Sparkles size={16} aria-hidden="true" /> Chưa đọc được công thức trong bài (máy chủ AI đang bận).</p>
+          <p><Sparkles size={16} aria-hidden="true" /> Chưa đọc được công thức trong bài. Hãy thử lại sau.</p>
         ) : (
           <p><Sparkles size={16} aria-hidden="true" /> Chưa nhận diện được công thức. Ghi rõ mục “Nguyên liệu” và “Cách làm” để người đọc lưu được món.</p>
         )}

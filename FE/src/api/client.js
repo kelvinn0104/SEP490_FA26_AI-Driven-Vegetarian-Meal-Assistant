@@ -1,3 +1,5 @@
+import { requestMessage } from "./feedback.js";
+
 /**
  * VeggieAI API Client
  * Enterprise-grade HTTP Client connecting to ASP.NET Core Backend
@@ -112,73 +114,44 @@ export async function apiRequest(endpoint, options = {}) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
+  const cancel = () => controller.abort();
+  if (options.signal?.aborted) cancel();
+  options.signal?.addEventListener('abort', cancel, { once: true });
   try {
     const response = await fetch(url, {
       ...options,
       headers,
-      signal: options.signal || controller.signal,
+      signal: controller.signal,
     });
 
-    clearTimeout(timeoutId);
-
-    if (response.status === 204) {
+    if (response.status === 204 || response.status === 205) {
       return null;
     }
 
-    const contentType = response.headers.get('content-type') || '';
     const rawText = await response.text();
     let data = null;
-    if (
-      (contentType.includes('application/json') || contentType.includes('application/problem+json')) &&
-      rawText.trim().length > 0
-    ) {
-      try {
-        data = JSON.parse(rawText);
-      } catch {
-        data = rawText;
+    if (rawText.trim()) {
+      try { data = JSON.parse(rawText); }
+      catch {
+        if (response.ok) throw new Error(requestMessage(502, null, cleanEndpoint, options.method));
       }
-    } else {
-      data = rawText || null;
     }
-
-    if (!response.ok) {
+    if (response.ok && data == null && (options.method || 'GET').toUpperCase() === 'GET' && !rawText.trim())
+      throw new Error(requestMessage(502));
+    if (!response.ok || data?.success === false) {
       const normalizedPath = cleanEndpoint.toLowerCase();
       const isAuthEndpoint =
         normalizedPath.startsWith('/auth/login') || normalizedPath.startsWith('/auth/refresh');
 
-      if (response.status === 401 && token && !isAuthEndpoint) {
+      if (response.status === 401 && token && token === getAuthToken() && !isAuthEndpoint) {
         clearAuthStorage();
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('veggie:session-expired'));
         }
       }
 
-      // Format error message from ProblemDetails or ASP.NET ApiResponse
-      let errorMessage = 'Lỗi máy chủ';
-      let errorCode = undefined;
-
-      if (data && typeof data === 'object') {
-        errorCode = Array.isArray(data.errors)
-          ? data.errors[0]
-          : data.errorCode || data.code;
-
-        if (data.detail) {
-          errorMessage = data.detail;
-        } else if (data.errors && !Array.isArray(data.errors) && typeof data.errors === 'object') {
-          const fieldMsgs = Object.values(data.errors).flat().filter(Boolean).join('\n');
-          errorMessage = fieldMsgs || data.message || data.title || errorMessage;
-        } else if (data.message) {
-          errorMessage = data.message;
-        } else if (Array.isArray(data.errors) && data.errors.length > 0) {
-          errorMessage = data.errors.filter(Boolean).join('\n');
-        } else if (data.title) {
-          errorMessage = data.title;
-        }
-      } else if (typeof data === 'string' && data.length > 0) {
-        errorMessage = data;
-      }
-
-      const error = new Error(errorMessage);
+      const errorCode = data?.errorCode || data?.code || data?.errors?.[0];
+      const error = new Error(requestMessage(response.status, data, cleanEndpoint, options.method));
       error.status = response.status;
       error.data = data;
       if (errorCode) error.code = errorCode;
@@ -187,16 +160,15 @@ export async function apiRequest(endpoint, options = {}) {
 
     return data;
   } catch (err) {
-    clearTimeout(timeoutId);
-    if (err.name === 'AbortError') {
-      const timeoutSec = Math.round(timeoutMs / 1000);
-      const timeoutErr = new Error(
-        `Quá thời gian phản hồi từ máy chủ (${timeoutSec}s). Hệ thống AI đang xử lý khối lượng lớn hoặc máy chủ khởi động chậm, vui lòng thử lại.`
-      );
-      timeoutErr.status = 408;
-      throw timeoutErr;
+    if (options.signal?.aborted || err.status) throw err;
+    if (err.name === 'AbortError' || err instanceof TypeError) {
+      const status = err.name === 'AbortError' ? 408 : 0;
+      throw Object.assign(new Error(requestMessage(status, null, cleanEndpoint, options.method)), { status });
     }
     throw err;
+  } finally {
+    clearTimeout(timeoutId);
+    options.signal?.removeEventListener('abort', cancel);
   }
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRef, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -109,7 +109,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
         setPickIngredientId((prev) => prev || String(ings[0].id));
       }
     } catch (err) {
-      setError(err.message || 'Không thể tải danh sách công thức từ cơ sở dữ liệu.');
+      setError(err.message || 'Chưa tải được danh sách công thức.');
     } finally {
       setLoading(false);
     }
@@ -119,20 +119,35 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
     fetchAll();
   }, [fetchAll]);
 
+  const detailRequest = useRef(0);
+  const editRequest = useRef(0);
   const loadRecipeDetail = useCallback(async (id) => {
+    const request = ++detailRequest.current;
     setDetailLoading(true);
     setDetailError('');
     try {
       const full = await recipesApi.getRecipeById(id);
+      if (request !== detailRequest.current) return;
       if (!full) {
         setDetailError('Không tìm thấy thông tin chi tiết công thức.');
         return;
       }
-      setDetailRecipe(full);
+      const size = Math.max(1, Number(full.servings) || 1);
+      setDetailRecipe({
+        ...full,
+        ingredients: full.ingredients?.map(item => ({
+          ...item,
+          quantityG: item.quantityG == null ? null : Number((item.quantityG / size).toFixed(2)),
+          kcal: item.kcal == null ? null : Number((item.kcal / size).toFixed(1)),
+          proteinG: item.proteinG == null ? null : Number((item.proteinG / size).toFixed(1)),
+          fiberG: item.fiberG == null ? null : Number((item.fiberG / size).toFixed(1)),
+        })),
+      });
     } catch (err) {
+      if (request !== detailRequest.current) return;
       setDetailError(err.message || 'Không thể tải chi tiết nguyên liệu công thức.');
     } finally {
-      setDetailLoading(false);
+      if (request === detailRequest.current) setDetailLoading(false);
     }
   }, []);
 
@@ -143,10 +158,12 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
   };
 
   const loadEditIngredients = useCallback(async (recipeId) => {
+    const request = ++editRequest.current;
     setEditLoading(true);
     setEditLoadError('');
     try {
       const full = await recipesApi.getRecipeById(recipeId);
+      if (request !== editRequest.current) return;
       if (!full) {
         setEditLoadError('Không tìm thấy dữ liệu công thức để chỉnh sửa.');
         return;
@@ -154,7 +171,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
       setEditingRecipe(full);
       setFormTitle(full.title || '');
       setFormCategoryId(String(full.categoryId || categories[0]?.id || ''));
-      setFormStatus(full.status || 'published');
+      setFormStatus(full.status || 'draft');
       setFormImageUrl(full.imageUrl || '');
       setFormInstructions(full.instructions || '');
       setFormIngredients(
@@ -165,16 +182,18 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
         }))
       );
     } catch (err) {
+      if (request !== editRequest.current) return;
       setEditLoadError(
         err.message || 'Không thể tải danh sách nguyên liệu hiện có. Đã khóa lưu để tránh mất dữ liệu.'
       );
     } finally {
-      setEditLoading(false);
+      if (request === editRequest.current) setEditLoading(false);
     }
   }, [categories]);
 
   const openCreateModal = () => {
     if (!canWrite) return;
+    editRequest.current++;
     setEditingRecipe(null);
     setEditLoading(false);
     setEditLoadError('');
@@ -195,7 +214,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
     setModalError('');
     setFormTitle(recipe.title || '');
     setFormCategoryId(String(recipe.categoryId || categories[0]?.id || ''));
-    setFormStatus(recipe.status || 'published');
+    setFormStatus(recipe.status || 'draft');
     setFormImageUrl(recipe.imageUrl || '');
     setFormInstructions(recipe.instructions || '');
     setFormIngredients([]);
@@ -317,7 +336,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
       return;
     }
 
-    if (formIngredients.some((i) => !i.quantityG || Number(i.quantityG) <= 0)) {
+    if (formIngredients.some((i) => !Number.isFinite(Number(i.quantityG)) || Number(i.quantityG) < 0.01)) {
       setModalError('Khối lượng mỗi nguyên liệu phải lớn hơn 0 gram.');
       return;
     }
@@ -341,7 +360,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
         instructions: formInstructions.trim(),
         ingredients: formIngredients.map((i) => ({
           ingredientId: i.ingredientId,
-          quantityG: Number(i.quantityG) || 100,
+          quantityG: Number(i.quantityG),
         })),
       };
 
@@ -782,8 +801,8 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
                         )}
                       </div>
                       <span className="font-mono text-on-surface-variant tabular-nums">
-                        <b className="text-primary">{ri.quantityG}g</b> • {ri.kcal} kcal •{' '}
-                        {ri.proteinG}g P
+                        <b className="text-primary">{ri.quantityG ?? "—"} g</b> • {ri.kcal ?? "—"} kcal •{' '}
+                        {ri.proteinG ?? "—"} g đạm
                         {ri.fiberG !== null && ri.fiberG !== undefined
                           ? ` • ${ri.fiberG}g xơ`
                           : ''}

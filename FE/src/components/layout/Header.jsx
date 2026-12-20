@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Bell,
   ChevronDown,
@@ -138,7 +138,8 @@ export const Header = ({
           </button>
           <ChevronRight className="hidden md:block w-3.5 h-3.5 text-outline shrink-0" aria-hidden="true" />
           <span aria-current="page" className="text-on-surface font-semibold truncate">
-            {screenTitle}
+            <span className="hidden sm:inline">{screenTitle}</span>
+            <span className="sm:hidden">{isSuperAdmin ? 'Quản trị' : 'Vận hành'}</span>
           </span>
         </nav>
 

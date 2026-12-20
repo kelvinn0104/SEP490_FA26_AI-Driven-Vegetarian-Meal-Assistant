@@ -1,3 +1,4 @@
+import { displayMessage } from "../api/feedback.js";
 import { BookmarkMinus, ChevronLeft, ChevronRight, CookingPot, Utensils, Bell, Sparkles } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -369,7 +370,7 @@ export function Nutrition({ initialDate, returnPlanId, go, flash }) {
                 </div>
               </details>
               {data.alerts?.map((a, i) => (
-                <Notice key={i}>{a.message}</Notice>
+                <Notice key={i}>{displayMessage(a.message, "Hãy xem lại các chỉ số dinh dưỡng hôm nay.")}</Notice>
               ))}
             </section>
             <div className="vp-two-columns" style={{ marginTop: 24 }}>

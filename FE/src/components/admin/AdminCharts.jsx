@@ -25,8 +25,19 @@ export const GroupedBarChart = ({
   className = '',
 }) => {
   const [hoveredIdx, setHoveredIdx] = useState(null);
+  const plot = React.useRef(null);
+  const [width, setWidth] = useState(680);
+  const hasData = Array.isArray(data) && data.length > 0;
+  React.useEffect(() => {
+    if (!plot.current || !globalThis.ResizeObserver) return;
+    const observer = new globalThis.ResizeObserver(([entry]) => {
+      if (entry.contentRect.width) setWidth(Math.round(entry.contentRect.width));
+    });
+    observer.observe(plot.current);
+    return () => observer.disconnect();
+  }, [hasData]);
 
-  if (!Array.isArray(data) || data.length === 0) {
+  if (!hasData) {
     return (
       <div
         className={cn(
@@ -56,7 +67,7 @@ export const GroupedBarChart = ({
   const yMax = Math.max(4, Math.ceil(maxVal / step) * step);
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(yMax * t));
 
-  const svgWidth = 680;
+  const svgWidth = Math.max(260, width);
   const svgHeight = height;
   const padLeft = 36;
   const padRight = 14;
@@ -76,17 +87,17 @@ export const GroupedBarChart = ({
   const barsBlockW =
     barW * activeSeries.length + barGap * Math.max(0, activeSeries.length - 1);
 
-  const labelInterval = data.length > 20 ? 4 : data.length > 10 ? 2 : 1;
+  const labelInterval = Math.max(1, Math.ceil(52 / groupW));
   const hoveredRow = hoveredIdx !== null ? data[hoveredIdx] : null;
 
   return (
     <div className={cn('space-y-3', className)}>
-      <div className="relative w-full">
+      <div ref={plot} className="relative w-full">
         <svg
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
           className="w-full h-auto overflow-visible select-none"
           role="img"
-          aria-label="Biểu đồ hoạt động theo ngày"
+          aria-label={activeSeries.map(s => s.label).join(', ') + ' theo ngày'}
           onMouseLeave={() => setHoveredIdx(null)}
         >
           {/* Horizontal gridlines & Y labels */}
@@ -127,6 +138,7 @@ export const GroupedBarChart = ({
               <g
                 key={row.date || row[xKey] || i}
                 onMouseEnter={() => setHoveredIdx(i)}
+                onClick={() => setHoveredIdx(i)}
                 className="cursor-pointer"
               >
                 {/* Hover column highlight */}
@@ -169,11 +181,11 @@ export const GroupedBarChart = ({
                   );
                 })}
 
-                {(i % labelInterval === 0 || i === data.length - 1) && (
+                {(i === data.length - 1 || (i % labelInterval === 0 && data.length - 1 - i >= labelInterval)) && (
                   <text
                     x={groupX + groupW / 2}
                     y={svgHeight - 8}
-                    textAnchor="middle"
+                    textAnchor={i === data.length - 1 && groupW < 45 ? 'end' : 'middle'}
                     fill={isHovered ? 'var(--va-ink, #203b2c)' : 'var(--va-muted, #616d5e)'}
                     fontWeight={isHovered ? 700 : 500}
                     fontSize={12}

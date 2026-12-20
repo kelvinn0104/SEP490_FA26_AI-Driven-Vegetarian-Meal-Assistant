@@ -1205,3 +1205,47 @@
 @media (prefers-reduced-motion: reduce) {
   .vp-recipe-roll *, .vp-roll-reveal { animation: none !important; }
 }
+
+/* The recipe picker uses photos from the current catalog. */
+.vp-recipe-roll {
+  grid-template-columns: minmax(0, 1fr) 38%;
+  background: #183e32;
+  color: #fffdf4;
+  border: none;
+  border-radius: 24px;
+  isolation: isolate;
+}
+.vp-roll-copy { position: relative; z-index: 1; padding: clamp(20px,3vw,36px); }
+.vp-roll-copy h2 { color: inherit; font-size: clamp(24px,3vw,36px); letter-spacing: -.035em; }
+.vp-roll-result p, .vp-roll-reveal span { color: #d4e4d7; font-size: 14px; }
+.vp-roll-actions { margin-top: 18px; }
+.vp-roll-actions .vp-button { color: #163624; background: #d9ed94; border-color: transparent; padding-inline: 18px; }
+.vp-roll-actions .vp-button:hover { background: #e8f7b9; color: #163624; }
+.vp-roll-open, .vp-roll-back { color: #fffdf4; }
+.vp-roll-back { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 1px solid #ffffff70; background: transparent; }
+.vp-roll-back:hover { background: #ffffff20; }
+.vp-roll-stage { min-height: 198px; background: repeating-radial-gradient(circle at center, transparent 0 24px, #d9ed9420 25px, transparent 26px 42px); }
+.vp-roll-side, .vp-roll-plate { border: 5px solid #fff9e9; border-radius: 50%; box-shadow: 0 12px 24px #05180f44; }
+.vp-roll-plate,.vp-roll-lid { width: clamp(130px,16vw,178px); }
+.vp-roll-side { position: absolute; width: 34%; aspect-ratio: 1; object-fit: cover; }
+.vp-roll-side.side-0 { left: 0; top: -14%; transform: rotate(-14deg); }
+.vp-roll-side.side-1 { right: -6%; bottom: -16%; transform: rotate(16deg); }
+.vp-roll-mascot { --veggie-size: 78px; right: 15%; bottom: 3%; }
+.vp-roll-actions button:focus-visible { outline: 3px solid #f4c9ab; outline-offset: 3px; }
+@media (max-width: 650px) {
+  .vp-recipe-roll { position: relative; display: block; border-radius: 20px; }
+  .vp-roll-copy { padding: 18px 16px 12px; }
+  .vp-roll-copy h2 { font-size: clamp(18px,5vw,24px); }
+  .vp-roll-copy h2, .vp-roll-result { margin-right: 32%; }
+  .vp-roll-result { min-height: 56px; }
+  .vp-roll-result p, .vp-roll-reveal span { font-size: 13px; }
+  .vp-roll-stage { position: absolute; right: -4%; top: -6px; width: 40%; height: 118px; min-height: 0; }
+  .vp-roll-plate, .vp-roll-lid { width: min(26vw, 106px); border-width: 3px; }
+  .vp-roll-mascot { --veggie-size: 48px; right: 12%; }
+  .vp-roll-side { display: none; }
+  .vp-roll-actions { margin-top: 10px; font-size: 13px; gap: 4px; }
+  .vp-roll-actions .vp-button, .vp-roll-open { padding-inline: 9px; font-size: 13px; }
+  .vp-discover-actions { gap: 12px; flex-wrap: wrap; }
+  .vp-discover-actions button { font-size: 13px; white-space: nowrap; }
+  .vp-library > .vp-section-heading h2 { font-size: 20px; }
+}

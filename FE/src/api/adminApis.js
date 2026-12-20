@@ -802,14 +802,15 @@ export const uploadsApi = {
           'X-Appwrite-Project': appwriteProject,
         },
         body: appwriteForm,
-      });
+        signal: globalThis.AbortSignal?.timeout?.(60000),
+      }).catch(() => { throw new Error('Không tải được ảnh. Kiểm tra kết nối rồi thử lại.'); });
 
       const payload = await response.json().catch(() => null);
-      if (!response.ok) {
-        throw new Error(payload?.message || `Appwrite upload lỗi (${response.status}).`);
+      if (!response.ok || !payload?.$id) {
+        throw new Error(response.status === 413 ? 'Ảnh quá lớn. Hãy chọn ảnh dưới 5 MB.' : 'Chưa tải được ảnh. Hãy thử lại.');
       }
 
-      const savedId = payload?.$id || fileId;
+      const savedId = payload.$id;
       return {
         url: `${appwriteEndpoint}/storage/buckets/${encodeURIComponent(appwriteBucket)}/files/${encodeURIComponent(savedId)}/view?project=${encodeURIComponent(appwriteProject)}`,
         contentType: payload?.mimeType || file.type || 'image/jpeg',

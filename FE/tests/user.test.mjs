@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { request } from '../src/user/api.js';
 import { amount, listOf, publishedRecipes, safeImage, userError, validatePhoto } from '../src/user/data.js';
 
 test('random picks can only use visible catalog entries carrying a real id', () => {
@@ -28,9 +28,11 @@ test('photo validation enforces type and 8 MB before upload', () => {
 });
 test('HTTP failures remain failures and session expires only on 401', async () => {
   let token = 'test-token'; let expired = 0;
-  globalThis.__client = { API_BASE_URL: 'https://example.test/api', getAuthToken: () => token, setAuthToken: v => token = v, setStoredUser: () => {}, unwrap: v => v?.data ?? v };
-  const source = (await readFile(new URL('../src/user/api.js', import.meta.url), 'utf8')).replace(/import\s*\{[\s\S]*?\}\s*from\s*["']\.\.\/api\/client["'];/, 'const { API_BASE_URL, getAuthToken, setAuthToken, setStoredUser, unwrap } = globalThis.__client;');
-  const { request } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {configurable:true, value:{
+    getItem: key => key === 'token' ? token : null,
+    removeItem: key => { if (key === 'token') token = null; },
+  }});
   const originalFetch = globalThis.fetch; const originalWindow = globalThis.window;
   globalThis.window = { dispatchEvent: () => expired++ };
   try {
@@ -47,7 +49,7 @@ test('HTTP failures remain failures and session expires only on 401', async () =
     globalThis.fetch = async () => new Response(null, { status: 204 });
     assert.equal(await request('/delete', undefined, 'DELETE'), null);
     assert.match(userError({ status: 404 }), /chưa sẵn sàng/);
-  } finally { globalThis.fetch = originalFetch; globalThis.window = originalWindow; delete globalThis.__client; }
+  } finally { globalThis.fetch = originalFetch; globalThis.window = originalWindow; if(storage) Object.defineProperty(globalThis, 'localStorage', storage); else delete globalThis.localStorage; }
 });
 import { pendingVerification, secondsUntil, readPending, PENDING_KEY } from '../src/user/otp.js';
 test('OTP deadlines use backend values, preserve zero cooldown, and survive refresh', () => {

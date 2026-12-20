@@ -1,3 +1,4 @@
+import { displayMessage } from "../api/feedback.js";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { ArrowDown, ArrowRight, Send, History, Plus, Copy, Check, Camera, X, BookOpen, Bookmark, CalendarDays, CookingPot, HeartPulse, CirclePlay, ExternalLink } from "lucide-react";
 import { VideoRecipeCard, videoAt } from "./VideoRecipeCard";
@@ -146,7 +147,7 @@ function ScanBubble({ scan, photo, open }) {
           ))}
         </ul>
       )}
-      {scan?.message && <p>{scan.message}</p>}
+      {scan?.message && <p>{displayMessage(scan.message, "Hãy kiểm tra lại nguyên liệu nhận diện được.")}</p>}
       <RecipeSuggestions recipes={scan?.suggestedRecipes} limit={3} open={open} />
     </div>
   );

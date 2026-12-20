@@ -5,6 +5,7 @@ import {
   setStoredUser,
   unwrap,
 } from "../api/client";
+import { requestMessage } from "../api/feedback.js";
 import { request } from "./api";
 
 /**
@@ -78,7 +79,7 @@ async function streamChat(sessionId, content, onStep, signal) {
         else if (event.name === "done") return unwrap(event.data);
         else if (event.name === "error") {
           const error = new Error(
-            event.data?.message || "Trợ lý đang gặp sự cố. Bạn có thể thử lại sau.",
+            requestMessage(event.data?.status, event.data, "/chat", "POST"),
           );
           error.status = event.data?.status;
           error.data = event.data;
@@ -112,15 +113,7 @@ function parseEvent(raw) {
 
 async function httpError(response, type, token) {
   const data = type.includes("json") ? await response.json().catch(() => null) : null;
-  const error = new Error(
-    data?.detail ||
-      data?.message ||
-      (data?.errors && typeof data.errors === "object" && !Array.isArray(data.errors)
-        ? Object.values(data.errors).flat().join("\n")
-        : null) ||
-      data?.title ||
-      "Dịch vụ tạm thời không khả dụng.",
-  );
+  const error = new Error(requestMessage(response.status, data, "/chat", "POST"));
   error.status = response.status;
   error.data = data;
   // 404/405 không kèm ApiResponse của VeggieAI = BE cũ chưa có route stream → dùng endpoint cũ.
@@ -128,7 +121,7 @@ async function httpError(response, type, token) {
     (response.status === 404 || response.status === 405) && data?.success !== false;
   const retry = Number(response.headers.get("Retry-After"));
   if (Number.isFinite(retry) && retry > 0) error.retryAfterSeconds = retry;
-  if (response.status === 401 && token) {
+  if (response.status === 401 && token && token === getAuthToken()) {
     setAuthToken(null);
     setStoredUser(null);
     window.dispatchEvent(new Event("veggie:session-expired"));

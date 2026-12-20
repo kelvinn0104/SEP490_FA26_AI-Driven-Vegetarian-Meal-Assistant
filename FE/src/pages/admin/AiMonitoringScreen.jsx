@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Activity,
   Bot,
@@ -56,7 +56,9 @@ export const AiMonitoringScreen = () => {
   const [analysisOutput, setAnalysisOutput] = useState(null);
   const [analysisError, setAnalysisError] = useState('');
 
+  const refreshId = useRef(0);
   const fetchAiData = useCallback(async ({ silent = false } = {}) => {
+    const id = ++refreshId.current;
     try {
       if (!silent) setLoading(true);
       setError('');
@@ -67,25 +69,17 @@ export const AiMonitoringScreen = () => {
         aiApi.getSummary(),
       ]);
 
-      if (modelsRes.status === 'fulfilled') {
-        setModels(Array.isArray(modelsRes.value) ? modelsRes.value : []);
-      }
-      if (telemetryRes.status === 'fulfilled') {
-        setLogs(Array.isArray(telemetryRes.value) ? telemetryRes.value : []);
-      }
-      if (summaryRes.status === 'fulfilled') setSummary(summaryRes.value || null);
-      if (healthRes.status === 'fulfilled') {
-        setHealth(healthRes.value || null);
-      }
-      if (
-        modelsRes.status === 'rejected' &&
-        telemetryRes.status === 'rejected'
-      ) {
-        setError(
-          modelsRes.reason?.message ||
-            'Không thể tải dữ liệu giám sát AI từ Backend.'
-        );
-      }
+      if (id !== refreshId.current) return;
+      const unavailable = [];
+      if (modelsRes.status === 'rejected') unavailable.push('mô hình');
+      if (telemetryRes.status === 'rejected') unavailable.push('lịch sử yêu cầu');
+      if (healthRes.status === 'rejected') unavailable.push('trạng thái dịch vụ');
+      if (summaryRes.status === 'rejected') unavailable.push('thống kê');
+      setModels(Array.isArray(modelsRes.value) ? modelsRes.value : []);
+      setLogs(Array.isArray(telemetryRes.value) ? telemetryRes.value : []);
+      setSummary(summaryRes.value || null);
+      setHealth(healthRes.value || null);
+      setError(unavailable.length ? 'Chưa tải được ' + unavailable.join(', ') + '. Hãy thử tải lại.' : '');
     } catch (err) {
       setError(err.message || 'Lỗi tải dữ liệu giám sát AI.');
     } finally {
@@ -100,10 +94,10 @@ export const AiMonitoringScreen = () => {
   useEffect(() => {
     if (!autoRefresh) return;
     const timer = setInterval(() => {
-      if (!document.hidden) fetchAiData({ silent: true });
+      if (!document.hidden && !loading && !updatingModelId && !refreshingLogs) fetchAiData({ silent: true });
     }, 10000);
     return () => clearInterval(timer);
-  }, [autoRefresh, fetchAiData]);
+  }, [autoRefresh, fetchAiData, loading, updatingModelId, refreshingLogs]);
 
   const handleRefreshTelemetry = async () => {
     try {
@@ -111,7 +105,7 @@ export const AiMonitoringScreen = () => {
       const data = await aiApi.getTelemetry(80);
       setLogs(Array.isArray(data) ? data : []);
     } catch (err) {
-      setError(err.message || 'Không thể làm mới telemetry.');
+      setError(err.message || 'Chưa tải được lịch sử yêu cầu.');
     } finally {
       setRefreshingLogs(false);
     }
@@ -157,7 +151,7 @@ export const AiMonitoringScreen = () => {
       }
     } catch (err) {
       setAnalysisError(
-        err.message || 'Không thể phân tích dinh dưỡng từ Backend.'
+        err.message || 'Chưa phân tích được dinh dưỡng.'
       );
     } finally {
       setIsCalculating(false);
@@ -283,7 +277,7 @@ export const AiMonitoringScreen = () => {
           <>
           <button type="button" className="va-button" aria-pressed={autoRefresh}
             onClick={() => setAutoRefresh((active) => !active)}>
-            Tự cập nhật
+            Tự cập nhật mỗi 10 giây
           </button>
           <button
             type="button"
@@ -424,7 +418,8 @@ export const AiMonitoringScreen = () => {
                 type="text"
                 value={logSearch}
                 onChange={(e) => setLogSearch(e.target.value)}
-                placeholder="Tìm theo tag, thông điệp, thời gian..."
+                aria-label="Tìm trong lịch sử yêu cầu"
+                placeholder="Tìm theo tác vụ, nội dung hoặc thời gian"
                 className="w-full h-8 pl-8 pr-7 rounded-xl bg-surface-container-low border border-outline-variant text-xs text-on-surface placeholder:text-on-surface/40 focus:outline-none focus:border-[#b9d899]"
               />
               {logSearch && (
@@ -463,7 +458,7 @@ export const AiMonitoringScreen = () => {
           <div className="space-y-1.5 font-mono text-xs max-h-[380px] overflow-y-auto pr-1">
             {filteredLogs.length === 0 ? (
               <div className="py-12 text-center text-on-surface-variant text-xs">
-                Không có bản ghi telemetry phù hợp bộ lọc.
+                Không có yêu cầu nào phù hợp bộ lọc.
               </div>
             ) : (
               filteredLogs.map((log) => (
@@ -471,7 +466,7 @@ export const AiMonitoringScreen = () => {
                   key={log.id}
                   className="p-2.5 rounded-xl bg-surface-container-low border border-outline-variant flex items-baseline justify-between gap-2.5"
                 >
-                  <div className="flex items-baseline gap-2 min-w-0">
+                  <div className="flex flex-wrap items-baseline gap-2 min-w-0">
                     <span className="text-on-surface/45 text-[11px] shrink-0 tabular-nums">
                       [{log.timestamp}]
                     </span>
@@ -483,8 +478,8 @@ export const AiMonitoringScreen = () => {
                     >
                       {log.tag}:
                     </span>
-                    <span className="text-on-surface text-xs break-words">
-                      {log.querySummary || log.message}
+                    <span className="text-on-surface text-xs [overflow-wrap:anywhere] min-w-0">
+                      {log.type === 'error' ? 'Yêu cầu không thành công' : log.querySummary || log.featureLabel || 'Đã xử lý'}
                     </span>
                   </div>
                   <span className="text-[10px] text-on-surface-variant shrink-0 tabular-nums">

@@ -59,7 +59,7 @@ export function Discover({ open, go, library = false }) {
               <VeggieMascot /> Hỏi Veggie
             </button>
             <button className="vp-text-button" onClick={() => go("create-plan", "quick")}>
-              Tạo nhanh thực đơn
+              Tạo thực đơn
               <ArrowRight size={17} />
             </button>
           </div>
@@ -125,14 +125,14 @@ export function Discover({ open, go, library = false }) {
       <section id="recipes" className="vp-library">
           <div className="vp-section-heading">
             <div>
-              <h2>{library ? "Thư viện công thức" : "Công thức chay"}</h2>
+              <h2>{library ? "Kho công thức" : "Công thức chay"}</h2>
             </div>
             <p role="status">
               {resource.loading
                 ? "Đang tải thư viện…"
                 : resource.error
                   ? "Chưa tải được thư viện"
-                  : `${filtered.length} công thức`}
+                  : `${filtered.length} món`}
             </p>
           </div>
         <div className="vp-toolbar">

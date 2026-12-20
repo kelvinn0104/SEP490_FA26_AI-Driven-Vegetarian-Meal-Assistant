@@ -222,7 +222,7 @@ export function CreatePost({ go, user, video = false, editPost = null, close, to
       <span><StatusIcon size={26} aria-hidden="true" /></span>
       <h2>{postStatusLabel(result)}</h2>
       <p>{published ? "Bài đã xuất hiện trên bảng tin." : "Bạn có thể theo dõi trạng thái trong Bài của tôi. Bài sẽ lên bảng tin sau khi được duyệt."}</p>
-      {upload.current?.media.durable === false && <Notice>Máy chủ hiện lưu tệp tạm thời; tệp có thể mất sau lần cập nhật máy chủ.</Notice>}
+      {upload.current?.media.durable === false && <Notice>Tệp chỉ được lưu tạm thời. Hãy giữ lại bản gốc trên thiết bị.</Notice>}
       <div className="vp-actions">
         <Button onClick={() => { close?.(true); go("user-posts"); }}>Bài của tôi</Button>
         <Button secondary onClick={() => { close?.(true); go("post-detail", result.id); }}>Xem bài</Button>

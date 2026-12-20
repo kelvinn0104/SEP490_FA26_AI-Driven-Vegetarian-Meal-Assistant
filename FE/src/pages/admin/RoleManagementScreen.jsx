@@ -42,7 +42,7 @@ export const RoleManagementScreen = () => {
       setRoles(Array.isArray(fetchedRoles) ? fetchedRoles : []);
       setPermissionsList(Array.isArray(fetchedPerms) ? fetchedPerms : []);
     } catch (err) {
-      setError(err.message || 'Không thể tải cấu hình vai trò & phân quyền từ Backend.');
+      setError(err.message || 'Chưa tải được vai trò và quyền truy cập.');
     } finally {
       setLoading(false);
     }

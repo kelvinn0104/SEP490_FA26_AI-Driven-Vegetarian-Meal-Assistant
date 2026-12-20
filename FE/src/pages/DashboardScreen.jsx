@@ -51,6 +51,8 @@ export const DashboardScreen = ({ onNavigate, pendingCount }) => {
       setStats(summary.value);
       setLastUpdated(new Date());
     } else {
+      setStats(null);
+      setLastUpdated(null);
       setError('Không tải được số liệu tổng quan.');
     }
     if (recent.status === 'fulfilled') {
@@ -245,6 +247,8 @@ export const DashboardScreen = ({ onNavigate, pendingCount }) => {
               <ApiErrorBanner error={chartError} onRetry={() => setChartRevision((value) => value + 1)} />
             ) : chartRows === null ? (
               <LoadingSkeleton rows={5} variant="table" />
+            ) : chartRows.length && chartRows.every(row => Number(row.newUsers) === 0) ? (
+              <p role="status" className="py-8 text-center text-sm text-on-surface-variant">Không có tài khoản mới trong {chartDays} ngày qua.</p>
             ) : (
               <GroupedBarChart data={chartRows.map(({ day, newUsers }) => ({ day, newUsers }))} series={SIGNUP_SERIES} height={220} />
             )}

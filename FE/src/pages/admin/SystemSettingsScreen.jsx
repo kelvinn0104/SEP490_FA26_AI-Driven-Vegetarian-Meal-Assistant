@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { Download, Loader2, Plus, Trash2 } from 'lucide-react';
+import { rules, settingValue } from './settingRules.js';
 import { settingsApi } from '../../api';
 import { exportToJson } from '../../utils/exportUtils';
 import {
@@ -16,7 +17,7 @@ import {
 const KEY_REGEX = /^[A-Za-z0-9_.-]+$/;
 
 export const SystemSettingsScreen = () => {
-  const [settings, setSettings] = useState([]);
+  const [allSettings, setSettings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
@@ -37,25 +38,32 @@ export const SystemSettingsScreen = () => {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
-  const fetchSettings = useCallback(async (search = '') => {
+  const query = searchQuery.trim().toLowerCase();
+  const settings = allSettings.filter(item =>
+    [item.key, item.value, item.description, rules.get(item.key)?.label]
+      .some(field => field?.toLowerCase().includes(query)));
+  const hint = rules.get(formKey.trim())?.label;
+  const sequence = useRef(0);
+  const fetchSettings = useCallback(async () => {
+    const id = ++sequence.current;
     try {
       setLoading(true);
       setError('');
-      const data = await settingsApi.getSettings(search);
+      const data = await settingsApi.getSettings();
+      if (id !== sequence.current) return;
       setSettings(Array.isArray(data) ? data : []);
     } catch (err) {
+      if (id !== sequence.current) return;
+      setSettings([]);
       setError(err.message || 'Không thể tải cấu hình hệ thống.');
     } finally {
-      setLoading(false);
+      if (id === sequence.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchSettings(searchQuery.trim());
-    }, 220);
-    return () => clearTimeout(timer);
-  }, [searchQuery, fetchSettings]);
+    fetchSettings();
+  }, [fetchSettings]);
 
   const openCreateModal = () => {
     setEditingKey(null);
@@ -98,6 +106,13 @@ export const SystemSettingsScreen = () => {
       nextErrors.value = 'Giá trị cấu hình tối đa 500 ký tự.';
     }
 
+    if (!editingKey && allSettings.some(item => item.key === k))
+      nextErrors.key = 'Khóa đã tồn tại. Hãy mở cấu hình hiện có để chỉnh sửa.';
+    if (!nextErrors.value) {
+      const { error } = settingValue(k, v, allSettings);
+      if (error) nextErrors.value = error;
+    }
+
     if (d.length > 255) {
       nextErrors.description = 'Mô tả tối đa 255 ký tự.';
     }
@@ -115,7 +130,7 @@ export const SystemSettingsScreen = () => {
       setSaving(true);
       await settingsApi.saveSetting({
         key: formKey.trim(),
-        value: formValue.trim(),
+        value: settingValue(formKey.trim(), formValue.trim(), allSettings).value,
         description: formDesc.trim() || undefined,
       });
       setIsModalOpen(false);
@@ -124,7 +139,7 @@ export const SystemSettingsScreen = () => {
           ? `Đã cập nhật cấu hình "${formKey.trim()}".`
           : `Đã thêm cấu hình "${formKey.trim()}".`
       );
-      await fetchSettings(searchQuery.trim());
+      await fetchSettings();
     } catch (err) {
       setModalError(err.message || 'Lưu cấu hình thất bại.');
     } finally {
@@ -177,7 +192,7 @@ export const SystemSettingsScreen = () => {
         label: 'Mô tả',
         render: (item) => (
           <span className="text-xs text-on-surface-variant block max-w-sm">
-            {item.description || '—'}
+            {rules.get(item.key)?.label || item.description || '—'}
           </span>
         ),
       },
@@ -230,7 +245,7 @@ export const SystemSettingsScreen = () => {
             <button
               type="button"
               onClick={() => exportToJson('veggieai-system-settings', settings)}
-              disabled={settings.length === 0}
+              disabled={loading || !!error || settings.length === 0}
               className="h-9 px-3.5 rounded-xl border border-outline-variant bg-surface hover:bg-surface-container-low text-on-surface text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -238,6 +253,7 @@ export const SystemSettingsScreen = () => {
             </button>
             <button
               type="button"
+              disabled={loading || !!error}
               onClick={openCreateModal}
               className="h-9 px-3.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
@@ -252,37 +268,50 @@ export const SystemSettingsScreen = () => {
       <ApiErrorBanner
         error={error}
         onDismiss={() => setError('')}
-        onRetry={() => fetchSettings(searchQuery.trim())}
+        onRetry={() => fetchSettings()}
       />
 
       <FilterToolbar
         search={searchQuery}
         onSearchChange={setSearchQuery}
-        searchPlaceholder="Tìm theo khóa (Key), giá trị hoặc mô tả..."
-        resultCount={settings.length}
+        searchPlaceholder="Tìm cấu hình"
+        resultCount={loading || error ? undefined : settings.length}
         onReset={() => setSearchQuery('')}
       />
 
-      <DataTable
+      {!error && !loading && settings.length > 0 && (
+        <ul className="va-surface divide-y divide-outline-variant md:hidden">
+          {settings.map(item => (
+            <li key={item.key} className="p-4">
+              <div className="flex items-start justify-between gap-2">
+                <button type="button" className="min-w-0 text-left text-primary [overflow-wrap:anywhere]"
+                  onClick={() => openEditModal(item)} aria-label={'Chỉnh sửa ' + item.key}>
+                  <span className="block text-xs font-mono">{item.key}</span>
+                  <strong className="block mt-1 text-base">{item.value}</strong>
+                </button>
+                <ActionIcon icon={<Trash2 className="w-4 h-4" aria-hidden="true" />}
+                  label={'Xóa ' + item.key} tone="danger"
+                  onClick={() => { setDeleteError(''); setDeletingKey(item.key); }} />
+              </div>
+              {(rules.has(item.key) || item.description) && <p className="mt-2 text-sm text-on-surface-variant [overflow-wrap:anywhere]">{rules.get(item.key)?.label || item.description}</p>}
+              <button type="button" className="mt-2 text-sm font-semibold text-primary py-2" onClick={() => openEditModal(item)}>Chỉnh sửa</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!error && <DataTable
+        className={!loading && settings.length ? 'hidden md:block' : ''}
         columns={columns}
         rows={settings}
         keyField="key"
         loading={loading}
-        emptyTitle="Chưa có khóa cấu hình phù hợp"
-        emptyDescription='Nhấn "Thêm cấu hình" để khởi tạo tham số hệ thống mới.'
-        emptyAction={
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="h-9 px-4 rounded-xl bg-primary text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            <span>Thêm cấu hình</span>
-          </button>
-        }
-      />
+        emptyTitle={searchQuery.trim() ? "Không tìm thấy cấu hình phù hợp" : "Chưa có cấu hình"}
+        emptyDescription={searchQuery.trim() ? "Thử từ khóa ngắn hơn hoặc xóa bộ lọc." : "Chọn Thêm cấu hình để bắt đầu."}
+        emptyAction={searchQuery.trim() ? (
+          <button type="button" className="va-button" onClick={() => setSearchQuery('')}>Xóa bộ lọc</button>
+        ) : null}
+      />}
 
-      {/* Create / Edit Setting Modal */}
       <Modal
         isOpen={isModalOpen}
         onClose={saving ? undefined : () => setIsModalOpen(false)}
@@ -320,7 +349,7 @@ export const SystemSettingsScreen = () => {
                 htmlFor="setting-key"
                 className="block text-xs font-semibold text-on-surface"
               >
-                Khóa cấu hình (Key) <span className="text-error">*</span>
+                Khóa cấu hình <span className="text-error">*</span>
               </label>
               <span className="text-[10px] font-mono text-on-surface-variant tabular-nums">
                 {formKey.trim().length}/100
@@ -350,7 +379,7 @@ export const SystemSettingsScreen = () => {
                 htmlFor="setting-value"
                 className="block text-xs font-semibold text-on-surface"
               >
-                Giá trị (Value) <span className="text-error">*</span>
+                Giá trị <span className="text-error">*</span>
               </label>
               <span className="text-[10px] font-mono text-on-surface-variant tabular-nums">
                 {formValue.trim().length}/500
@@ -368,6 +397,7 @@ export const SystemSettingsScreen = () => {
               placeholder="VD: false, 5, gemini-2.5-flash..."
               className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant font-mono text-xs text-on-surface focus:outline-none focus:border-primary"
             />
+            {hint && <p className="text-xs text-on-surface-variant">{hint}</p>}
             {fieldErrors.value && (
               <p className="text-[11px] text-error font-medium">{fieldErrors.value}</p>
             )}
