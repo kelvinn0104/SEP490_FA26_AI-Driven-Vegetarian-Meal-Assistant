@@ -1,5 +1,7 @@
+import { SearchSelect } from './SearchSelect';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import {
+  ArrowUpDown,
   AlertCircle,
   CheckCircle2,
   ChevronLeft,
@@ -244,7 +246,7 @@ export const FilterToolbar = ({
     filters.some((f) => f.value && f.value !== (f.defaultValue ?? 'all'));
 
   return (
-    <div
+    <div role="search"
       className={cn(
         'va-surface p-3 flex flex-col gap-2',
         className
@@ -261,6 +263,13 @@ export const FilterToolbar = ({
               <input
                 type="text"
                 aria-label={searchPlaceholder}
+                enterKeyHint="search"
+                onKeyDown={e => {
+                  if (e.key === 'Escape' && search) {
+                    e.stopPropagation();
+                    onSearchChange('');
+                  }
+                }}
                 value={search}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
@@ -269,7 +278,7 @@ export const FilterToolbar = ({
               {search && (
                 <button
                   type="button"
-                  onClick={() => onSearchChange('')}
+                  onClick={e => { e.currentTarget.previousElementSibling?.focus(); onSearchChange(''); }}
                   aria-label="Xóa từ khóa tìm kiếm"
                   className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-outline hover:text-on-surface cursor-pointer"
                 >
@@ -280,16 +289,19 @@ export const FilterToolbar = ({
           )}
 
           {filters.map((filter) => (
-            <label
+            <div
               key={filter.key}
-              className="flex items-center gap-1.5 text-xs text-on-surface-variant"
+              className="va-filter flex items-center gap-1.5 text-xs text-on-surface-variant"
             >
               {filter.label && (
                 <span className="font-semibold shrink-0 hidden sm:inline">
                   {filter.label}
                 </span>
               )}
-              <select
+              {filter.options?.length > 9 ? (
+                <SearchSelect label={filter.label || filter.key} options={filter.options}
+                  value={filter.value} onChange={filter.onChange} />
+              ) : <select
                 value={filter.value}
                 onChange={(e) => filter.onChange(e.target.value)}
                 aria-label={filter.label || filter.key}
@@ -300,8 +312,8 @@ export const FilterToolbar = ({
                     {opt.label}
                   </option>
                 ))}
-              </select>
-            </label>
+              </select>}
+            </div>
           ))}
 
           {children}
@@ -333,6 +345,46 @@ export const FilterToolbar = ({
 // ---------------------------------------------------------------------------
 // DataTable
 // ---------------------------------------------------------------------------
+export function PagedTable({ rows, loading, ...props }) {
+  const [page, setPage] = useState(1);
+  const top = useRef(null);
+  const [sort, setSort] = useState(null);
+  const pageSize = 15;
+  const sorted = !sort ? rows : [...rows].sort((a, b) => {
+    const left = a[sort.field], right = b[sort.field];
+    if (left == null || right == null) return (left == null) - (right == null);
+    return sort.direction * String(left).localeCompare(String(right), 'vi', { numeric: true });
+  });
+  const columns = props.columns.map(col => {
+    if (!col.sortField) return col;
+    const direction = sort?.field === col.sortField ? sort.direction : 0;
+    return {
+      ...col,
+      sortOrder: direction === 1 ? 'ascending' : direction === -1 ? 'descending' : 'none',
+      sortButton: <button type="button" className="inline-flex items-center gap-1 hover:text-primary"
+        onClick={() => {
+          setPage(1);
+          setSort(direction === -1 ? null : { field: col.sortField, direction: direction ? -1 : 1 });
+        }}>
+        {col.label}
+        {direction ? <span className="text-primary">{direction === 1 ? '↑' : '↓'}</span> : <ArrowUpDown className="size-3.5" aria-hidden="true" />}
+      </button>,
+    };
+  });
+  const current = Math.max(1, Math.min(page, Math.ceil(rows.length / pageSize)));
+  return (
+    <div ref={top} className="space-y-3 scroll-mt-20">
+      <DataTable {...props} columns={columns} loading={loading} rows={sorted.slice((current - 1) * pageSize, current * pageSize)} />
+      {!loading && rows.length > pageSize && <PaginationBar page={current} pageSize={pageSize}
+        totalCount={rows.length} onPageChange={next => {
+          setPage(next);
+          top.current.scrollIntoView({ block: 'start' });
+          top.current.querySelector('[role=region]')?.focus({ preventScroll: true });
+        }} />}
+    </div>
+  );
+}
+
 export const DataTable = ({
   columns = [],
   rows = [],
@@ -395,7 +447,7 @@ export const DataTable = ({
               {columns.map((col) => (
                 <th
                   key={col.key}
-                  scope="col"
+                  scope="col" aria-sort={col.sortOrder}
                   className={cn(
                     'py-3 px-3.5 whitespace-nowrap',
                     col.align === 'right' && 'text-right',
@@ -403,7 +455,7 @@ export const DataTable = ({
                     col.headerClassName
                   )}
                 >
-                  {col.label}
+                  {col.sortButton || col.label}
                 </th>
               ))}
             </tr>
@@ -427,6 +479,7 @@ export const DataTable = ({
                 >
                   {columns.map((col) => (
                     <td
+                      data-label={typeof col.label === 'string' ? col.label : undefined}
                       key={col.key}
                       className={cn(
                         'py-3 px-3.5 align-middle text-on-surface',
@@ -461,20 +514,26 @@ const MODAL_SIZES = {
   '2xl': 'max-w-5xl',
 };
 
-function DialogLayer({ titleId, onClose, side = false, className, children }) {
+export function DialogLayer({ titleId, label, onClose, side = false, className, children }) {
   const ref = useRef(null);
 
   useEffect(() => {
     const dialog = ref.current;
     dialog.showModal();
-    return () => dialog.close();
+    const observer = new MutationObserver(records => {
+      if (records.some(r => [...r.addedNodes].some(node => node.matches?.('[role=alert]')))) {
+        dialog.querySelector('[role=alert]')?.scrollIntoView({ block: 'nearest' });
+      }
+    });
+    observer.observe(dialog, { childList: true, subtree: true });
+    return () => { observer.disconnect(); dialog.close(); };
   }, []);
 
   return (
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      aria-label={titleId ? undefined : 'Hộp thoại'}
+      aria-label={titleId ? undefined : label || 'Hộp thoại'}
       onCancel={(event) => {
         event.preventDefault();
         onClose?.();
@@ -1101,3 +1160,14 @@ export const ActionIcon = ({
     </button>
   );
 };
+
+export function ReviewImage({ src, alt, className, ...props }) {
+  const [failed, setFailed] = useState(null);
+  if (!src || failed === src) {
+    return <span role="img" aria-label={'Ảnh không tải được · ' + alt}
+      className={cn(className, 'inline-flex items-center justify-center bg-surface-container-low text-on-surface-variant overflow-hidden')}>
+      <span className="truncate text-xs">Ảnh không tải được</span>
+    </span>;
+  }
+  return <img {...props} src={src} alt={alt} className={className} onError={() => setFailed(src)} />;
+}

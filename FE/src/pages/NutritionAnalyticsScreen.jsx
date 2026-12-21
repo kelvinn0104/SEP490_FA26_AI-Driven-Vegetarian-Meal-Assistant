@@ -353,14 +353,14 @@ export const NutritionAnalyticsScreen = ({ readOnly = false }) => {
                     Xu hướng 7 ngày
                   </h2>
                   <p className="text-xs text-on-surface-variant mt-0.5">
-                    Ngày chưa ghi bữa để trống.
+                    {weeklyChartRows.filter(row => row.calories != null).length}/{weeklyChartRows.length} ngày có dữ liệu. Khoảng trống là ngày chưa ghi bữa.
                   </p>
                 </div>
 
                 <div className="inline-flex p-1 rounded-xl bg-surface-container-low border border-outline-variant shrink-0">
                   <button
                     type="button"
-                    onClick={() => setTrendMode('calories')}
+                    aria-pressed={trendMode === 'calories'} onClick={() => setTrendMode('calories')}
                     className={cn(
                       'px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer',
                       trendMode === 'calories'
@@ -372,7 +372,7 @@ export const NutritionAnalyticsScreen = ({ readOnly = false }) => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setTrendMode('macros')}
+                    aria-pressed={trendMode === 'macros'} onClick={() => setTrendMode('macros')}
                     className={cn(
                       'px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer',
                       trendMode === 'macros'
@@ -393,49 +393,27 @@ export const NutritionAnalyticsScreen = ({ readOnly = false }) => {
                 emptyMessage="Chưa có dữ liệu xu hướng 7 ngày."
               />
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 pt-2">
-                {weeklyChartRows.map((day, idx) => {
-                  const hasDayData =
-                    day.hasData && day.calories !== null && day.calories !== undefined;
-                  return (
-                    <div
-                      key={day.date || idx}
-                      className={cn(
-                        'p-3 rounded-xl border text-xs space-y-1.5',
-                        hasDayData
-                          ? 'bg-surface-container-low/60 border-outline-variant'
-                          : 'bg-surface border-dashed border-outline-variant/80'
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-semibold text-on-surface">
-                          {day.dayLabel || day.day}
-                        </span>
-                        <span className="text-[10px] font-mono text-on-surface-variant tabular-nums">
-                          {hasDayData ? `${day.loggedUsersCount} người` : ''}
-                        </span>
-                      </div>
-                      {hasDayData ? (
-                        <div className="space-y-0.5 font-mono tabular-nums">
-                          <p className="text-sm font-bold text-primary">
-                            {formatVnNumber(day.calories)} kcal
-                          </p>
-                          <p className="text-[11px] text-on-surface-variant">
-                            {day.proteinGrams == null ? '—' : `${day.proteinGrams} g đạm`} •{' '}
-                            {day.fiberGrams !== null && day.fiberGrams !== undefined
-                              ? `${day.fiberGrams}g Xơ`
-                              : 'Thiếu Xơ'}
-                          </p>
-                        </div>
-                      ) : (
-                        <p className="text-[11px] text-on-surface-variant italic">
-                          Chưa ghi bữa
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+              <details className="border-t border-outline-variant pt-3 text-sm">
+                <summary className="cursor-pointer font-medium text-primary">Chi tiết từng ngày</summary>
+                <div className="mt-3 overflow-x-auto">
+                  <table className="w-full whitespace-nowrap text-right text-xs tabular-nums">
+                    <thead className="text-on-surface-variant">
+                      <tr><th className="text-left">Ngày</th><th>Người ghi</th>
+                        {weeklySeries.map(s => <th key={s.key} className="pl-4">{s.label}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {weeklyChartRows.map(day => (
+                        <tr key={day.date || day.day} className="border-t border-outline-variant">
+                          <th className="py-2 text-left">{day.day}</th>
+                          <td>{day.loggedUsersCount ?? '—'}</td>
+                          {weeklySeries.map(s => <td key={s.key}>{day[s.key] == null ? '—' : formatVnNumber(day[s.key])}</td>)}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
             </section>
           )}
 

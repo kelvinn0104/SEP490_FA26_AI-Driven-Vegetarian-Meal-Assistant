@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo } from 'react';
+import { DialogLayer, ReviewImage } from '../../components/admin/AdminPrimitives';
+import { useRef, useState, useEffect, useMemo } from 'react';
 import { Eye, Pencil, Plus, Trash2, X, ZoomIn } from 'lucide-react';
 import { challengesApi } from '../../api';
 import { useAuth } from '../../context/AuthContext';
@@ -41,7 +42,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
   const [error, setError] = useState('');
 
   const [mainTab, setMainTab] = useState('challenges');
-  const [challengeStatusFilter, setChallengeStatusFilter] = useState('all');
+  const [challengeStatusFilter, setChallengeStatusFilter] = useState(() => new URLSearchParams(location.search).get('filter') === 'active' ? 'active' : 'all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [difficultyFilter, setDifficultyFilter] = useState('all');
   const [checkinStatusFilter, setCheckinStatusFilter] = useState('pending');
@@ -74,41 +75,51 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
   const [detailError, setDetailError] = useState('');
   const [previewImage, setPreviewImage] = useState(null);
 
+  const [formError, setFormError] = useState('');
+  const listRequest = useRef(0);
+  const pendingSearch = useRef();
   const fetchData = async () => {
+    clearTimeout(pendingSearch.current);
+    const request = ++listRequest.current;
     try {
       setLoading(true);
       setError('');
       const [challengeList, statData, checkinList] = await Promise.all([
-        challengesApi.getChallenges({
+        mainTab !== 'challenges' ? null : challengesApi.getChallenges({
           status: challengeStatusFilter !== 'all' ? challengeStatusFilter : undefined,
           category: categoryFilter !== 'all' ? categoryFilter : undefined,
           difficulty: difficultyFilter !== 'all' ? difficultyFilter : undefined,
-          search: searchQuery || undefined,
+          search: searchQuery.trim() || undefined,
         }),
         challengesApi.getStats(),
-        challengesApi.getCheckinsQueue({
+        mainTab !== 'checkins' ? null : challengesApi.getCheckinsQueue({
           status: checkinStatusFilter !== 'all' ? checkinStatusFilter : undefined,
-          search: searchQuery || undefined,
+          search: searchQuery.trim() || undefined,
         }),
       ]);
 
-      setChallenges(challengeList || []);
+      if (request !== listRequest.current) return;
+      if (challengeList) setChallenges(challengeList);
       if (statData) setStats(statData);
-      setCheckins(checkinList || []);
+      if (checkinList) setCheckins(checkinList);
       if (detailChallenge) {
         const updatedTarget = (challengeList || []).find((c) => c.id === detailChallenge.id);
         if (updatedTarget) setDetailChallenge(updatedTarget);
       }
-    } catch (err) {
-      setError(err.message || 'Không thể tải dữ liệu thử thách lối sống chay.');
+    } catch {
+      if (request === listRequest.current) setError('Chưa tải được danh sách thử thách.');
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchData();
-  }, [mainTab, challengeStatusFilter, categoryFilter, difficultyFilter, checkinStatusFilter]);
+    pendingSearch.current = setTimeout(fetchData, searchQuery.trim() ? 320 : 0);
+    return () => {
+      clearTimeout(pendingSearch.current);
+      listRequest.current++;
+    };
+  }, [searchQuery, mainTab, challengeStatusFilter, categoryFilter, difficultyFilter, checkinStatusFilter]);
 
   const handleOpenCreate = () => {
     if (isReadOnly) return;
@@ -121,9 +132,11 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
     setFormBadgeName('Mầm Xanh Kiên Trì');
     setFormBadgeIcon('emoji_events');
     setFormBannerUrl('');
-    setFormStatus('active');
-    setFormTasks(['Ăn 100% bữa ăn thuần thực vật', 'Đảm bảo nguồn đạm thực vật chính']);
+    setFormStatus('draft');
+    setFormTasks([]);
     setFormNutritionistNote('');
+    setNewTaskInput('');
+    setFormError('');
     setIsChallengeModalOpen(true);
   };
 
@@ -141,12 +154,17 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
     setFormStatus(challenge.status || 'active');
     setFormTasks(challenge.dailyTasks ? [...challenge.dailyTasks] : []);
     setFormNutritionistNote(challenge.nutritionistNote || '');
+    setNewTaskInput('');
+    setFormError('');
     setIsChallengeModalOpen(true);
   };
 
   const handleSaveChallenge = async (e) => {
     e.preventDefault();
-    if (isReadOnly || !formTitle.trim()) return;
+    if (isReadOnly || isSubmitting) return;
+    if (!formTitle.trim()) return setFormError('Nhập tên thử thách.');
+    if (newTaskInput.trim()) return setFormError('Thêm nhiệm vụ đang nhập hoặc xóa nội dung trước khi lưu.');
+    setFormError('');
 
     try {
       setIsSubmitting(true);
@@ -154,7 +172,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
       const payload = {
         title: formTitle.trim(),
         description: formDescription.trim(),
-        durationDays: parseInt(formDurationDays, 10) || 7,
+        durationDays: Number(formDurationDays),
         category: formCategory,
         difficulty: formDifficulty,
         badgeName: formBadgeName.trim(),
@@ -174,7 +192,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
       setIsChallengeModalOpen(false);
       await fetchData();
     } catch (err) {
-      setError(err.message || 'Lỗi khi lưu chiến dịch thử thách.');
+      setFormError(err.message || 'Chưa lưu được thử thách.');
     } finally {
       setIsSubmitting(false);
     }
@@ -199,16 +217,18 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
     }
   };
 
+  const detailRequest = useRef(0);
   const loadChallengeDetail = async (challengeId) => {
+    const request = ++detailRequest.current;
     try {
       setDetailLoading(true);
       setDetailError('');
       const list = await challengesApi.getCheckinsQueue({ challengeId });
-      setDetailCheckins(list || []);
+      if (request === detailRequest.current) setDetailCheckins(list || []);
     } catch (err) {
-      setDetailError(err.message || 'Không thể tải danh sách thành viên tham gia thử thách.');
+      if (request === detailRequest.current) setDetailError(err.message || 'Không thể tải danh sách thành viên tham gia thử thách.');
     } finally {
-      setDetailLoading(false);
+      if (request === detailRequest.current) setDetailLoading(false);
     }
   };
 
@@ -250,7 +270,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
 
   const handleConfirmReview = async (e) => {
     e.preventDefault();
-    if (isReadOnly || !selectedCheckin) return;
+    if (isReadOnly || !selectedCheckin || isSubmitting) return;
 
     try {
       setIsSubmitting(true);
@@ -284,7 +304,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
         </button>
       )} />
 
-      <SectionSwitch label="Thử thách và bài check-in" selected={mainTab} onSelect={setMainTab}
+      <SectionSwitch label="Thử thách và bài check-in" selected={mainTab} onSelect={tab => { setMainTab(tab); setSearchQuery(''); }}
         items={[
           { id: 'challenges', label: 'Thử thách' },
           { id: 'checkins', label: 'Bài check-in', count: !loading && !error ? stats.pendingCheckins : null },
@@ -300,8 +320,8 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
           className="flex-1 min-w-[240px]"
         >
           <input
-            type="text"
-            placeholder="Tìm kiếm thử thách hoặc thành viên check-in..."
+            type="search" aria-label="Tìm kiếm trong thẻ hiện tại"
+            placeholder={mainTab === 'challenges' ? 'Tìm thử thách' : 'Tìm thành viên check-in'}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full px-4 py-2 text-xs bg-surface rounded-lg border border-surface-container-high"
@@ -362,7 +382,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
       ) : mainTab === 'challenges' ? (
         challenges.length === 0 ? (
           <div className="py-16 text-center bg-surface-container-lowest rounded-2xl border border-surface-container-high/60 p-8 text-xs text-outline">
-            Chưa có chiến dịch thử thách nào trong cơ sở dữ liệu.
+            Không có thử thách phù hợp.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -376,7 +396,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                   className="h-36 relative bg-surface-container cursor-pointer group"
                 >
                   {challenge.bannerUrl ? (
-                    <img
+                    <ReviewImage
                       src={challenge.bannerUrl}
                       alt={challenge.title}
                       className="w-full h-full object-cover"
@@ -486,7 +506,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                     title="Bấm để xem ảnh lớn"
                     className="relative group shrink-0 rounded-xl overflow-hidden cursor-zoom-in"
                   >
-                    <img
+                    <ReviewImage
                       src={item.mediaUrl}
                       alt={item.mealTitle}
                       className="w-16 h-16 object-cover transition-transform group-hover:scale-105"
@@ -508,13 +528,13 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
               </div>
               <div className="flex items-center gap-2">
                 <span className="px-2.5 py-1 rounded-full bg-surface-container text-xs font-bold">
-                  {item.status}
+                  {CHECKIN_STATUS_META[item.status]?.label || item.status}
                 </span>
                 {!isReadOnly && (
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedCheckin(item);
+                      setError(''); setSelectedCheckin(item);
                       setReviewDecision('approved');
                       setReviewComment(item.nutritionistComment || 'Mâm cơm đạt chuẩn dinh dưỡng thuần chay!');
                     }}
@@ -530,15 +550,15 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
       )}
 
       {isChallengeModalOpen && !isReadOnly && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <DialogLayer label="Thông tin thử thách" className="max-w-2xl rounded-xl" onClose={() => !isSubmitting && setIsChallengeModalOpen(false)}>
           <div className="bg-surface-container-lowest w-full max-w-2xl rounded-2xl border border-surface-container-high shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
             <div className="px-6 py-4 border-b border-surface-container-high flex items-center justify-between">
               <h3 className="text-lg font-bold text-on-surface">
-                {editingChallenge ? 'Cập Nhật Thử Thách' : 'Tạo Chiến Dịch Thử Thách Mới'}
+                {editingChallenge ? 'Sửa thử thách' : 'Tạo thử thách'}
               </h3>
               <button
                 type="button"
-                onClick={() => setIsChallengeModalOpen(false)}
+                disabled={isSubmitting} onClick={() => setIsChallengeModalOpen(false)}
                 aria-label="Đóng"
                 className="p-1 rounded-lg text-on-surface-variant cursor-pointer"
               >
@@ -548,8 +568,8 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
 
             <form onSubmit={handleSaveChallenge} className="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
               <div>
-                <label className="font-bold text-on-surface block mb-1">Tên thử thách *</label>
-                <input
+                <label htmlFor="VeganChallengeManagement-formTitle" className="font-bold text-on-surface block mb-1">Tên thử thách *</label>
+                <input id="VeganChallengeManagement-formTitle"
                   type="text"
                   required
                   value={formTitle}
@@ -559,8 +579,8 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
               </div>
 
               <div>
-                <label className="font-bold text-on-surface block mb-1">Mô tả mục tiêu</label>
-                <textarea
+                <label htmlFor="VeganChallengeManagement-formDescription" className="font-bold text-on-surface block mb-1">Mô tả mục tiêu</label>
+                <textarea id="VeganChallengeManagement-formDescription"
                   rows={2}
                   value={formDescription}
                   onChange={(e) => setFormDescription(e.target.value)}
@@ -568,12 +588,12 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold block mb-1">Số ngày</label>
-                  <input
+                  <label htmlFor="VeganChallengeManagement-formDurationDays" className="font-bold block mb-1">Số ngày</label>
+                  <input id="VeganChallengeManagement-formDurationDays"
                     type="number"
-                    min={3}
+                    required inputMode="numeric" min={3}
                     max={90}
                     value={formDurationDays}
                     onChange={(e) => setFormDurationDays(e.target.value)}
@@ -581,8 +601,8 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                   />
                 </div>
                 <div>
-                  <label className="font-bold block mb-1">Danh mục</label>
-                  <select
+                  <label htmlFor="VeganChallengeManagement-formCategory" className="font-bold block mb-1">Danh mục</label>
+                  <select id="VeganChallengeManagement-formCategory"
                     value={formCategory}
                     onChange={(e) => setFormCategory(e.target.value)}
                     className="w-full px-3 py-2 bg-surface rounded-xl border border-surface-container-high"
@@ -594,8 +614,8 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                   </select>
                 </div>
                 <div>
-                  <label className="font-bold block mb-1">Trạng thái</label>
-                  <select
+                  <label htmlFor="VeganChallengeManagement-formStatus" className="font-bold block mb-1">Trạng thái</label>
+                  <select id="VeganChallengeManagement-formStatus"
                     value={formStatus}
                     onChange={(e) => setFormStatus(e.target.value)}
                     className="w-full px-3 py-2 bg-surface rounded-xl border border-surface-container-high"
@@ -606,10 +626,23 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                     <option value="draft">Bản nháp</option>
                   </select>
                 </div>
+                <label className="font-bold">Độ khó
+                  <select value={formDifficulty} onChange={e => setFormDifficulty(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 bg-surface rounded-xl border border-surface-container-high font-normal">
+                    <option value="easy">Dễ</option>
+                    <option value="medium">Trung bình</option>
+                    <option value="hard">Nâng cao</option>
+                  </select>
+                </label>
               </div>
 
+              <div className="space-y-1">
+                <label htmlFor="VeganChallengeManagement-formBadgeName" className="font-semibold">Tên huy hiệu hoàn thành</label>
+                <input id="VeganChallengeManagement-formBadgeName" value={formBadgeName} onChange={e => setFormBadgeName(e.target.value)}
+                  className="w-full px-3 py-2" />
+              </div>
               <ImageUploadField
-                label="Ảnh Banner Chiến dịch (URL hoặc tải ảnh lên)"
+                label="Ảnh bìa"
                 value={formBannerUrl}
                 onChange={setFormBannerUrl}
               />
@@ -620,6 +653,13 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                   <input
                     type="text"
                     value={newTaskInput}
+                    aria-label="Nhiệm vụ mới"
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        e.currentTarget.nextElementSibling?.click();
+                      }
+                    }}
                     onChange={(e) => setNewTaskInput(e.target.value)}
                     placeholder="Nhập nhiệm vụ..."
                     className="flex-1 px-3 py-2 bg-surface rounded-xl border border-surface-container-high"
@@ -628,6 +668,11 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                     type="button"
                     onClick={() => {
                       if (!newTaskInput.trim()) return;
+                      if (formTasks.some(t => t.trim().toLowerCase() === newTaskInput.trim().toLowerCase())) {
+                        setFormError('Nhiệm vụ này đã có trong danh sách.');
+                        return;
+                      }
+                      setFormError('');
                       setFormTasks([...formTasks, newTaskInput.trim()]);
                       setNewTaskInput('');
                     }}
@@ -658,7 +703,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsChallengeModalOpen(false)}
+                  disabled={isSubmitting} onClick={() => setIsChallengeModalOpen(false)}
                   className="px-4 py-2 rounded-xl bg-surface-container font-semibold cursor-pointer"
                 >
                   Hủy
@@ -668,20 +713,21 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                   disabled={isSubmitting}
                   className="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold disabled:opacity-50 cursor-pointer"
                 >
-                  {isSubmitting ? 'Đang lưu...' : 'Lưu chiến dịch'}
+                  {isSubmitting ? 'Đang lưu...' : 'Lưu thử thách'}
                 </button>
               </div>
+              <ApiErrorBanner error={formError} onDismiss={() => setFormError("")} />
             </form>
           </div>
-        </div>
+        </DialogLayer>
       )}
 
       {detailChallenge && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <DialogLayer label="Chi tiết thử thách" className="max-w-3xl rounded-xl" onClose={() => setDetailChallenge(null)}>
           <div className="bg-surface-container-lowest w-full max-w-3xl rounded-2xl border border-surface-container-high shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
             <div className="h-40 relative bg-surface-container shrink-0">
               {detailChallenge.bannerUrl ? (
-                <img
+                <ReviewImage
                   src={detailChallenge.bannerUrl}
                   alt={detailChallenge.title}
                   className="w-full h-full object-cover"
@@ -821,7 +867,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               {p.userAvatar ? (
-                                <img
+                                <ReviewImage
                                   src={p.userAvatar}
                                   alt={p.userName}
                                   className="w-9 h-9 rounded-full object-cover shrink-0"
@@ -869,7 +915,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                                   title="Bấm để xem ảnh lớn"
                                   className="relative group shrink-0 rounded-lg overflow-hidden cursor-zoom-in border border-surface-container-high/60"
                                 >
-                                  <img
+                                  <ReviewImage
                                     src={item.mediaUrl}
                                     alt={item.mealTitle}
                                     className="w-14 h-14 object-cover transition-transform group-hover:scale-105"
@@ -905,7 +951,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setSelectedCheckin(item);
+                                    setError(''); setSelectedCheckin(item);
                                     setReviewDecision('approved');
                                     setReviewComment(item.nutritionistComment || 'Mâm cơm đạt chuẩn dinh dưỡng thuần chay!');
                                   }}
@@ -947,14 +993,14 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
               </button>
             </div>
           </div>
-        </div>
+        </DialogLayer>
       )}
 
       {selectedCheckin && !isReadOnly && (
-        <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <DialogLayer label="Duyệt bài điểm danh" className="max-w-md rounded-xl" onClose={() => !isSubmitting && setSelectedCheckin(null)}>
           <form
             onSubmit={handleConfirmReview}
-            className="bg-surface-container-lowest w-full max-w-md rounded-2xl border border-surface-container-high shadow-2xl p-6 space-y-4 text-xs"
+            className="overflow-y-auto bg-surface-container-lowest w-full max-w-md rounded-2xl border border-surface-container-high shadow-2xl p-6 space-y-4 text-xs"
           >
             <h3 className="text-base font-bold text-on-surface">
               Duyệt Check-in Ngày {selectedCheckin.dayNumber} - {selectedCheckin.userName}
@@ -972,7 +1018,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
                 title="Bấm để phóng to ảnh check-in"
                 className="relative w-full h-40 rounded-xl overflow-hidden border border-surface-container-high/70 group cursor-zoom-in block"
               >
-                <img
+                <ReviewImage
                   src={selectedCheckin.mediaUrl}
                   alt={selectedCheckin.mealTitle}
                   className="w-full h-full object-cover"
@@ -1009,15 +1055,17 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
             </div>
             <textarea
               rows={3}
+              aria-label="Nhận xét gửi người dùng"
               value={reviewComment}
               onChange={(e) => setReviewComment(e.target.value)}
               placeholder="Nhận xét gửi người dùng..."
               className="w-full p-3 rounded-xl bg-surface border border-surface-container-high"
             />
+            <ApiErrorBanner error={error} onDismiss={() => setError('')} />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setSelectedCheckin(null)}
+                disabled={isSubmitting} onClick={() => setSelectedCheckin(null)}
                 className="px-4 py-2 rounded-xl bg-surface-container cursor-pointer"
               >
                 Đóng
@@ -1031,14 +1079,11 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
               </button>
             </div>
           </form>
-        </div>
+        </DialogLayer>
       )}
 
       {previewImage && (
-        <div
-          onClick={() => setPreviewImage(null)}
-          className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
-        >
+        <DialogLayer label="Ảnh điểm danh" className="max-w-3xl rounded-xl" onClose={() => setPreviewImage(null)}>
           <div
             onClick={(e) => e.stopPropagation()}
             className="bg-surface-container-lowest rounded-2xl border border-surface-container-high shadow-2xl max-w-3xl w-full overflow-hidden flex flex-col max-h-[90vh]"
@@ -1072,14 +1117,14 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
               </div>
             </div>
             <div className="p-4 bg-black/90 flex items-center justify-center overflow-auto flex-1">
-              <img
+              <ReviewImage
                 src={previewImage.url}
                 alt={previewImage.title || 'Ảnh check-in'}
                 className="max-h-[72vh] max-w-full object-contain rounded-lg"
               />
             </div>
           </div>
-        </div>
+        </DialogLayer>
       )}
     </div>
   );

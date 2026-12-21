@@ -1,3 +1,4 @@
+import { initialStaffSearch, staffSearch } from '../../utils/staffInput';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Download,
@@ -48,7 +49,7 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
   const [error, setError] = useState('');
   const [toast, setToast] = useState(null);
 
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialStaffSearch);
   const [roleFilter, setRoleFilter] = useState(isModManagement ? 'Mod' : 'all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [page, setPage] = useState(1);
@@ -112,15 +113,12 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
   }, [fetchUsers]);
 
   const filteredUsers = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const match = staffSearch(searchQuery);
     return users.filter((u) => {
       const userRole = normalizeRole(u.role) || u.role;
       if (isModManagement && userRole !== 'Mod') return false;
       const matchesSearch =
-        !q ||
-        (u.name || '').toLowerCase().includes(q) ||
-        (u.email || '').toLowerCase().includes(q) ||
-        String(u.id || '').toLowerCase().includes(q);
+        match(u.id, u.name, u.email);
       const matchesRole = roleFilter === 'all' || userRole === roleFilter;
       const uStatus = String(u.status || '').toLowerCase();
       const matchesStatus =
@@ -216,7 +214,7 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
 
   const handleCreateUser = async (e) => {
     e.preventDefault();
-    if (!canCreateAccount) return;
+    if (!canCreateAccount || submitting) return;
     const trimmedName = newUserName.trim();
     const trimmedEmail = newUserEmail.trim();
     if (!trimmedName) {
@@ -677,7 +675,7 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
 
       {/* Create User / Mod Modal */}
       <Modal
-        isOpen={isAddUserOpen && isSuperAdmin}
+        isOpen={isAddUserOpen && canCreateAccount}
         onClose={() => setIsAddUserOpen(false)}
         title={isModManagement ? 'Tạo Moderator' : 'Tạo tài khoản'}
         subtitle="Tài khoản có thể đăng nhập ngay sau khi tạo."
@@ -707,10 +705,10 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
       >
         <form id="create-user-form" onSubmit={handleCreateUser} className="space-y-3.5 text-xs">
           <div>
-            <label className="block font-semibold text-on-surface mb-1">
+            <label htmlFor="UserManagement-newUserName" className="block font-semibold text-on-surface mb-1">
               Họ và tên <span className="text-error">*</span>
             </label>
-            <input
+            <input id="UserManagement-newUserName"
               type="text"
               required
               value={newUserName}
@@ -721,13 +719,13 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
           </div>
 
           <div>
-            <label className="block font-semibold text-on-surface mb-1">
+            <label htmlFor="UserManagement-newUserEmail" className="block font-semibold text-on-surface mb-1">
               Email <span className="text-error">*</span>
             </label>
-            <input
+            <input id="UserManagement-newUserEmail"
               type="email"
               required
-              value={newUserEmail}
+              autoCapitalize="none" autoComplete="off" value={newUserEmail}
               onChange={(e) => setNewUserEmail(e.target.value)}
               placeholder="user@veggie.vn"
               className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface font-mono focus:outline-none focus:border-primary"
@@ -735,14 +733,14 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
           </div>
 
           <div>
-            <label className="block font-semibold text-on-surface mb-1">
+            <label htmlFor="UserManagement-newUserPassword" className="block font-semibold text-on-surface mb-1">
               Mật khẩu khởi tạo (tối thiểu 6 ký tự) <span className="text-error">*</span>
             </label>
-            <input
+            <input id="UserManagement-newUserPassword"
               type="password"
               required
               minLength={6}
-              value={newUserPassword}
+              autoComplete="new-password" value={newUserPassword}
               onChange={(e) => setNewUserPassword(e.target.value)}
               placeholder="••••••••"
               className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary"
@@ -751,8 +749,8 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
 
           {!isModManagement && isSuperAdmin && (
             <div>
-              <label className="block font-semibold text-on-surface mb-1">Vai trò hệ thống</label>
-              <select
+              <label htmlFor="UserManagement-newUserRole" className="block font-semibold text-on-surface mb-1">Vai trò hệ thống</label>
+              <select id="UserManagement-newUserRole"
                 value={newUserRole}
                 onChange={(e) => setNewUserRole(e.target.value)}
                 className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm font-semibold text-on-surface focus:outline-none focus:border-primary cursor-pointer"

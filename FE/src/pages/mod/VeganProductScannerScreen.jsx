@@ -1,4 +1,6 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { ReviewImage } from '../../components/admin/AdminPrimitives';
+import { staffSearch } from '../../utils/staffInput';
+import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Edit3,
   Eye,
@@ -29,7 +31,7 @@ import { ImageUploadField } from '../../components/ui/OperationalHelpers';
 import { cn, formatVnNumber } from '../../utils/adminHelpers';
 
 const VEGAN_STATUS_LABELS = {
-  vegan: '100% Thuần chay',
+  vegan: 'Thuần chay',
   vegetarian: 'Chay Sữa/Trứng',
   non_vegan: 'Có chất động vật',
   pending_review: 'Chờ thẩm định',
@@ -74,7 +76,7 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
   const [error, setError] = useState('');
   const [toast, setToast] = useState(null);
 
-  const [activeTab, setActiveTab] = useState('catalog');
+  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(location.search).get('filter') === 'queue' ? 'queue' : 'catalog');
   const [statusFilter, setStatusFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -108,7 +110,9 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
   const [deleteError, setDeleteError] = useState('');
   const [deleting, setDeleting] = useState(false);
 
+  const listRequest = useRef(0);
   const fetchData = useCallback(async () => {
+    const request = ++listRequest.current;
     try {
       setLoading(true);
       setError('');
@@ -127,12 +131,14 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
         productScansApi.getStats(),
       ]);
 
+      if (request !== listRequest.current) return;
       setProducts(Array.isArray(listRes) ? listRes : []);
       if (statsRes) setStats(statsRes);
     } catch (err) {
+      if (request !== listRequest.current) return;
       setError(err.message || 'Không thể tải dữ liệu thẩm định nhãn sản phẩm.');
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
   }, [activeTab, statusFilter, categoryFilter]);
 
@@ -141,14 +147,10 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
   }, [fetchData]);
 
   const visibleProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return products;
+    const match = staffSearch(searchQuery);
     return products.filter(
       (p) =>
-        (p.productName || '').toLowerCase().includes(q) ||
-        (p.brand || '').toLowerCase().includes(q) ||
-        (p.barcode || '').toLowerCase().includes(q) ||
-        (p.ingredientListRaw || '').toLowerCase().includes(q)
+        match(p.id, p.productName, p.brand, p.barcode, p.ingredientListRaw)
     );
   }, [products, searchQuery]);
 
@@ -163,7 +165,7 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
     setFormLabelImageUrl('');
     setFormIngredientRaw('');
     setFormFlaggedInput('');
-    setFormVeganStatus('vegan');
+    setFormVeganStatus('pending_review');
     setFormNutritionistNotes('');
     setFormModalError('');
     setIsAddEditOpen(true);
@@ -184,7 +186,7 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
         ? item.flaggedNonVeganIngredients.join(', ')
         : ''
     );
-    setFormVeganStatus(item.veganStatus || 'vegan');
+    setFormVeganStatus(item.veganStatus || 'pending_review');
     setFormNutritionistNotes(item.nutritionistNotes || '');
     setFormModalError('');
     setIsAddEditOpen(true);
@@ -196,6 +198,11 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
 
     if (!formName.trim()) {
       setFormModalError('Tên sản phẩm không được để trống.');
+      return;
+    }
+    if (isSubmitting) return;
+    if (formBarcode.trim() && products.some(p => p.id !== editingItem?.id && p.barcode === formBarcode.trim())) {
+      setFormModalError('Mã vạch đã có trong danh sách. Kiểm tra lại sản phẩm.');
       return;
     }
     if (!formIngredientRaw.trim()) {
@@ -265,7 +272,7 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
 
   const handleOpenReview = (item) => {
     setSelectedReviewItem(item);
-    setReviewVerdict(item.veganStatus === 'pending_review' ? 'vegan' : item.veganStatus || 'vegan');
+    setReviewVerdict(item.veganStatus === 'pending_review' ? '' : item.veganStatus || '');
     setReviewNotes(item.nutritionistNotes || '');
     setReviewFlaggedInput(
       Array.isArray(item.flaggedNonVeganIngredients)
@@ -277,7 +284,11 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
 
   const handleConfirmReview = async (e) => {
     e.preventDefault();
-    if (isReadOnly || !selectedReviewItem) return;
+    if (isReadOnly || !selectedReviewItem || isSubmitting) return;
+    if (!reviewVerdict) {
+      setReviewModalError('Chọn kết quả sau khi đối chiếu thành phần trên nhãn.');
+      return;
+    }
 
     try {
       setIsSubmitting(true);
@@ -293,7 +304,7 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
       const name = selectedReviewItem.productName;
       setSelectedReviewItem(null);
       await fetchData();
-      setToast({ message: `Đã xác nhận chứng nhận cho "${name}".`, tone: 'success' });
+      setToast({ message: `Đã lưu kết quả thẩm định "${name}".`, tone: 'success' });
     } catch (err) {
       setReviewModalError(err.message || 'Lỗi khi thẩm định nhãn sản phẩm.');
     } finally {
@@ -332,7 +343,7 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
                 className="h-9 px-4 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <PlusCircle className="w-4 h-4" aria-hidden="true" />
-                <span>Thêm Sản phẩm Mới</span>
+                <span>Thêm sản phẩm</span>
               </button>
             )}
           </>
@@ -368,12 +379,12 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
             ? [
                 {
                   key: 'status',
-                  label: 'Chứng nhận',
+                  label: 'Kết quả',
                   value: statusFilter,
                   onChange: setStatusFilter,
                   options: [
                     { value: 'all', label: 'Mọi chứng nhận' },
-                    { value: 'vegan', label: '100% Thuần chay' },
+                    { value: 'vegan', label: 'Thuần chay' },
                     { value: 'vegetarian', label: 'Chay Sữa/Trứng' },
                     { value: 'non_vegan', label: 'Có chất động vật' },
                     { value: 'pending_review', label: 'Chờ thẩm định' },
@@ -421,7 +432,7 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
               >
                 <div className="h-44 relative bg-surface-container-low">
                   {frontImg ? (
-                    <img
+                    <ReviewImage
                       src={frontImg}
                       alt={item.productName}
                       className="w-full h-full object-contain p-2"
@@ -433,7 +444,7 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
                   )}
                   <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
                     <span className="px-2 py-0.5 rounded-lg bg-[#111a15]/75 text-white text-[11px] font-mono font-semibold">
-                      {item.barcode || 'No Barcode'}
+                      {item.barcode || 'Chưa có mã vạch'}
                     </span>
                     <StatusPill
                       status={getStatusPillTone(item.veganStatus)}
@@ -514,9 +525,9 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
         title={
           editingItem
             ? 'Cập nhật Sản phẩm Đóng gói'
-            : 'Thêm Sản phẩm vào Kho Thẩm định'
+            : 'Thêm sản phẩm'
         }
-        subtitle="Lưu trữ thông tin bao bì, thành phần OCR và danh sách phụ gia cảnh báo."
+        subtitle="Đối chiếu bảng thành phần trước khi kết luận."
         headerIcon={<ScanLine className="w-5 h-5" />}
         size="lg"
         error={formModalError}
@@ -543,10 +554,10 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
       >
         <form id="product-scan-form" onSubmit={handleSaveProduct} className="space-y-4 text-xs">
           <div>
-            <label className="font-semibold text-on-surface block mb-1">
+            <label htmlFor="VeganProductScanner-formName" className="font-semibold text-on-surface block mb-1">
               Tên sản phẩm <span className="text-error">*</span>
             </label>
-            <input
+            <input id="VeganProductScanner-formName"
               type="text"
               required
               value={formName}
@@ -558,8 +569,8 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="font-semibold text-on-surface block mb-1">Mã vạch</label>
-              <input
+              <label htmlFor="VeganProductScanner-formBarcode" className="font-semibold text-on-surface block mb-1">Mã vạch</label>
+              <input id="VeganProductScanner-formBarcode"
                 type="text"
                 value={formBarcode}
                 onChange={(e) => setFormBarcode(e.target.value)}
@@ -568,8 +579,8 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
               />
             </div>
             <div>
-              <label className="font-semibold text-on-surface block mb-1">Thương hiệu</label>
-              <input
+              <label htmlFor="VeganProductScanner-formBrand" className="font-semibold text-on-surface block mb-1">Thương hiệu</label>
+              <input id="VeganProductScanner-formBrand"
                 type="text"
                 value={formBrand}
                 onChange={(e) => setFormBrand(e.target.value)}
@@ -578,8 +589,8 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
               />
             </div>
             <div>
-              <label className="font-semibold text-on-surface block mb-1">Ngành hàng</label>
-              <select
+              <label htmlFor="VeganProductScanner-formCategory" className="font-semibold text-on-surface block mb-1">Ngành hàng</label>
+              <select id="VeganProductScanner-formCategory"
                 value={formCategory}
                 onChange={(e) => setFormCategory(e.target.value)}
                 className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary cursor-pointer"
@@ -600,17 +611,17 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
               onChange={setFormImageUrl}
             />
             <ImageUploadField
-              label="Ảnh chụp bảng nhãn thành phần OCR"
+              label="Ảnh bảng thành phần"
               value={formLabelImageUrl}
               onChange={setFormLabelImageUrl}
             />
           </div>
 
           <div>
-            <label className="font-semibold text-on-surface block mb-1">
+            <label htmlFor="VeganProductScanner-formIngredientRaw" className="font-semibold text-on-surface block mb-1">
               Bảng thành phần trên bao bì <span className="text-error">*</span>
             </label>
-            <textarea
+            <textarea id="VeganProductScanner-formIngredientRaw"
               rows={3}
               required
               value={formIngredientRaw}
@@ -620,10 +631,10 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
           </div>
 
           <div>
-            <label className="font-semibold text-on-surface block mb-1">
+            <label htmlFor="VeganProductScanner-formFlaggedInput" className="font-semibold text-on-surface block mb-1">
               Phụ gia động vật / thành phần cảnh báo (cách nhau bằng dấu phẩy)
             </label>
-            <input
+            <input id="VeganProductScanner-formFlaggedInput"
               type="text"
               value={formFlaggedInput}
               onChange={(e) => setFormFlaggedInput(e.target.value)}
@@ -633,22 +644,22 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
           </div>
 
           <div>
-            <label className="font-semibold text-on-surface block mb-1">Chứng nhận thuần chay</label>
-            <select
+            <label htmlFor="VeganProductScanner-formVeganStatus" className="font-semibold text-on-surface block mb-1">Kết quả thẩm định</label>
+            <select id="VeganProductScanner-formVeganStatus"
               value={formVeganStatus}
               onChange={(e) => setFormVeganStatus(e.target.value)}
               className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm font-semibold text-on-surface focus:outline-none focus:border-primary cursor-pointer"
             >
-              <option value="vegan">100% Thuần Chay (vegan)</option>
-              <option value="vegetarian">Chay Sữa / Trứng (vegetarian)</option>
-              <option value="non_vegan">Không Thuần Chay (non_vegan)</option>
-              <option value="pending_review">Chờ thẩm định (pending_review)</option>
+              <option value="vegan">Thuần chay</option>
+              <option value="vegetarian">Chay Sữa / Trứng</option>
+              <option value="non_vegan">Không Thuần Chay</option>
+              <option value="pending_review">Chờ thẩm định</option>
             </select>
           </div>
 
           <div>
-            <label className="font-semibold text-on-surface block mb-1">Ghi chú chuyên môn</label>
-            <textarea
+            <label htmlFor="VeganProductScanner-formNutritionistNotes" className="font-semibold text-on-surface block mb-1">Ghi chú chuyên môn</label>
+            <textarea id="VeganProductScanner-formNutritionistNotes"
               rows={2}
               value={formNutritionistNotes}
               onChange={(e) => setFormNutritionistNotes(e.target.value)}
@@ -690,7 +701,7 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
                 disabled={isSubmitting}
                 className="h-9 px-5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
-                {isSubmitting ? 'Đang gửi...' : 'Xác nhận chứng nhận'}
+                {isSubmitting ? 'Đang gửi...' : 'Lưu kết quả'}
               </button>
             )}
           </>
@@ -705,7 +716,7 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
                   Ảnh bao bì mặt trước
                 </span>
                 {selectedReviewItem.imageUrl ? (
-                  <img
+                  <ReviewImage
                     src={recipeImageUrl(selectedReviewItem.imageUrl)}
                     alt={`${selectedReviewItem.productName} - Bao bì`}
                     className="w-full h-44 object-cover rounded-xl border border-outline-variant bg-surface-container-low"
@@ -723,7 +734,7 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
                   Ảnh bảng nhãn thành phần (OCR)
                 </span>
                 {selectedReviewItem.labelImageUrl ? (
-                  <img
+                  <ReviewImage
                     src={recipeImageUrl(selectedReviewItem.labelImageUrl)}
                     alt={`${selectedReviewItem.productName} - Nhãn thành phần`}
                     className="w-full h-44 object-cover rounded-xl border border-outline-variant bg-surface-container-low"
@@ -752,14 +763,15 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
                   <span className="block font-semibold text-on-surface">Kết luận chứng nhận</span>
                   <div className="grid grid-cols-3 gap-2">
                     {[
-                      { id: 'vegan', label: '100% Thuần Chay' },
+                      { id: 'vegan', label: 'Thuần chay' },
                       { id: 'vegetarian', label: 'Chay Sữa/Trứng' },
                       { id: 'non_vegan', label: 'Có Động Vật' },
                     ].map((v) => (
                       <button
                         key={v.id}
                         type="button"
-                        onClick={() => setReviewVerdict(v.id)}
+                        aria-pressed={reviewVerdict === v.id}
+                        onClick={() => { setReviewVerdict(v.id); setReviewModalError(""); }}
                         className={cn(
                           'p-2.5 rounded-xl border font-semibold cursor-pointer transition-colors',
                           reviewVerdict === v.id
@@ -776,10 +788,10 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
                 </div>
 
                 <div>
-                  <label className="font-semibold text-on-surface block mb-1">
+                  <label htmlFor="VeganProductScanner-reviewFlaggedInput" className="font-semibold text-on-surface block mb-1">
                     Phụ gia động vật phát hiện (cách nhau bằng dấu phẩy)
                   </label>
-                  <input
+                  <input id="VeganProductScanner-reviewFlaggedInput"
                     type="text"
                     value={reviewFlaggedInput}
                     onChange={(e) => setReviewFlaggedInput(e.target.value)}
@@ -789,10 +801,10 @@ export const VeganProductScannerScreen = ({ readOnly = false }) => {
                 </div>
 
                 <div>
-                  <label className="font-semibold text-on-surface block mb-1">
+                  <label htmlFor="VeganProductScanner-reviewNotes" className="font-semibold text-on-surface block mb-1">
                     Nhận xét thẩm định
                   </label>
-                  <textarea
+                  <textarea id="VeganProductScanner-reviewNotes"
                     rows={3}
                     value={reviewNotes}
                     onChange={(e) => setReviewNotes(e.target.value)}

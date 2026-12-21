@@ -1,0 +1,80 @@
+.va-mod .mod-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(166px,100%),1fr));gap:12px}
+.va-mod .mod-metrics > button {justify-content:space-between;min-height:116px;font-variant-numeric:tabular-nums}
+.va-mod .mod-metrics .mod-primary {background:var(--va-lime);border-color:color-mix(in srgb,var(--va-green) 35%,var(--va-line))}
+.va-mod .mod-metrics .mod-primary span {color:var(--va-green)}
+.va-mod .mod-metrics > button:hover {border-color:var(--va-green)}
+.va-mod .mod-overview {display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.va-mod .mod-overview > :only-child {grid-column:1/-1}
+.va-mod [role=search]:focus-within {border-color:var(--va-green)}
+.va-mod [role=search] .va-filter {min-width:0;max-width:100%}
+.va-mod [role=search] select {min-width:0}
+.va-mod table tbody tr:focus-within,.va-mod table tbody tr:hover {background:var(--va-tint)}
+.va-mod :is(input,select,textarea,button,a):focus-visible {outline:2px solid var(--va-green);outline-offset:2px}
+.va-mod :is(input,textarea,select):disabled {cursor:not-allowed}
+.va-mod input[inputmode=decimal] {font-variant-numeric:tabular-nums;font-size:14px;min-height:36px}
+@media(min-width:1160px){.va-mod .mod-overview {grid-template-columns:minmax(0,1.28fr) minmax(0,1fr)}}
+@media(max-width:640px){
+  .va-mod .mod-metrics {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .va-mod .mod-metrics > button {padding:12px;min-height:94px}
+  .va-mod .mod-metrics > button:last-child:nth-child(odd) {grid-column:1/-1;min-height:68px;flex-direction:row;align-items:center}
+  .va-mod [role=search] .va-filter {flex:1 1 126px}
+  .va-mod [role=search] select {width:100%}
+  .va-mod [role=search] :is(input,select), .va-mod .va-tabs button {min-height:40px}
+}
+.va-mod [role=search] > div > div:first-child {min-width:0}
+.va-mod [role=search] > div > div:first-child > div {max-width:100%;min-width:0}
+.va-mod [role=search] > div > div:first-child > div.relative {min-width:min(100%,240px)}
+.va-mod [role=search] select,.va-mod [role=search] input {min-height:40px;font-size:14px}
+.va-picker {min-width:0;flex:1 1 230px;position:relative}
+[role=search] .va-picker {width:min(14rem,100%)}
+.va-picker > .relative > svg {position:absolute;right:12px;top:50%;transform:translateY(-50%);width:16px;pointer-events:none;color:var(--va-muted)}
+.va-options {z-index:12;max-height:min(235px,32dvh);overflow:auto;overscroll-behavior:contain;border:1px solid var(--va-line);background:var(--va-surface);color:var(--va-ink);border-radius:10px;margin-top:5px;padding:4px;box-shadow:0 8px 22px #182b2612}
+[role=search] .va-options {position:absolute;min-width:100%;left:0;right:0}
+.va-options [role=option] {font-size:14px;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px;border-radius:7px;cursor:pointer;overflow-wrap:anywhere}
+.va-options [data-active=true],.va-options [role=option]:hover {background:var(--va-tint)}
+.va-options [aria-selected=true] {color:var(--va-green);background:var(--va-lime);font-weight:600}
+.va-mod .va-dialog::backdrop {background:rgb(9 22 27 / 48%);backdrop-filter:blur(2px)}
+.va-mod .va-dialog:not(.va-dialog-side) {border-radius:16px}
+.va-mod .va-dialog :is(h2,h3,h4,p) {overflow-wrap:anywhere}
+.va-mod .va-dialog :is(form,.overflow-y-auto) {overscroll-behavior:contain;scroll-padding-block:16px}
+.va-mod .va-dialog :is(input:not([type=checkbox],[type=radio],[type=file],[type=hidden]),textarea,select),
+.va-mod [role=search] :is(input,select) {
+  min-width:0;max-width:100%;min-height:40px;font-size:14px;font-weight:400;
+  color:var(--va-ink);background:var(--va-surface);border:1px solid color-mix(in srgb,var(--va-muted) 24%,var(--va-line));border-radius:8px;
+}
+.va-mod .va-dialog form label {font-size:13px;line-height:1.45}
+.va-mod .va-dialog textarea {line-height:1.6;min-height:100px;resize:vertical}
+.va-mod :is(input,textarea)::placeholder {color:var(--va-muted);opacity:.9}
+.va-mod :is(input,textarea,select):focus-visible {outline:2px solid var(--va-green);outline-offset:1px}
+.va-mod :is(input,textarea,select):user-invalid {border-color:var(--va-danger)}
+.va-mod :is(input[type=checkbox],input[type=radio]) {accent-color:var(--va-green);width:17px;height:17px;flex-shrink:0}
+.va-mod [aria-label="Bảng dữ liệu"] {font-variant-numeric:tabular-nums}
+.va-mod [aria-label="Bảng dữ liệu"] th {background:var(--va-tint);color:var(--va-muted);font-weight:600;font-size:13px}
+.va-mod [aria-label="Bảng dữ liệu"] td {font-size:14px;line-height:1.5;border-color:var(--va-line)}
+.va-mod [aria-label="Bảng dữ liệu"] tr:hover td:first-child {box-shadow:inset 3px 0 var(--va-green)}
+.va-mod [aria-label="Bảng dữ liệu"] td button[aria-label] {min-width:34px;min-height:34px}
+.va-mod [aria-label="Bảng dữ liệu"] td button:hover {background:var(--va-lime)}
+@media(max-width:760px){
+  .va-mod [aria-label="Bảng dữ liệu"] :is(table,tbody,tr) {display:block;width:100%}
+  .va-mod [aria-label="Bảng dữ liệu"] thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .va-mod [aria-label="Bảng dữ liệu"] tr {padding:14px;display:grid;gap:10px;border-color:var(--va-line)}
+  .va-mod [aria-label="Bảng dữ liệu"] td {display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;overflow-wrap:anywhere;padding:0;white-space:normal;text-align:left;box-shadow:none!important}
+  .va-mod [aria-label="Bảng dữ liệu"] td > * {min-width:0;max-width:100%;white-space:normal}
+  .va-mod [aria-label="Bảng dữ liệu"] td:first-child {padding-bottom:9px;border-bottom:1px solid var(--va-line)}
+  .va-mod [aria-label="Bảng dữ liệu"] td:not(:first-child)::before {content:attr(data-label);flex:0 0 32%;font-size:12px;font-weight:500;color:var(--va-muted)}
+  .va-mod [aria-label="Bảng dữ liệu"] td button[aria-label] {min-width:40px;min-height:40px}
+  .va-mod .va-dialog:not(.va-dialog-side) {max-height:calc(100dvh - 12px);width:calc(100vw - 12px)}
+  .va-mod .va-dialog .overflow-y-auto {padding:14px}
+  .va-mod .va-dialog form :is(input:not([type=checkbox],[type=radio],[type=file]),select,textarea) {font-size:15px}
+  .va-mod .va-dialog button {min-height:38px}
+  .va-mod .va-tabs {flex-wrap:wrap;gap:0 14px}
+  .va-mod .va-tabs button {font-size:13px}
+  .va-mod [role=search] .va-filter {flex:1 1 140px}
+  .va-mod [role=search] .va-filter .va-picker {width:100%}
+  .va-mod [role=search] .va-filter:has(.va-picker) {flex-basis:100%}
+  .va-mod [aria-label="Bảng dữ liệu"] td > .flex {flex-wrap:wrap}
+  .va-mod [aria-label="Bảng dữ liệu"] td span {overflow-wrap:anywhere}
+  .va-mod .va-dialog.va-dialog-side .shrink-0:has(>button:nth-child(4)) {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .va-mod .va-dialog.va-dialog-side .shrink-0:has(>button:nth-child(4)) button {justify-content:center}
+  .va-mod .va-dialog button[type=submit] {min-height:44px}
+}

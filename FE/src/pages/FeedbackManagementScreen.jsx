@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { staffSearch } from '../utils/staffInput';
+import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   CheckCircle2,
   Eye,
@@ -13,7 +14,7 @@ import {
   AdminPageHeader,
   ApiErrorBanner,
   AvatarBadge,
-  DataTable,
+  PagedTable,
   FilterToolbar,
   SectionSwitch,
   Modal,
@@ -69,7 +70,9 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
   const [modalError, setModalError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const listRequest = useRef(0);
   const fetchFeedbacksAndStats = useCallback(async () => {
+    const request = ++listRequest.current;
     try {
       setLoading(true);
       setError('');
@@ -93,12 +96,14 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
         feedbacksApi.getStats(),
       ]);
 
+      if (request !== listRequest.current) return;
       setFeedbacks(Array.isArray(listRes) ? listRes : []);
       if (statsRes) setStats(statsRes);
     } catch (err) {
+      if (request !== listRequest.current) return;
       setError(err.message || 'Không thể tải danh sách phản hồi & báo cáo.');
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
   }, [activeTab, statusFilter]);
 
@@ -107,18 +112,13 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
   }, [fetchFeedbacksAndStats]);
 
   const visibleFeedbacks = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const match = staffSearch(searchQuery);
     return feedbacks.filter((item) => {
       if (activeTab === 'spam_policy' && !SPAM_POLICY_CATEGORIES.has(item.category)) {
         return false;
       }
-      if (!q) return true;
       return (
-        (item.content || '').toLowerCase().includes(q) ||
-        (item.reporterName || '').toLowerCase().includes(q) ||
-        (item.reporterEmail || '').toLowerCase().includes(q) ||
-        (item.targetTitle || '').toLowerCase().includes(q) ||
-        (item.categoryLabel || '').toLowerCase().includes(q)
+        match(item.id, item.content, item.reporterName, item.reporterEmail, item.targetTitle, item.categoryLabel)
       );
     });
   }, [feedbacks, activeTab, searchQuery]);
@@ -136,7 +136,7 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
 
   const handleConfirmResolve = async (e) => {
     e.preventDefault();
-    if (isReadOnly || !selectedItem || selectedItem.status !== 'open') return;
+    if (isReadOnly || isSubmitting || !selectedItem || selectedItem.status !== 'open') return;
     if (resolutionNote.length > 500) {
       setModalError('Ghi chú xử lý tối đa 500 ký tự.');
       return;
@@ -150,7 +150,7 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
         {
           decision,
           resolutionNote: resolutionNote.trim() || null,
-          hideTargetContent: selectedItem.feedbackType === 'report' ? hideTarget : false,
+          hideTargetContent: selectedItem.feedbackType === 'report' && decision === 'resolved' && hideTarget,
         },
         selectedItem.feedbackType
       );
@@ -162,6 +162,12 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
         tone: 'success',
       });
     } catch (err) {
+      if ([404, 409].includes(err.status)) {
+        setSelectedItem(null);
+        await fetchFeedbacksAndStats();
+        setError('Phản hồi đã thay đổi. Vui lòng kiểm tra lại danh sách.');
+        return;
+      }
       setModalError(err.message || 'Lỗi khi xử lý phản hồi.');
     } finally {
       setIsSubmitting(false);
@@ -174,6 +180,7 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
   const columns = [
     {
       key: 'reporter',
+      sortField: 'reporterName',
       label: 'Người gửi',
       render: (item) => (
         <div className="flex items-center gap-2.5 min-w-[170px]">
@@ -247,6 +254,7 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
     },
     {
       key: 'createdAt',
+      sortField: 'createdAt',
       label: 'Thời gian',
       render: (item) => (
         <span className="font-mono text-[11px] text-on-surface-variant whitespace-nowrap">
@@ -373,7 +381,7 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
         }}
       />
 
-      <DataTable
+      <PagedTable key={JSON.stringify([activeTab,statusFilter,searchQuery])}
         columns={columns}
         rows={visibleFeedbacks}
         keyField={(row) => `${row.feedbackType}-${row.id}`}
@@ -509,10 +517,10 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
                 )}
 
                 <div>
-                  <label className="font-semibold text-on-surface block mb-1">
+                  <label htmlFor="FeedbackManagement-resolutionNote" className="font-semibold text-on-surface block mb-1">
                     Ghi chú xử lý (tối đa 500 ký tự)
                   </label>
-                  <textarea
+                  <textarea id="FeedbackManagement-resolutionNote"
                     rows={3}
                     maxLength={500}
                     value={resolutionNote}

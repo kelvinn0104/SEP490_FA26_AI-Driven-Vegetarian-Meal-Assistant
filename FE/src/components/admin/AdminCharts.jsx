@@ -12,6 +12,36 @@ const DEFAULT_PALETTE = [
  * GroupedBarChart — Crisp SVG grouped bar chart with Botanical tokens,
  * peak-day marker, responsive SVG scaling, and interactive hover tooltip.
  */
+function useChartWidth(hasData) {
+  const plot = React.useRef(null);
+  const [width, setWidth] = useState(680);
+  React.useEffect(() => {
+    if (!plot.current || !globalThis.ResizeObserver) return;
+    const observer = new globalThis.ResizeObserver(([entry]) => {
+      if (entry.contentRect.width) setWidth(Math.round(entry.contentRect.width));
+    });
+    observer.observe(plot.current);
+    return () => observer.disconnect();
+  }, [hasData]);
+
+  return { plot, width };
+}
+
+function chartNavigation(data, setIndex) {
+  return {
+    tabIndex: 0,
+    onBlur: () => setIndex(null),
+    onKeyDown(event) {
+      if (!['ArrowLeft', 'ArrowRight', 'Escape'].includes(event.key)) return;
+      event.preventDefault();
+      const direction = event.key === 'ArrowLeft' ? -1 : 1;
+      if (event.key === 'Escape') setIndex(null);
+      else setIndex(i => i == null ? (direction === 1 ? 0 : data.length - 1)
+        : Math.max(0, Math.min(data.length - 1, i + direction)));
+    },
+  };
+}
+
 export const GroupedBarChart = ({
   data = [],
   series = [
@@ -25,17 +55,8 @@ export const GroupedBarChart = ({
   className = '',
 }) => {
   const [hoveredIdx, setHoveredIdx] = useState(null);
-  const plot = React.useRef(null);
-  const [width, setWidth] = useState(680);
   const hasData = Array.isArray(data) && data.length > 0;
-  React.useEffect(() => {
-    if (!plot.current || !globalThis.ResizeObserver) return;
-    const observer = new globalThis.ResizeObserver(([entry]) => {
-      if (entry.contentRect.width) setWidth(Math.round(entry.contentRect.width));
-    });
-    observer.observe(plot.current);
-    return () => observer.disconnect();
-  }, [hasData]);
+  const { plot, width } = useChartWidth(hasData);
 
   if (!hasData) {
     return (
@@ -63,8 +84,8 @@ export const GroupedBarChart = ({
   );
 
   // Nice rounded Y ceiling
-  const step = maxVal <= 5 ? 1 : maxVal <= 20 ? 5 : Math.ceil(maxVal / 4 / 5) * 5;
-  const yMax = Math.max(4, Math.ceil(maxVal / step) * step);
+  const step = maxVal <= 20 ? Math.ceil(maxVal / 4) : Math.ceil(maxVal / 20) * 5;
+  const yMax = Math.max(4, step * 4);
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(yMax * t));
 
   const svgWidth = Math.max(260, width);
@@ -96,6 +117,7 @@ export const GroupedBarChart = ({
         <svg
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
           className="w-full h-auto overflow-visible select-none"
+          {...chartNavigation(data, setHoveredIdx)}
           role="img"
           aria-label={activeSeries.map(s => s.label).join(', ') + ' theo ngày'}
           onMouseLeave={() => setHoveredIdx(null)}
@@ -200,7 +222,7 @@ export const GroupedBarChart = ({
         </svg>
 
         {hoveredRow && (
-          <div className="mt-2 px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div role="status" className="mt-2 px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant flex flex-wrap items-center justify-between gap-3 text-xs">
             <span className="font-mono font-bold text-on-surface">
               {hoveredRow.date || hoveredRow[xKey]}
               {hoveredRow.isPeak && (
@@ -254,7 +276,9 @@ export const WeeklyTrendChart = ({
 }) => {
   const [hoveredIdx, setHoveredIdx] = useState(null);
 
-  if (!Array.isArray(data) || data.length === 0 || series.length === 0) {
+  const hasData = Array.isArray(data) && data.some(r => series.some(s => Number.isFinite(r[s.key])));
+  const { plot, width } = useChartWidth(hasData);
+  if (!hasData) {
     return (
       <div
         className={cn(
@@ -277,10 +301,10 @@ export const WeeklyTrendChart = ({
   const maxVal = Math.max(1, ...numericVals);
   const yMax = Math.ceil(maxVal * 1.15);
 
-  const svgWidth = 680;
+  const svgWidth = Math.max(280, width);
   const svgHeight = height;
   const padLeft = 38;
-  const padRight = 16;
+  const padRight = 24;
   const padTop = 16;
   const padBottom = 28;
   const plotW = svgWidth - padLeft - padRight;
@@ -316,6 +340,8 @@ export const WeeklyTrendChart = ({
   return (
     <div className={cn('space-y-3', className)}>
       <svg
+        ref={plot}
+        {...chartNavigation(data, setHoveredIdx)}
         viewBox={`0 0 ${svgWidth} ${svgHeight}`}
         className="w-full h-auto overflow-visible select-none"
         role="img"
@@ -340,7 +366,7 @@ export const WeeklyTrendChart = ({
                 y={y + 3.5}
                 textAnchor="end"
                 fill="var(--va-muted, #616d5e)"
-                fontSize={10}
+                fontSize={12}
                 fontFamily="var(--font-mono)"
               >
                 {tick}
@@ -393,7 +419,7 @@ export const WeeklyTrendChart = ({
           const cx = xAt(idx);
           const colW = data.length <= 1 ? plotW : plotW / (data.length - 1);
           return (
-            <g key={idx} onMouseEnter={() => setHoveredIdx(idx)} className="cursor-pointer">
+            <g key={idx} onClick={() => setHoveredIdx(idx)} onMouseEnter={() => setHoveredIdx(idx)} className="cursor-pointer">
               <rect
                 x={cx - colW / 2}
                 y={padTop}
@@ -419,7 +445,7 @@ export const WeeklyTrendChart = ({
                   textAnchor="middle"
                   fill={hoveredIdx === idx ? 'var(--va-ink, #203b2c)' : 'var(--va-muted, #616d5e)'}
                   fontWeight={hoveredIdx === idx ? 700 : 500}
-                  fontSize={10}
+                  fontSize={12}
                   fontFamily="var(--font-mono)"
                 >
                   {d[xKey] || d.date || ''}
@@ -431,7 +457,7 @@ export const WeeklyTrendChart = ({
       </svg>
 
       {hoveredRow && (
-        <div className="px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div role="status" className="px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-mono font-bold text-on-surface">
             {hoveredRow.date || hoveredRow[xKey]}
           </span>

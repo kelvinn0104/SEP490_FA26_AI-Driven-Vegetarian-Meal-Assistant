@@ -1,6 +1,6 @@
 
-import { useCallback, useEffect, useState } from 'react';
-import { Activity, ChevronRight, ClipboardCheck, Download, Flag, RefreshCw, Users, Utensils } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Activity, ScanBarcode, Trophy, ChevronRight, ClipboardCheck, Download, Flag, RefreshCw, Users, Utensils } from 'lucide-react';
 import { dashboardApi, moderationApi, usersApi } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { exportToCsv, exportToHtmlReport } from '../utils/exportUtils';
@@ -18,11 +18,13 @@ import { GroupedBarChart } from '../components/admin/AdminCharts';
 const CHART_WINDOWS = [7, 14, 30];
 const SIGNUP_SERIES = [{ key: 'newUsers', label: 'Tài khoản mới', color: 'var(--va-green)' }];
 
-export const DashboardScreen = ({ onNavigate, pendingCount }) => {
+export const DashboardScreen = ({ onNavigate, onPendingChange }) => {
   const { isSuperAdmin, hasPermission } = useAuth();
   const canModerate = !isSuperAdmin && (hasPermission('content_approve') || hasPermission('content_delete'));
   const canReadRecipes = !isSuperAdmin && hasPermission('nutri_read');
 
+  const canOperate = !isSuperAdmin && hasPermission('ops_manage');
+  const revision = useRef(0);
   const [stats, setStats] = useState(null);
   const [activities, setActivities] = useState(null);
   const [queue, setQueue] = useState(null);
@@ -38,6 +40,7 @@ export const DashboardScreen = ({ onNavigate, pendingCount }) => {
   const [chartRevision, setChartRevision] = useState(0);
 
   const fetchOverview = useCallback(async () => {
+    const request = ++revision.current;
     setLoading(true);
     setError('');
     setActivityError('');
@@ -47,6 +50,7 @@ export const DashboardScreen = ({ onNavigate, pendingCount }) => {
       isSuperAdmin ? dashboardApi.getActivities() : Promise.resolve([]),
       !isSuperAdmin && canModerate ? moderationApi.getPending() : Promise.resolve([]),
     ]);
+    if (request !== revision.current) return;
     if (summary.status === 'fulfilled' && summary.value) {
       setStats(summary.value);
       setLastUpdated(new Date());
@@ -62,23 +66,33 @@ export const DashboardScreen = ({ onNavigate, pendingCount }) => {
     }
     if (pending.status === 'fulfilled') {
       setQueue(pending.value);
+      if (canModerate) onPendingChange?.(pending.value.length);
     } else {
+      setQueue(null);
       setQueueError(true);
     }
     setLoading(false);
-  }, [canModerate, isSuperAdmin]);
+  }, [canModerate, isSuperAdmin, onPendingChange]);
 
   useEffect(() => {
     fetchOverview();
+    return () => { revision.current++; };
   }, [fetchOverview]);
 
   useEffect(() => {
-    if (!isSuperAdmin) return;
+    if (!isSuperAdmin && !canReadRecipes) return;
     let ignore = false;
 
     setChartRows(null);
     setChartError('');
     const loadHistory = async () => {
+      if (canReadRecipes) {
+        const rows = await dashboardApi.getCharts(chartDays);
+        if (rows.length !== chartDays || rows.some(r => !Number.isInteger(r.recipes) || r.recipes < 0)) {
+          throw new Error('Thiếu số liệu theo ngày.');
+        }
+        return rows;
+      }
       try {
         return (await dashboardApi.getCharts(chartDays)).filter((row) => row.newUsers != null);
       } catch {
@@ -94,12 +108,12 @@ export const DashboardScreen = ({ onNavigate, pendingCount }) => {
         if (!ignore) setChartRows(rows);
       },
       () => {
-        if (!ignore) setChartError('Không tải được số liệu đăng ký theo ngày.');
+        if (!ignore) setChartError(canReadRecipes ? 'Chưa đủ dữ liệu công thức theo ngày.' : 'Không tải được số liệu đăng ký theo ngày.');
       }
     );
 
     return () => { ignore = true; };
-  }, [chartDays, chartRevision, isSuperAdmin]);
+  }, [chartDays, chartRevision, isSuperAdmin, canReadRecipes]);
 
   const summary = [
     ...(isSuperAdmin ? [
@@ -108,11 +122,18 @@ export const DashboardScreen = ({ onNavigate, pendingCount }) => {
       { label: 'Lượt gọi AI lỗi', value: stats?.systemErrorsCount, icon: Activity, route: 'ai-model-monitoring' },
     ] : []),
     ...(canModerate ? [
-      { label: 'Mục chờ duyệt', value: pendingCount, icon: ClipboardCheck, route: 'content-moderation' },
-      { label: 'Báo cáo đang mở', value: stats?.openFeedbacks, icon: Flag, route: 'feedback-management' },
+      { label: 'Mục chờ duyệt', value: queue?.length, icon: ClipboardCheck, route: 'content-moderation' },
+      { label: 'Báo cáo đang mở', value: stats?.openFeedbacks, icon: Flag, route: 'content-moderation', itemId: 'reports' },
+    ] : []),
+    ...(canOperate ? [
+      { label: 'Sản phẩm chờ xét', value: stats?.pendingProductScans, icon: ScanBarcode, route: 'product-scanner', filter: 'queue' },
+      { label: 'Thử thách hiện tại', value: stats?.activeChallenges, icon: Trophy, route: 'challenge-management', filter: 'active' },
     ] : []),
     ...(canReadRecipes ? [{ label: 'Công thức', value: stats?.totalRecipes, icon: Utensils, route: 'recipe-management' }] : []),
   ];
+
+  const totalCreated = canReadRecipes && chartRows?.reduce((sum, r) => sum + r.recipes, 0);
+  const peak = canReadRecipes && chartRows?.reduce((best, r) => r.recipes > best.recipes ? r : best, chartRows[0]);
 
   const handleExport = (format) => {
     if (format === 'csv') {
@@ -177,16 +198,16 @@ export const DashboardScreen = ({ onNavigate, pendingCount }) => {
       <ApiErrorBanner error={error} onDismiss={() => setError('')} onRetry={fetchOverview} />
 
       {summary.length > 0 ? (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {summary.map(({ label, route, value, icon }, index) => (
+        <div className={isSuperAdmin ? 'grid grid-cols-2 gap-3 sm:grid-cols-3' : 'mod-metrics'}>
+          {summary.map(({ label, route, itemId, filter, value, icon }, index) => (
             <MetricCard
-              key={route}
+              key={itemId || route}
               label={label}
               value={value == null ? '—' : formatVnNumber(value)}
               loading={loading && value == null}
               icon={icon}
-              onClick={() => onNavigate(route)}
-              className={summary.length === 3 && index === 2 ? 'col-span-2 sm:col-span-1' : ''}
+              onClick={() => onNavigate(route, { itemId, filter })}
+              className={isSuperAdmin ? (index === 2 ? 'col-span-2 sm:col-span-1' : '') : (index === 0 ? 'mod-primary' : '')}
             />
           ))}
         </div>
@@ -196,7 +217,33 @@ export const DashboardScreen = ({ onNavigate, pendingCount }) => {
         </div>
       )}
 
-      {!isSuperAdmin && canModerate && (
+      {!isSuperAdmin && (canModerate || canReadRecipes) && (
+        <div className="mod-overview">
+          {canReadRecipes && (
+            <section className="va-surface min-w-0 space-y-4 p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-semibold">Công thức mới tạo</h2>
+                <div className="va-tabs" role="group" aria-label="Số ngày thống kê">
+                  {CHART_WINDOWS.map(days => (
+                    <button key={days} type="button" aria-pressed={days === chartDays}
+                      onClick={() => setChartDays(days)}>{days} ngày</button>
+                  ))}
+                </div>
+              </div>
+              {chartError ? <ApiErrorBanner error={chartError} onRetry={() => setChartRevision(n => n + 1)} />
+                : !chartRows ? <LoadingSkeleton rows={5} variant="table" />
+                : !totalCreated ? <EmptyState title={'Chưa có công thức mới trong ' + chartDays + ' ngày'} />
+                : <>
+                  <div className="flex flex-wrap items-baseline gap-x-3 text-sm text-on-surface-variant">
+                    <strong className="text-3xl text-on-surface">{formatVnNumber(totalCreated)}</strong>
+                    <span>Gồm cả bản nháp</span>
+                    <span className="ml-auto">Cao nhất · {peak.day} ({peak.recipes})</span>
+                  </div>
+                  <GroupedBarChart data={chartRows.map(({ recipes, day, date }) => ({ recipes, day, date, isPeak: recipes === peak.recipes }))} series={[{key: 'recipes', label: 'Công thức tạo mới', color: 'var(--va-green)'}]} height={206} />
+                </>}
+            </section>
+          )}
+      {canModerate && (
         <section className="va-surface" aria-labelledby="mod-queue-heading">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant px-4 py-3.5">
             <h2 id="mod-queue-heading" className="text-base font-semibold">Cần duyệt</h2>
@@ -215,7 +262,7 @@ export const DashboardScreen = ({ onNavigate, pendingCount }) => {
                   <button type="button" onClick={() => onNavigate('content-moderation', { itemId: item.id })}
                     className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-container-low">
                     <span className="min-w-0">
-                      <span className="block break-words text-sm font-semibold">{item.title}</span>
+                      <span className="line-clamp-2 break-words text-sm font-semibold">{item.title}</span>
                       <span className="block truncate text-xs text-on-surface-variant">{item.author}</span>
                     </span>
                     <ChevronRight className="size-4 shrink-0 text-outline" aria-hidden="true" />
@@ -227,6 +274,9 @@ export const DashboardScreen = ({ onNavigate, pendingCount }) => {
             <EmptyState title="Không có nội dung chờ duyệt" description="" />
           )}
         </section>
+      )}
+
+        </div>
       )}
 
       {isSuperAdmin && (

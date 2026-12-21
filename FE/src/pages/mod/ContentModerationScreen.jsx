@@ -1,3 +1,4 @@
+import { staffSearch } from '../../utils/staffInput';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -108,7 +109,10 @@ export const ContentModerationScreen = ({
   const canHandleReports =
     !isReadOnly && (hasPermission('content_approve') || hasPermission('content_delete'));
 
-  const [viewMode, setViewMode] = useState('pending'); // 'pending' | 'history' | 'reports'
+  const [viewMode, setViewMode] = useState(() => new URLSearchParams(location.search).get('item') === 'reports' ? 'reports' : 'pending');
+  const [historyError, setHistoryError] = useState('');
+  const queueRequest = useRef(0);
+  const reportRequest = useRef(0);
   const [items, setItems] = useState([]);
   const [historyItems, setHistoryItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -120,7 +124,7 @@ export const ContentModerationScreen = ({
   const [typeFilter, setTypeFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedItem, setSelectedItem] = useState(null);
-  const initialItemId = useRef(new URLSearchParams(window.location.search).get('item'));
+  const initialItemId = useRef(viewMode === 'reports' ? null : new URLSearchParams(window.location.search).get('item'));
 
   // Moderation decision modal (replaces window.prompt)
   const [decisionState, setDecisionState] = useState(null); // { item, action: 'approved' | 'rejected' | 'revision' }
@@ -152,49 +156,53 @@ export const ContentModerationScreen = ({
 
   const navigateToRecipeManagement = useCallback(() => {
     if (typeof onNavigate === 'function') {
-      onNavigate('recipe-management');
+      onNavigate('recipe-management', selectedItem?.isUnlinkedRecipe ? { itemId: selectedItem.id } : undefined);
       return;
     }
     if (typeof window !== 'undefined') {
       window.history.pushState({}, '', '/recipe-management');
       window.dispatchEvent(new window.PopStateEvent('popstate'));
     }
-  }, [onNavigate]);
+  }, [onNavigate, selectedItem]);
 
   const fetchModerationData = useCallback(async () => {
+    const request = ++queueRequest.current;
     try {
       setLoading(true);
       setError('');
-      const [pendingRes, historyRes] = await Promise.all([
+      const [pending, history] = await Promise.allSettled([
         moderationApi.getPending(),
         moderationApi.getHistory(50),
       ]);
+      if (request !== queueRequest.current) return;
+      const historyRes = history.value;
+      setHistoryError(history.status === 'rejected' ? 'Chưa tải được lịch sử kiểm duyệt.' : '');
+      setHistoryItems(Array.isArray(historyRes) ? historyRes.map(normalizeModerationItem) : []);
+      if (pending.status === 'rejected') throw pending.reason;
+      const pendingRes = pending.value;
       const normalizedPending = (Array.isArray(pendingRes) ? pendingRes : []).map(
-        normalizeModerationItem
-      );
-      const normalizedHistory = (Array.isArray(historyRes) ? historyRes : []).map(
         normalizeModerationItem
       );
       setItems(normalizedPending);
       if (initialItemId.current) {
-        const item = normalizedPending.find(({ id }) => id === initialItemId.current);
+        const item = normalizedPending.find(({ id }) => String(id) === initialItemId.current);
         initialItemId.current = null;
         if (item) setSelectedItem(item);
         else setToast('Mục đã rời hàng đợi chờ duyệt.');
       }
-      setHistoryItems(normalizedHistory);
       if (onUpdatePendingCount) {
         onUpdatePendingCount(normalizedPending.length);
       }
     } catch (err) {
       setError(err.message || 'Không thể tải dữ liệu kiểm duyệt từ cơ sở dữ liệu.');
     } finally {
-      setLoading(false);
+      if (request === queueRequest.current) setLoading(false);
     }
   }, [onUpdatePendingCount]);
 
   const fetchReports = useCallback(
     async (status = reportStatusFilter, page = reportPage) => {
+      const request = ++reportRequest.current;
       try {
         setReportsLoading(true);
         setReportsError('');
@@ -203,6 +211,11 @@ export const ContentModerationScreen = ({
           page,
           pageSize: 20,
         });
+        if (request !== reportRequest.current) return;
+        if (page > 1 && !res?.items?.length) {
+          setReportPage(Math.max(1, Math.ceil((res?.totalCount || 0) / 20)));
+          return;
+        }
         setReportsData({
           items: Array.isArray(res?.items) ? res.items : [],
           totalCount: Number(res?.totalCount) || 0,
@@ -210,9 +223,10 @@ export const ContentModerationScreen = ({
           pageSize: Number(res?.pageSize) || 20,
         });
       } catch (err) {
+        if (request !== reportRequest.current) return;
         setReportsError(err.message || 'Không thể tải danh sách báo cáo vi phạm.');
       } finally {
-        setReportsLoading(false);
+        if (request === reportRequest.current) setReportsLoading(false);
       }
     },
     [reportStatusFilter, reportPage]
@@ -232,29 +246,20 @@ export const ContentModerationScreen = ({
   const sourceList = viewMode === 'pending' ? items : historyItems;
 
   const filteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const match = staffSearch(searchQuery);
     return sourceList.filter((item) => {
       if (typeFilter !== 'all' && item.type !== typeFilter) return false;
-      if (!q) return true;
       return (
-        String(item.title || '').toLowerCase().includes(q) ||
-        String(item.author || '').toLowerCase().includes(q) ||
-        String(item.category || '').toLowerCase().includes(q) ||
-        String(item.id || '').toLowerCase().includes(q)
+        match(item.id, item.title, item.author, item.category)
       );
     });
   }, [sourceList, typeFilter, searchQuery]);
 
   const filteredReports = useMemo(() => {
-    const q = reportSearch.trim().toLowerCase();
-    if (!q) return reportsData.items;
+    const match = staffSearch(reportSearch);
     return reportsData.items.filter(
       (r) =>
-        String(r.targetPreview || '').toLowerCase().includes(q) ||
-        String(r.reason || '').toLowerCase().includes(q) ||
-        String(r.category || '').toLowerCase().includes(q) ||
-        String(r.reporterName || '').toLowerCase().includes(q) ||
-        String(r.targetType || '').toLowerCase().includes(q)
+        match(r.id, r.targetPreview, r.reason, r.category, r.reporterName, r.targetType)
     );
   }, [reportsData.items, reportSearch]);
 
@@ -263,24 +268,19 @@ export const ContentModerationScreen = ({
     if (action === 'rejected' && !canReject) return;
     if ((action === 'approved' || action === 'revision') && !canApprove) return;
 
-    const defaults = {
-      approved: 'Nội dung đạt chuẩn thuần chay và thông tin dinh dưỡng.',
-      rejected: 'Nội dung vi phạm tiêu chuẩn cộng đồng VeggieAI.',
-      revision: 'Vui lòng bổ sung đầy đủ hướng dẫn chế biến và định lượng nguyên liệu.',
-    };
     setDecisionState({ item, action });
-    setDecisionReason(defaults[action] || '');
+    setDecisionReason('');
     setDecisionError('');
     setDecisionNeedsRecipeLink(false);
   };
 
   const submitModerationDecision = async (e) => {
     e.preventDefault();
-    if (!decisionState || isReadOnly) return;
+    if (!decisionState || isReadOnly || decisionSubmitting) return;
     const { item, action } = decisionState;
     const trimmedReason = decisionReason.trim();
 
-    if ((action === 'rejected' || action === 'revision') && !trimmedReason) {
+    if (!item.isUnlinkedRecipe && action !== 'approved' && !trimmedReason) {
       setDecisionError('Vui lòng nhập lý do hoặc yêu cầu chỉnh sửa cụ thể.');
       return;
     }
@@ -302,7 +302,7 @@ export const ContentModerationScreen = ({
       } else if (action === 'approved') {
         await moderationApi.approve(
           item.id,
-          trimmedReason || 'Nội dung đạt chuẩn thuần chay và dinh dưỡng.'
+          trimmedReason || 'Đã duyệt.'
         );
       } else if (action === 'rejected') {
         await moderationApi.reject(item.id, trimmedReason);
@@ -323,6 +323,13 @@ export const ContentModerationScreen = ({
       );
       await fetchModerationData();
     } catch (err) {
+      if ([404, 409].includes(err.status) && !item.isUnlinkedRecipe) {
+        setDecisionState(null);
+        setSelectedItem(null);
+        setToast('Nội dung đã thay đổi. Vui lòng kiểm tra lại hàng đợi.');
+        await fetchModerationData();
+        return;
+      }
       const parsed = getActionErrorMessage(err, item.isUnlinkedRecipe && action === 'approved');
       setDecisionError(parsed.message);
       setDecisionNeedsRecipeLink(parsed.needsRecipeCompletion);
@@ -344,7 +351,7 @@ export const ContentModerationScreen = ({
 
   const submitReportHandle = async (e) => {
     e.preventDefault();
-    if (!selectedReport || !canHandleReports || selectedReport.status !== 'open') return;
+    if (reportSubmitting || !selectedReport || !canHandleReports || selectedReport.status !== 'open') return;
     if (reportNote.length > 500) {
       setReportModalError('Ghi chú xử lý tối đa 500 ký tự.');
       return;
@@ -362,6 +369,12 @@ export const ContentModerationScreen = ({
       setToast(`Đã xử lý báo cáo #${selectedReport.id}.`);
       await fetchReports(reportStatusFilter, reportPage);
     } catch (err) {
+      if ([404, 409].includes(err.status)) {
+        setSelectedReport(null);
+        setToast('Báo cáo đã thay đổi. Vui lòng kiểm tra lại danh sách.');
+        await fetchReports();
+        return;
+      }
       const parsed = getActionErrorMessage(err, false);
       setReportModalError(parsed.message);
     } finally {
@@ -401,8 +414,7 @@ export const ContentModerationScreen = ({
 
       <ToastBanner message={toast} onClose={() => setToast('')} />
       <ApiErrorBanner
-        error={viewMode === 'reports' ? reportsError : error}
-        onDismiss={() => (viewMode === 'reports' ? setReportsError('') : setError(''))}
+        error={viewMode === 'reports' ? reportsError : viewMode === 'history' ? historyError : error}
         onRetry={refreshActiveTab}
       />
 
@@ -456,7 +468,7 @@ export const ContentModerationScreen = ({
           <FilterToolbar
             search={reportSearch}
             onSearchChange={setReportSearch}
-            searchPlaceholder="Tìm nội dung bị báo cáo, người báo cáo, lý do..."
+            searchPlaceholder="Tìm trong trang này theo nội dung, người báo cáo, lý do"
             filters={[
               {
                 key: 'status',
@@ -485,11 +497,11 @@ export const ContentModerationScreen = ({
 
           {reportsLoading ? (
             <LoadingSkeleton rows={5} variant="table" />
-          ) : filteredReports.length === 0 ? (
+          ) : reportsError ? null : filteredReports.length === 0 ? (
             <div className="rounded-2xl bg-surface border border-outline-variant p-6">
               <EmptyState
                 icon={<ShieldAlert className="w-6 h-6 text-primary" aria-hidden="true" />}
-                title="Không có báo cáo vi phạm nào"
+                title={reportSearch.trim() ? 'Không có kết quả trên trang này' : 'Không có báo cáo vi phạm nào'}
                 description="Không tìm thấy báo cáo nào khớp với trạng thái và từ khóa đang chọn."
               />
             </div>
@@ -586,7 +598,7 @@ export const ContentModerationScreen = ({
                 page={reportsData.page}
                 pageSize={reportsData.pageSize}
                 totalCount={reportsData.totalCount}
-                onPageChange={(next) => setReportPage(next)}
+                onPageChange={(next) => { setReportSearch(""); setReportPage(next); }}
               />
             </div>
           )}
@@ -620,7 +632,7 @@ export const ContentModerationScreen = ({
 
           {loading ? (
             <LoadingSkeleton rows={4} variant="table" />
-          ) : filteredItems.length === 0 ? (
+          ) : (viewMode === 'history' ? historyError : error) ? null : filteredItems.length === 0 ? (
             <div className="rounded-2xl bg-surface border border-outline-variant p-6">
               <EmptyState
                 icon={<CheckCircle2 className="w-6 h-6 text-primary" aria-hidden="true" />}
@@ -874,8 +886,9 @@ export const ContentModerationScreen = ({
               Mục này là công thức chưa gắn bài đăng ({decisionState.item.id}). Thao tác sẽ cập nhật trực tiếp trạng thái công thức trên Kho Công thức.
             </div>
           )}
+          {!decisionState?.item?.isUnlinkedRecipe && (
           <div className="space-y-1.5">
-            <label className="block text-xs font-semibold text-on-surface">
+            <label htmlFor="decision-note" className="block text-xs font-semibold text-on-surface">
               {decisionState?.action === 'approved'
                 ? 'Ghi chú kiểm duyệt (tùy chọn)'
                 : decisionState?.action === 'rejected'
@@ -884,12 +897,15 @@ export const ContentModerationScreen = ({
             </label>
             <textarea
               rows={3}
+              id="decision-note"
+              required={decisionState?.action !== 'approved'}
               value={decisionReason}
               onChange={(e) => setDecisionReason(e.target.value)}
               placeholder="Nhập lý do hoặc ghi chú gửi tác giả..."
               className="w-full p-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-xs sm:text-sm text-on-surface focus:outline-none focus:border-primary"
             />
           </div>
+          )}
         </form>
       </Modal>
 

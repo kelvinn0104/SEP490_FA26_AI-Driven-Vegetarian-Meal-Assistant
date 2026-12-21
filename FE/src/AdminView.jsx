@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import './moderator.css';
+import { useState } from 'react';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { SearchModal } from './components/ui/SearchModal';
@@ -36,6 +37,7 @@ const SIDEBAR_STORAGE_KEY = 'veggie:admin-sidebar-collapsed';
 
 export default function AdminView({
   currentScreen,
+  staffQuery,
   handleNavigate,
   userRole,
   pendingCount,
@@ -91,7 +93,7 @@ export default function AdminView({
     <DialogProvider>
     <div
       data-theme={theme}
-      className={cn('va-shell min-h-screen bg-background text-on-surface antialiased font-sans', sidebarCollapsed && 'va-shell-collapsed')}
+      className={cn('va-shell min-h-screen bg-background text-on-surface antialiased font-sans', !isSuperAdminReadOnly && 'va-mod', sidebarCollapsed && 'va-shell-collapsed')}
     >
       <a href="#staff-main" className="va-skip-link">Đến nội dung chính</a>
       <Sidebar
@@ -121,7 +123,7 @@ export default function AdminView({
             onToggleTheme={handleToggleTheme}
           />
 
-          <main id="staff-main" tabIndex={-1} className="va-main relative px-4 sm:px-6 lg:px-8 pb-12 w-full max-w-[1560px] mx-auto">
+          <main key={staffQuery} id="staff-main" tabIndex={-1} className="va-main relative px-4 sm:px-6 lg:px-8 pb-12 w-full max-w-[1560px] mx-auto">
             {currentScreen === 'loading-permissions' && (
               <div className="space-y-6 py-4">
                 <LoadingSkeleton rows={4} variant="cards" />
@@ -130,7 +132,7 @@ export default function AdminView({
             )}
 
             {currentScreen === 'dashboard' && (
-              <DashboardScreen onNavigate={handleNavigate} pendingCount={pendingCount} />
+              <DashboardScreen onNavigate={handleNavigate} onPendingChange={setPendingCount} />
             )}
 
             {currentScreen === 'user-management' && <UserManagementScreen mode="users" />}
@@ -150,6 +152,7 @@ export default function AdminView({
 
             {currentScreen === 'content-moderation' && (
               <ContentModerationScreen
+                onNavigate={handleNavigate}
                 readOnly={isSuperAdminReadOnly}
                 onUpdatePendingCount={setPendingCount}
               />

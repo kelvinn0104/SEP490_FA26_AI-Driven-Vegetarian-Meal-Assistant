@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { staffSearch } from '../utils/staffInput';
+import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   BellPlus,
   Edit3,
@@ -110,7 +111,9 @@ export const BroadcastNotificationScreen = ({ readOnly = false }) => {
   const [deleteError, setDeleteError] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
 
+  const listRequest = useRef(0);
   const fetchBroadcasts = useCallback(async () => {
+    const request = ++listRequest.current;
     try {
       setLoading(true);
       setError('');
@@ -122,12 +125,14 @@ export const BroadcastNotificationScreen = ({ readOnly = false }) => {
         broadcastsApi.getStats(),
       ]);
 
+      if (request !== listRequest.current) return;
       setBroadcasts(Array.isArray(listRes) ? listRes : []);
       if (statsRes) setStats(statsRes);
     } catch (err) {
+      if (request !== listRequest.current) return;
       setError(err.message || 'Không thể tải danh sách thông báo phát sóng.');
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
   }, [statusFilter, typeFilter]);
 
@@ -136,13 +141,10 @@ export const BroadcastNotificationScreen = ({ readOnly = false }) => {
   }, [fetchBroadcasts]);
 
   const visibleBroadcasts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return broadcasts;
+    const match = staffSearch(searchQuery);
     return broadcasts.filter(
       (b) =>
-        (b.title || '').toLowerCase().includes(q) ||
-        (b.message || '').toLowerCase().includes(q) ||
-        (b.typeLabel || '').toLowerCase().includes(q)
+        match(b.id, b.title, b.message, b.typeLabel)
     );
   }, [broadcasts, searchQuery]);
 
@@ -179,6 +181,17 @@ export const BroadcastNotificationScreen = ({ readOnly = false }) => {
   const handleSaveBroadcast = async (e) => {
     e.preventDefault();
     if (isReadOnly) return;
+    if (isSubmitting) return;
+    if (formActionUrl.trim()) {
+      const link = formActionUrl.trim();
+      try {
+        const url = new URL(link, location.origin);
+        if (!(/^\/(?![/\\])/.test(link) || /^https:\/\//i.test(link)) || url.username || url.password || /[\s\\]/.test(link)) throw new Error();
+      } catch {
+        setModalError('Dùng đường dẫn nội bộ bắt đầu bằng / hoặc địa chỉ https:// hợp lệ.');
+        return;
+      }
+    }
     if (!formTitle.trim()) {
       setModalError('Tiêu đề thông báo không được để trống.');
       return;
@@ -193,8 +206,8 @@ export const BroadcastNotificationScreen = ({ readOnly = false }) => {
         return;
       }
       const parsedDate = new Date(formScheduleDate);
-      if (Number.isNaN(parsedDate.getTime())) {
-        setModalError('Thời điểm hẹn gửi không hợp lệ.');
+      if (!Number.isFinite(parsedDate.getTime()) || parsedDate.getTime() <= Date.now()) {
+        setModalError('Chọn thời điểm gửi sau thời gian hiện tại.');
         return;
       }
     }
@@ -292,7 +305,7 @@ export const BroadcastNotificationScreen = ({ readOnly = false }) => {
                 className="h-9 px-4 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <BellPlus className="w-4 h-4" aria-hidden="true" />
-                <span>Soạn Thông Báo Mới</span>
+                <span>Soạn thông báo</span>
               </button>
             )}
           </>
@@ -603,6 +616,12 @@ export const BroadcastNotificationScreen = ({ readOnly = false }) => {
                 className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm font-mono text-on-surface focus:outline-none focus:border-primary"
               />
             </div>
+          )}
+          {formSendMode === 'now' && (
+            <label className="flex items-start gap-2 rounded-lg bg-[var(--va-warn-bg)] p-3 text-sm">
+              <input key={formAudience} type="checkbox" className="mt-1" required />
+              {formAudience === 'all' ? 'Xác nhận gửi ngay cho toàn bộ người dùng đang hoạt động.' : 'Xác nhận gửi ngay cho nhóm người nhận đã chọn.'}
+            </label>
           )}
           {(formTitle.trim() || formMessage.trim()) && (
             <section aria-label="Xem trước thông báo" className="va-surface bg-surface-container-low p-3">

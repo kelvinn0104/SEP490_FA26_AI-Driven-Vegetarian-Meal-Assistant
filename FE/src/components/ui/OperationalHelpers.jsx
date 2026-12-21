@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { AlertCircle, Eye, Upload, X } from 'lucide-react';
 import { uploadsApi, imgUrl } from '../../api';
 
@@ -55,6 +55,7 @@ export const ImageUploadField = ({
   onChange,
   placeholder = 'https://... hoặc tải tệp ảnh từ máy',
 }) => {
+  const urlId = useId();
   const fileInputRef = useRef(null);
   const [uploading, setUploading] = useState(false);
   const [uploadErr, setUploadErr] = useState('');
@@ -89,11 +90,13 @@ export const ImageUploadField = ({
   return (
     <div className="space-y-1.5">
       {label && (
-        <label className="block text-xs font-bold text-on-surface">{label}</label>
+        <label htmlFor={urlId} className="block text-xs font-bold text-on-surface">{label}</label>
       )}
       <div className="flex items-center gap-2">
         <input
           type="text"
+          id={urlId} inputMode="url" autoCapitalize="none" spellCheck={false}
+          disabled={uploading}
           value={value || ''}
           onChange={(e) => {
             setUploadNote('');
@@ -103,7 +106,7 @@ export const ImageUploadField = ({
           className="flex-1 h-9 px-3 rounded-xl bg-surface-container-low border border-surface-container-high text-xs text-on-surface font-mono focus:outline-none focus:border-primary"
         />
         <input
-          ref={fileInputRef}
+          aria-label={label || "Chọn ảnh"} ref={fileInputRef}
           type="file"
           accept="image/png,image/jpeg,image/webp,image/gif"
           onChange={handleFileChange}

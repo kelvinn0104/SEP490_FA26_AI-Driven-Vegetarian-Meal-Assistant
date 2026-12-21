@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import React from 'react';
 import { Shapes } from 'lucide-react';
-import { transform } from 'esbuild';
+import { build } from 'esbuild';
 import {
   API_BASE_URL as DIRECT_API_BASE_URL,
   recipeImageUrl as directRecipeImageUrl,
@@ -27,15 +27,15 @@ async function loadClientModule() {
 
 async function loadAdminPrimitives() {
   const sourceUrl = new URL('../src/components/admin/AdminPrimitives.jsx', import.meta.url);
-  const raw = await readFile(sourceUrl, 'utf8');
-  const { code } = await transform(raw, { loader: 'jsx', format: 'esm' });
-  const clientUrl = new URL('../src/api/client.js', import.meta.url).href;
-  const helpersUrl = new URL('../src/utils/adminHelpers.js', import.meta.url).href;
+  const { outputFiles } = await build({
+    entryPoints: [fileURLToPath(sourceUrl)], bundle: true, write: false,
+    packages: 'external', format: 'esm', jsx: 'automatic',
+  });
+  const runtimeUrl = import.meta.resolve('react/jsx-runtime');
   const lucideUrl = new URL('../node_modules/lucide-react/dist/esm/lucide-react.js', import.meta.url).href;
   const reactUrl = new URL('../node_modules/react/index.js', import.meta.url).href;
-  const patched = code
-    .replaceAll('"../../api/client"', JSON.stringify(clientUrl))
-    .replaceAll('"../../utils/adminHelpers"', JSON.stringify(helpersUrl))
+  const patched = outputFiles[0].text
+    .replaceAll('"react/jsx-runtime"', JSON.stringify(runtimeUrl))
     .replaceAll('"lucide-react"', JSON.stringify(lucideUrl))
     .replaceAll('"react"', JSON.stringify(reactUrl));
   return import('data:text/javascript;base64,' + Buffer.from(patched).toString('base64'));

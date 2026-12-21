@@ -1,3 +1,5 @@
+import { SearchSelect } from '../../components/admin/SearchSelect';
+import { initialStaffSearch, staffSearch, decimal } from '../../utils/staffInput';
 import { useRef, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -24,7 +26,7 @@ import {
   AdminPageHeader,
   ApiErrorBanner,
   ConfirmDialog,
-  DataTable,
+  PagedTable,
   Drawer,
   FilterToolbar,
   SectionSwitch,
@@ -55,7 +57,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
 
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialStaffSearch);
   const [statusFilter, setStatusFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
 
@@ -86,6 +88,10 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
   const [formInstructions, setFormInstructions] = useState('');
   const [formIngredients, setFormIngredients] = useState([]);
   const [pickIngredientId, setPickIngredientId] = useState('');
+  const choices = useMemo(() => {
+    const used = new Set(formIngredients.map(row => row.ingredientId));
+    return allIngredients.filter(i => !used.has(i.id));
+  }, [formIngredients, allIngredients]);
   const [pickQuantityG, setPickQuantityG] = useState(100);
 
   const fetchAll = useCallback(async () => {
@@ -102,12 +108,6 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
       setRecipes(Array.isArray(recipeList) ? recipeList : []);
       setCategories(cats);
       setAllIngredients(ings);
-      if (cats.length > 0) {
-        setFormCategoryId((prev) => prev || String(cats[0].id));
-      }
-      if (ings.length > 0) {
-        setPickIngredientId((prev) => prev || String(ings[0].id));
-      }
     } catch (err) {
       setError(err.message || 'Chưa tải được danh sách công thức.');
     } finally {
@@ -170,7 +170,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
       }
       setEditingRecipe(full);
       setFormTitle(full.title || '');
-      setFormCategoryId(String(full.categoryId || categories[0]?.id || ''));
+      setFormCategoryId(String(full.categoryId || ''));
       setFormStatus(full.status || 'draft');
       setFormImageUrl(full.imageUrl || '');
       setFormInstructions(full.instructions || '');
@@ -199,11 +199,13 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
     setEditLoadError('');
     setModalError('');
     setFormTitle('');
-    setFormCategoryId(categories[0]?.id ? String(categories[0].id) : '');
+    setFormCategoryId('');
     setFormStatus('draft');
     setFormImageUrl('');
     setFormInstructions('');
     setFormIngredients([]);
+    setPickIngredientId('');
+    setPickQuantityG(100);
     setIsFormModalOpen(true);
   };
 
@@ -213,46 +215,38 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
     setEditingRecipe(recipe);
     setModalError('');
     setFormTitle(recipe.title || '');
-    setFormCategoryId(String(recipe.categoryId || categories[0]?.id || ''));
+    setFormCategoryId(String(recipe.categoryId || ''));
     setFormStatus(recipe.status || 'draft');
     setFormImageUrl(recipe.imageUrl || '');
     setFormInstructions(recipe.instructions || '');
     setFormIngredients([]);
+    setPickIngredientId('');
+    setPickQuantityG(100);
     setIsFormModalOpen(true);
     loadEditIngredients(recipe.id);
   };
 
   const handleAddIngredientRow = () => {
-    const ingId = parseInt(pickIngredientId, 10);
-    const qty = Number(pickQuantityG);
-    if (!ingId || Number.isNaN(qty) || qty <= 0) {
-      setModalError('Vui lòng chọn nguyên liệu và nhập khối lượng > 0 gram.');
+    const ingId = Number(pickIngredientId);
+    const qty = decimal(pickQuantityG);
+    if (!ingId || !Number.isFinite(qty) || qty < 0.01) {
+      setModalError('Vui lòng chọn nguyên liệu và nhập khối lượng từ 0,01 g.');
       return;
     }
-    const found = allIngredients.find((i) => i.id === ingId);
+    const found = choices.find((i) => i.id === ingId);
     if (!found) return;
 
     setModalError('');
-    setFormIngredients((prev) => {
-      const exists = prev.find((x) => x.ingredientId === ingId);
-      if (exists) {
-        return prev.map((x) =>
-          x.ingredientId === ingId ? { ...x, quantityG: qty } : x
-        );
-      }
-      return [
-        ...prev,
-        { ingredientId: ingId, ingredientName: found.name, quantityG: qty },
-      ];
-    });
+    setFormIngredients(prev => [...prev, { ingredientId: ingId, ingredientName: found.name, quantityG: qty }]);
+    setPickIngredientId('');
+    setPickQuantityG(100);
   };
 
   const handleUpdateIngredientQty = (ingId, nextQty) => {
-    const qty = Number(nextQty);
     setFormIngredients((prev) =>
       prev.map((x) =>
         x.ingredientId === ingId
-          ? { ...x, quantityG: Number.isNaN(qty) ? 0 : qty }
+          ? { ...x, quantityG: nextQty }
           : x
       )
     );
@@ -282,7 +276,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
     for (const row of formIngredients) {
       const ing = ingMap.get(row.ingredientId);
       if (!ing) continue;
-      const factor = (Number(row.quantityG) || 0) / 100;
+      const factor = (decimal(row.quantityG) || 0) / 100;
       kcal += (Number(ing.kcalPer100g) || 0) * factor;
       protein += (Number(ing.proteinPer100g) || 0) * factor;
       carb += (Number(ing.carbPer100g) || 0) * factor;
@@ -313,7 +307,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
 
   const handleSaveRecipe = async (e) => {
     e.preventDefault();
-    if (!canWrite) return;
+    if (!canWrite || isSubmitting) return;
 
     // CRITICAL guard: never save an edit while detail ingredients failed or are still loading
     if (editingRecipe && (editLoading || editLoadError)) {
@@ -336,8 +330,12 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
       return;
     }
 
-    if (formIngredients.some((i) => !Number.isFinite(Number(i.quantityG)) || Number(i.quantityG) < 0.01)) {
-      setModalError('Khối lượng mỗi nguyên liệu phải lớn hơn 0 gram.');
+    if (pickIngredientId) {
+      setModalError('Bấm Thêm để đưa nguyên liệu đã chọn vào công thức hoặc bỏ chọn trước khi lưu.');
+      return;
+    }
+    if (formIngredients.some((i) => !Number.isFinite(decimal(i.quantityG)) || decimal(i.quantityG) < 0.01)) {
+      setModalError('Mỗi nguyên liệu cần ít nhất 0,01 g. Ví dụ 12,5 g.');
       return;
     }
 
@@ -360,7 +358,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
         instructions: formInstructions.trim(),
         ingredients: formIngredients.map((i) => ({
           ingredientId: i.ingredientId,
-          quantityG: Number(i.quantityG),
+          quantityG: decimal(i.quantityG),
         })),
       };
 
@@ -422,13 +420,10 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
   };
 
   const filteredRecipes = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const match = staffSearch(searchQuery);
     return recipes.filter((r) => {
       const matchesSearch =
-        !q ||
-        String(r.title || '').toLowerCase().includes(q) ||
-        String(r.author || '').toLowerCase().includes(q) ||
-        String(r.category || '').toLowerCase().includes(q);
+        match(r.id, r.title, r.author, r.category);
       const matchesStatus = statusFilter === 'all' || r.status === statusFilter;
       const matchesCategory =
         categoryFilter === 'all' ||
@@ -447,6 +442,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
   const columns = [
     {
       key: 'title',
+      sortField: 'title',
       label: 'Công thức',
       render: (recipe) => {
         const imgSrc = recipe.imageUrl ? recipeImageUrl(recipe.imageUrl) : '';
@@ -481,13 +477,14 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
     },
     {
       key: 'author',
+      sortField: 'author',
       label: 'Tác giả',
       render: (r) => (
         <span
-          title={r.author || 'VeggieAI Chef'}
+          title={r.author || 'Chưa rõ'}
           className="inline-block max-w-[120px] truncate align-middle text-xs font-medium text-on-surface"
         >
-          {r.author || 'VeggieAI Chef'}
+          {r.author || 'Chưa rõ'}
         </span>
       ),
     },
@@ -505,6 +502,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
     },
     {
       key: 'nutrition',
+      sortField: 'kcalPerServing',
       label: 'Dinh dưỡng / phần',
       render: (r) => Number(r.kcalPerServing) > 0 ? (
         <div className="font-mono text-xs tabular-nums whitespace-nowrap">
@@ -643,7 +641,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
         }}
       />
 
-      <DataTable
+      <PagedTable key={JSON.stringify([searchQuery,statusFilter,categoryFilter])}
         columns={columns}
         rows={filteredRecipes}
         loading={loading}
@@ -834,11 +832,11 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
       <Modal
         isOpen={isFormModalOpen && canWrite}
         onClose={() => !isSubmitting && setIsFormModalOpen(false)}
-        title={editingRecipe ? 'Cập nhật công thức món chay' : 'Tạo công thức món chay mới'}
+        title={editingRecipe ? 'Cập nhật công thức món chay' : 'Tạo công thức'}
         subtitle={
           editingRecipe
             ? `Đang chỉnh sửa ${editingRecipe.id} — Nguyên liệu được nạp đầy đủ trước khi lưu`
-            : 'Liên kết nguyên liệu chuẩn để hệ thống tự động tính dinh dưỡng'
+            : 'Nhập khối lượng từng nguyên liệu cho một người.'
         }
         size="lg"
         error={modalError || editLoadError}
@@ -896,10 +894,10 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
           )}
 
           <div>
-            <label className="font-semibold text-on-surface block mb-1">
+            <label htmlFor="RecipeManagement-formTitle" className="font-semibold text-on-surface block mb-1">
               Tên công thức <span className="text-error">*</span>
             </label>
-            <input
+            <input id="RecipeManagement-formTitle"
               type="text"
               required
               value={formTitle}
@@ -909,30 +907,17 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="font-semibold text-on-surface block mb-1">
                 Danh mục <span className="text-error">*</span>
               </label>
-              <select
-                value={formCategoryId}
-                onChange={(e) => setFormCategoryId(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-xs font-semibold text-on-surface focus:outline-none focus:border-primary cursor-pointer"
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              <SearchSelect label="Danh mục" value={formCategoryId} onChange={setFormCategoryId}
+                options={categories.map(c => ({ value: String(c.id), label: c.name }))} />
             </div>
             <div>
-              <span className="font-semibold text-on-surface block mb-1">Định lượng</span>
-              <p className="py-2">Cho 1 người</p>
-            </div>
-            <div>
-              <label className="font-semibold text-on-surface block mb-1">Trạng thái</label>
-              <select
+              <label htmlFor="RecipeManagement-formStatus" className="font-semibold text-on-surface block mb-1">Trạng thái</label>
+              <select id="RecipeManagement-formStatus"
                 value={formStatus}
                 onChange={(e) => setFormStatus(e.target.value)}
                 className="w-full h-10 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-xs font-semibold text-on-surface focus:outline-none focus:border-primary cursor-pointer"
@@ -946,7 +931,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
           </div>
 
           <ImageUploadField
-            label="Ảnh đại diện món ăn (URL hoặc tải ảnh lên Server)"
+            label="Ảnh món ăn"
             value={formImageUrl}
             onChange={setFormImageUrl}
           />
@@ -957,11 +942,14 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
               <label className="font-semibold text-primary">
                 Nguyên liệu cho 1 người ({formIngredients.length})
               </label>
-              <span className="font-mono text-[11px] text-on-surface-variant tabular-nums">
-                Dự tính/KP: <b className="text-primary">{liveNutritionPreview.kcal} kcal</b> • P:{' '}
-                {liveNutritionPreview.protein}g • C: {liveNutritionPreview.carb}g • F:{' '}
-                {liveNutritionPreview.fat}g
-              </span>
+              {formIngredients.length > 0 && (
+                <span className="text-xs text-on-surface-variant tabular-nums">
+                  {formIngredients.every(i => decimal(i.quantityG) >= 0.01) ? <>
+                    <b className="text-primary">{liveNutritionPreview.kcal} kcal</b> · Đạm {liveNutritionPreview.protein} g
+                    {' · '}Carb {liveNutritionPreview.carb} g · Béo {liveNutritionPreview.fat} g
+                  </> : 'Kiểm tra lại khối lượng.'}
+                </span>
+              )}
             </div>
 
             {formStatus === 'published' && formIngredients.length === 0 && !editLoading && (
@@ -975,35 +963,29 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
 
             {allIngredients.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={pickIngredientId}
-                  onChange={(e) => setPickIngredientId(e.target.value)}
+                <SearchSelect label="Nguyên liệu" placeholder="Tìm nguyên liệu chưa thêm…"
                   disabled={Boolean(editingRecipe) && editLoading}
-                  className="flex-1 min-w-[180px] h-9 px-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant text-xs text-on-surface"
-                >
-                  {allIngredients.map((ing) => (
-                    <option key={ing.id} value={ing.id}>
-                      {ing.name} ({ing.kcalPer100g} kcal/100g)
-                    </option>
-                  ))}
-                </select>
+                  value={pickIngredientId} onChange={setPickIngredientId}
+                  options={choices.map(i => ({ value: String(i.id), label: i.name + ' · ' + i.kcalPer100g + ' kcal/100 g' }))} />
+                {pickIngredientId && <button type="button" className="text-sm text-primary" onClick={() => setPickIngredientId('')}>Bỏ chọn</button>}
+                <label className="flex items-center gap-1 text-sm">
                 <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
+                  type="text" inputMode="decimal"
                   value={pickQuantityG}
                   onChange={(e) => setPickQuantityG(e.target.value)}
-                  placeholder="Gram"
+                  placeholder="Gam" aria-label="Khối lượng cần thêm (g)"
+                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddIngredientRow(); } }}
                   disabled={Boolean(editingRecipe) && editLoading}
                   className="w-24 h-9 px-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant font-mono text-xs text-on-surface"
-                />
+                /> g
+                </label>
                 <button
                   type="button"
                   onClick={handleAddIngredientRow}
-                  disabled={Boolean(editingRecipe) && editLoading}
+                  disabled={!pickIngredientId || (Boolean(editingRecipe) && editLoading)}
                   className="h-9 px-3 rounded-lg bg-primary text-on-primary font-semibold text-xs cursor-pointer disabled:opacity-50"
                 >
-                  + Thêm (g)
+                  Thêm nguyên liệu
                 </button>
               </div>
             )}
@@ -1020,9 +1002,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
                     </span>
                     <div className="flex items-center gap-2 shrink-0">
                       <input
-                        type="number"
-                        min="0.01"
-                        step="0.01"
+                        type="text" inputMode="decimal"
                         value={item.quantityG}
                         onChange={(e) =>
                           handleUpdateIngredientQty(item.ingredientId, e.target.value)
@@ -1046,10 +1026,10 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
           </div>
 
           <div>
-            <label className="font-semibold text-on-surface block mb-1">
+            <label htmlFor="RecipeManagement-formInstructions" className="font-semibold text-on-surface block mb-1">
               Hướng dẫn chế biến chi tiết <span className="text-error">*</span>
             </label>
-            <textarea
+            <textarea id="RecipeManagement-formInstructions"
               required
               rows={4}
               value={formInstructions}

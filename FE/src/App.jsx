@@ -140,6 +140,7 @@ export default function App() {
     [currentUser, authUser]
   );
 
+  const [staffQuery, setStaffQuery] = useState(() => window.location.search);
   const [currentScreen, setCurrentScreen] = useState(() => {
     let path = window.location.pathname.replace('/', '');
     if (path === 'vision') {
@@ -199,6 +200,7 @@ export default function App() {
 
   useEffect(() => {
     const handlePopState = () => {
+      setStaffQuery(window.location.search);
       let path = window.location.pathname.replace('/', '');
       if (path === 'vision') {
         window.history.replaceState({}, '', '/discover');
@@ -326,9 +328,14 @@ export default function App() {
     }
 
     setCurrentScreen(target);
-    const query = target === 'content-moderation' && data?.itemId
+    const query = target === 'product-scanner' && data?.filter === 'queue'
+      ? '?filter=queue'
+      : target === 'challenge-management' && data?.filter === 'active'
+      ? '?filter=active'
+      : ['content-moderation', 'category-management', 'recipe-management', 'ingredient-management', 'user-management', 'mod-management'].includes(target) && data?.itemId
       ? `?item=${encodeURIComponent(data.itemId)}`
       : '';
+    setStaffQuery(query);
     const newPath = target === 'home' ? '/' : `/${target}${query}`;
     window.history.pushState({}, '', newPath);
     window.scrollTo(0, 0);
@@ -383,6 +390,7 @@ export default function App() {
         }
       >
         <AdminView
+          staffQuery={staffQuery}
           currentScreen={effectiveScreen}
           handleNavigate={handleNavigate}
           userRole={userRole}

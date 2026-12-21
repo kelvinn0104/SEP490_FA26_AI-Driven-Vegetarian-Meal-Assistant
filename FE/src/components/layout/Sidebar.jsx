@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import {
   Award,
   BadgeCheck,
@@ -25,7 +25,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { cn } from '../../utils/adminHelpers';
 
-const NAV_ICONS = {
+export const NAV_ICONS = {
   dashboard: LayoutGrid,
   'ai-model-monitoring': Cpu,
   'user-management': Users,
@@ -44,6 +44,81 @@ const NAV_ICONS = {
   'broadcast-notification': Megaphone,
 
 };
+
+export function staffSections(isSuperAdmin, hasPermission, pendingCount) {
+  if (isSuperAdmin) {
+    return [
+      {
+        title: 'Hệ thống',
+        items: [
+          { id: 'dashboard', label: 'Tổng quan' },
+          { id: 'ai-model-monitoring', label: 'Giám sát AI' },
+          { id: 'system-logs', label: 'Nhật ký hệ thống' },
+          { id: 'system-settings', label: 'Cấu hình' },
+        ],
+      },
+      {
+        title: 'Truy cập',
+        items: [
+          { id: 'user-management', label: 'Tài khoản' },
+          { id: 'mod-management', label: 'Moderator' },
+          { id: 'role-management', label: 'Vai trò và quyền' },
+        ],
+      },
+    ];
+  }
+
+  const canModerate = hasPermission('content_approve') || hasPermission('content_delete');
+  const canNutri = hasPermission('nutri_read');
+  const canOps = hasPermission('ops_manage');
+  const canReadUsers = hasPermission('usr_read');
+
+  const modSections = [
+    {
+      title: 'Công việc',
+      items: [
+        ...(canModerate
+          ? [
+              { id: 'content-moderation', label: 'Kiểm duyệt', badge: pendingCount },
+              { id: 'feedback-management', label: 'Phản hồi và báo cáo' },
+            ]
+          : []),
+        { id: 'dashboard', label: 'Tổng quan' },
+      ],
+    },
+  ];
+
+  if (canNutri) {
+    modSections.push({
+      title: 'Dinh dưỡng',
+      items: [
+        { id: 'recipe-management', label: 'Kho công thức' },
+        { id: 'ingredient-management', label: 'Nguyên liệu' },
+        { id: 'category-management', label: 'Danh mục' },
+        { id: 'nutrition-analytics', label: 'Thống kê dinh dưỡng' },
+      ],
+    });
+  }
+
+  if (canOps) {
+    modSections.push({
+      title: 'Dịch vụ',
+      items: [
+        { id: 'challenge-management', label: 'Thử thách' },
+        { id: 'product-scanner', label: 'Thẩm định nhãn' },
+        { id: 'broadcast-notification', label: 'Thông báo' },
+
+      ],
+    });
+  }
+
+  if (canReadUsers) modSections.push({
+    title: 'Tra cứu',
+    items: [{ id: 'user-management', label: 'Tài khoản' }],
+  });
+
+  return modSections;
+}
 
 export const Sidebar = ({
   currentScreen,
@@ -66,80 +141,7 @@ export const Sidebar = ({
     return () => window.removeEventListener('keydown', handleKey);
   }, [isOpenMobile, onCloseMobile]);
 
-  const sections = useMemo(() => {
-    if (isSuperAdmin) {
-      return [
-        {
-          title: 'Hệ thống',
-          items: [
-            { id: 'dashboard', label: 'Tổng quan' },
-            { id: 'ai-model-monitoring', label: 'Giám sát AI' },
-            { id: 'system-logs', label: 'Nhật ký hệ thống' },
-            { id: 'system-settings', label: 'Cấu hình' },
-          ],
-        },
-        {
-          title: 'Truy cập',
-          items: [
-            { id: 'user-management', label: 'Tài khoản' },
-            { id: 'mod-management', label: 'Moderator' },
-            { id: 'role-management', label: 'Vai trò và quyền' },
-          ],
-        },
-      ];
-    }
-
-    const canModerate = hasPermission('content_approve') || hasPermission('content_delete');
-    const canNutri = hasPermission('nutri_read');
-    const canOps = hasPermission('ops_manage');
-    const canReadUsers = hasPermission('usr_read');
-
-    const modSections = [
-      {
-        title: 'Công việc',
-        items: [
-          ...(canModerate
-            ? [
-                { id: 'content-moderation', label: 'Kiểm duyệt', badge: pendingCount },
-                { id: 'feedback-management', label: 'Phản hồi và báo cáo' },
-              ]
-            : []),
-          { id: 'dashboard', label: 'Tổng quan' },
-        ],
-      },
-    ];
-
-    if (canNutri) {
-      modSections.push({
-        title: 'Dinh dưỡng',
-        items: [
-          { id: 'recipe-management', label: 'Kho công thức' },
-          { id: 'ingredient-management', label: 'Nguyên liệu' },
-          { id: 'category-management', label: 'Danh mục' },
-          { id: 'nutrition-analytics', label: 'Thống kê dinh dưỡng' },
-        ],
-      });
-    }
-
-    if (canOps) {
-      modSections.push({
-        title: 'Dịch vụ',
-        items: [
-          { id: 'challenge-management', label: 'Thử thách' },
-          { id: 'product-scanner', label: 'Thẩm định nhãn' },
-          { id: 'broadcast-notification', label: 'Thông báo' },
-
-        ],
-      });
-    }
-
-    if (canReadUsers) modSections.push({
-      title: 'Tra cứu',
-      items: [{ id: 'user-management', label: 'Tài khoản' }],
-    });
-
-    return modSections;
-  }, [isSuperAdmin, hasPermission, pendingCount]);
+  const sections = staffSections(isSuperAdmin, hasPermission, pendingCount);
 
   const handleItemClick = (screen) => {
     onNavigate(screen);

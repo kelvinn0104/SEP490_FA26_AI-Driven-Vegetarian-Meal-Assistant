@@ -1,3 +1,4 @@
+import { initialStaffSearch, staffSearch } from '../../utils/staffInput';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Loader2,
@@ -25,24 +26,13 @@ import {
 } from '../../components/admin/AdminPrimitives';
 import { cn } from '../../utils/adminHelpers';
 
-const CATEGORY_ICON_PRESETS = [
-  { key: 'soup_kitchen', label: 'Món kho / Nước' },
-  { key: 'ramen_dining', label: 'Canh / Súp' },
-  { key: 'cake', label: 'Bánh chay' },
-  { key: 'eco', label: 'Salad / Gỏi' },
-  { key: 'skillet', label: 'Món xào / Chiên' },
-  { key: 'local_cafe', label: 'Sinh tố / Nước ép' },
-  { key: 'fitness_center', label: 'Giàu đạm / Gymer' },
-  { key: 'restaurant', label: 'Thực đơn chung' },
-];
-
 const TYPE_LABELS = {
   recipe: 'Công thức nấu ăn',
   food_type: 'Nhóm thực phẩm',
 };
 
 function inferIconKeyFromName(name = '') {
-  const n = String(name);
+  const n = String(name).toLowerCase();
   if (n.includes('kho') || n.includes('nước')) return 'soup_kitchen';
   if (n.includes('Canh') || n.includes('Súp')) return 'ramen_dining';
   if (n.includes('Bánh')) return 'cake';
@@ -63,7 +53,7 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialStaffSearch);
   const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'recipe' | 'food_type'
 
   // Create / Edit Modal
@@ -71,7 +61,6 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
   const [editingCategory, setEditingCategory] = useState(null);
   const [formName, setFormName] = useState('');
   const [formType, setFormType] = useState('recipe');
-  const [formIconKey, setFormIconKey] = useState('restaurant');
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState('');
 
@@ -98,14 +87,11 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
   }, [fetchCategories]);
 
   const filteredCategories = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const match = staffSearch(search);
     return categories.filter((c) => {
       const matchesType = typeFilter === 'all' || c.type === typeFilter;
       const matchesSearch =
-        !q ||
-        String(c.name || '').toLowerCase().includes(q) ||
-        String(c.description || '').toLowerCase().includes(q) ||
-        String(c.slug || '').toLowerCase().includes(q);
+        match(c.id, c.name, c.description, c.slug);
       return matchesType && matchesSearch;
     });
   }, [categories, search, typeFilter]);
@@ -140,7 +126,6 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
     setEditingCategory(null);
     setFormName('');
     setFormType(typeFilter === 'food_type' ? 'food_type' : 'recipe');
-    setFormIconKey('restaurant');
     setModalError('');
     setIsModalOpen(true);
   };
@@ -150,7 +135,6 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
     setEditingCategory(cat);
     setFormName(cat.name || '');
     setFormType(cat.type || 'recipe');
-    setFormIconKey(cat.icon || inferIconKeyFromName(cat.name));
     setModalError('');
     setIsModalOpen(true);
   };
@@ -159,7 +143,13 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
     e.preventDefault();
     if (!canWrite) return;
 
-    const trimmed = formName.trim();
+    if (submitting) return;
+    const trimmed = formName.trim().replace(/\s+/g, ' ');
+    if (categories.some(c => c.id !== editingCategory?.id && c.type === formType &&
+      c.name?.trim().localeCompare(trimmed, 'vi', { sensitivity: 'accent' }) === 0)) {
+      setModalError('Tên này đã có trong cùng nhóm danh mục.');
+      return;
+    }
     if (!trimmed) {
       setModalError('Tên danh mục không được để trống.');
       return;
@@ -418,7 +408,7 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
         <form id="category-form" onSubmit={handleSaveCategory} className="space-y-4 text-xs">
           <div className="flex items-center gap-3 p-3 rounded-xl bg-surface-container-low border border-outline-variant">
             <div className="w-11 h-11 rounded-xl bg-secondary-container text-primary border border-outline-variant flex items-center justify-center shrink-0">
-              {renderIcon(formIconKey || inferIconKeyFromName(formName), {
+              {renderIcon(inferIconKeyFromName(formName), {
                 className: 'w-5 h-5',
               })}
             </div>
@@ -427,23 +417,22 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
                 {formName.trim() || 'Xem trước danh mục'}
               </p>
               <p className="text-[11px] text-on-surface-variant font-mono">
-                Phân loại: {formType}
+                {TYPE_LABELS[formType]}
               </p>
             </div>
           </div>
 
           <div>
-            <label className="font-semibold text-on-surface block mb-1">
+            <label htmlFor="CategoryManagement-formName" className="font-semibold text-on-surface block mb-1">
               Tên danh mục <span className="text-error">*</span>
             </label>
-            <input
+            <input id="CategoryManagement-formName"
               required
               type="text"
               value={formName}
               onChange={(e) => {
                 const val = e.target.value;
                 setFormName(val);
-                setFormIconKey(inferIconKeyFromName(val));
               }}
               placeholder="Ví dụ: Món kho đậm đà, Salad thanh mát..."
               className="w-full h-10 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary"
@@ -451,45 +440,17 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
           </div>
 
           <div>
-            <label className="font-semibold text-on-surface block mb-1">Phân loại hệ thống</label>
-            <select
+            <label htmlFor="CategoryManagement-formType" className="font-semibold text-on-surface block mb-1">Phân loại hệ thống</label>
+            <select id="CategoryManagement-formType"
               value={formType}
               onChange={(e) => setFormType(e.target.value)}
               className="w-full h-10 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-xs font-semibold text-on-surface focus:outline-none focus:border-primary cursor-pointer"
             >
-              <option value="recipe">Công thức nấu ăn (recipe)</option>
-              <option value="food_type">Nhóm thực phẩm (food_type)</option>
+              <option value="recipe">Công thức nấu ăn</option>
+              <option value="food_type">Nhóm thực phẩm</option>
             </select>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="font-semibold text-on-surface block">
-              Biểu tượng gợi ý (Lucide)
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {CATEGORY_ICON_PRESETS.map((preset) => {
-                const selected = formIconKey === preset.key;
-                return (
-                  <button
-                    key={preset.key}
-                    type="button"
-                    onClick={() => setFormIconKey(preset.key)}
-                    className={cn(
-                      'p-2 rounded-xl border text-left flex items-center gap-2 cursor-pointer transition-colors',
-                      selected
-                        ? 'bg-secondary-container text-on-secondary-container border-primary'
-                        : 'bg-surface-container-lowest text-on-surface border-outline-variant hover:bg-surface-container-low'
-                    )}
-                  >
-                    <span className="shrink-0">
-                      {renderIcon(preset.key, { className: 'w-4 h-4' })}
-                    </span>
-                    <span className="text-[11px] font-medium truncate">{preset.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
         </form>
       </Modal>
 

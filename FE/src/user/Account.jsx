@@ -6,14 +6,7 @@ import { useResource, Button, Notice, PageHeading } from "./ui";
 import { listOf, userError, amount } from "./data";
 import { request } from "./api";
 
-const allergyNames = {
-  peanut: "Đậu phộng (lạc)",
-  soy: "Đậu nành",
-  "tree nuts": "Các loại hạt cây",
-  sesame: "Mè (vừng)",
-  mushroom: "Nấm",
-  gluten: "Gluten (lúa mì và một số ngũ cốc)",
-};
+import { allergyLabel } from "../utils/allergyLabel";
 
 const bmiCategoryLabels = {
   underweight: "Thiếu cân",
@@ -27,13 +20,6 @@ function bmiLabel(category) {
   return bmiCategoryLabels[String(category).trim().toLowerCase()] || category;
 }
 
-function allergyLabel(allergy) {
-  return (
-    allergy.nameVi ||
-    allergyNames[allergy.name?.trim().toLowerCase()] ||
-    allergy.name
-  );
-}
 export function Profile({ flash, go, fromPlanner }) {
   const { user, setUser } = useAuth();
   const resource = useResource(() => request("/health-profile"), []);
