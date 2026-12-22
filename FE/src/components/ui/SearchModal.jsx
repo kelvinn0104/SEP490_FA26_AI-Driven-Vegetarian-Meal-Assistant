@@ -24,7 +24,7 @@ function StaffSearch({ onClose, onNavigate }) {
     'content-moderation': moderationApi.getPending,
     'recipe-management': recipesApi.getRecipes,
     'ingredient-management': ingredientsApi.getIngredients,
-    'category-management': categoriesApi.getCategories,
+    'category-management': () => categoriesApi.getCategories('recipe'),
     'user-management': usersApi.getUsers,
   };
   const enabled = pages.filter(p => sources[p.id]);

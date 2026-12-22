@@ -194,18 +194,38 @@ export const ContentModerationScreen = ({
       if (request !== queueRequest.current) return;
       const historyRes = history.value;
       setHistoryError(history.status === 'rejected' ? 'Chưa tải được lịch sử kiểm duyệt.' : '');
-      setHistoryItems(Array.isArray(historyRes) ? historyRes.map(normalizeModerationItem) : []);
+      const normalizedHistory = Array.isArray(historyRes) ? historyRes.map(normalizeModerationItem) : [];
+      setHistoryItems(normalizedHistory);
       if (pending.status === 'rejected') throw pending.reason;
       const pendingRes = pending.value;
-      const normalizedPending = (Array.isArray(pendingRes) ? pendingRes : []).map(
-        normalizeModerationItem
-      );
+      const normalizedPending = (Array.isArray(pendingRes) ? pendingRes : [])
+        .map(normalizeModerationItem)
+        .filter((item) => !item.isUnlinkedRecipe);
       setItems(normalizedPending);
       if (initialItemId.current) {
-        const item = normalizedPending.find(({ id }) => String(id) === initialItemId.current);
+        const targetKey = initialItemId.current.trim();
+        const targetLower = targetKey.toLowerCase();
+        const matchItem = (list) =>
+          list.find((it) => {
+            const idStr = String(it.id ?? '');
+            const titleStr = String(it.title ?? '').toLowerCase();
+            return (
+              idStr === targetKey ||
+              idStr === `mod-${targetKey}` ||
+              (targetLower.length >= 3 && titleStr.startsWith(targetLower))
+            );
+          });
+        const pendingMatch = matchItem(normalizedPending);
+        const historyMatch = pendingMatch ? null : matchItem(normalizedHistory);
         initialItemId.current = null;
-        if (item) setSelectedItem(item);
-        else setToast('Mục đã rời hàng đợi chờ duyệt.');
+        if (pendingMatch) {
+          setSelectedItem(pendingMatch);
+        } else if (historyMatch) {
+          setViewMode('history');
+          setSelectedItem(historyMatch);
+        } else {
+          setToast('Mục đã rời hàng đợi chờ duyệt.');
+        }
       }
       if (onUpdatePendingCount) {
         onUpdatePendingCount(normalizedPending.length);
@@ -680,7 +700,6 @@ export const ContentModerationScreen = ({
               {[
                 ['all', 'Tất cả', ClipboardCheck],
                 ['community', 'Bài cộng đồng', FileText],
-                ['catalog', 'Công thức độc lập', Utensils],
                 ['attention', 'Có cảnh báo', ShieldAlert],
               ].map(([key, label, Icon]) => (
                 <button key={key} type="button" aria-pressed={typeFilter === key}
@@ -705,10 +724,8 @@ export const ContentModerationScreen = ({
               options: [
                 { value: 'all', label: 'Tất cả nội dung' },
                 { value: 'community', label: 'Bài cộng đồng' },
-                { value: 'catalog', label: 'Công thức độc lập' },
                 { value: 'media', label: 'Có tệp đính kèm' },
                 ...(viewMode === 'pending' ? [{ value: 'attention', label: 'Có cảnh báo' }] : []),
-                { value: 'recipe', label: 'Tất cả công thức' },
                 { value: 'blog', label: 'Bài viết' },
                 { value: 'video', label: 'Video' },
                 { value: 'report', label: 'Khiếu nại' },
@@ -758,7 +775,7 @@ export const ContentModerationScreen = ({
                       {thumb ? <ReviewImage src={thumb.href} alt="" loading="lazy" referrerPolicy="no-referrer" className="review-thumb" />
                         : <span className="review-thumb"><TypeIcon size={20} aria-hidden="true" /></span>}
                       <span className="min-w-0 flex-1">
-                        <span className="review-meta">{item.isUnlinkedRecipe ? 'Công thức' : item.isVideo ? label : 'Bài cộng đồng'} · {item.submittedAt?.slice(0, 10).split('-').reverse().join('/')}</span>
+                        <span className="review-meta">{item.isUnlinkedRecipe || item.type === 'recipe' || item.communityRecipe || item.recipeId ? 'Công thức' : item.isVideo ? label : 'Bài cộng đồng'} · {item.submittedAt?.slice(0, 10).split('-').reverse().join('/')}</span>
                         <strong>{item.title || item.content}</strong>
                         <span className="review-meta truncate">{item.author}</span>
                         {warning && <span className="review-warning"><AlertTriangle size={13} />{warning}</span>}

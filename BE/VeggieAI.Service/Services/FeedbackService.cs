@@ -215,6 +215,12 @@ public class FeedbackService : IFeedbackService
         };
 
         await _unitOfWork.Context.AiFeedbacks.AddAsync(feedback);
+        var aiTargetLabel = feedback.TargetType == "meal_plan" ? "Thực đơn AI" : "Tư vấn AI";
+        await Notifier.QueueForStaffAsync(
+            _unitOfWork.Context,
+            NotificationTypes.System,
+            $"Phản hồi AI mới ({feedback.Rating}/5 sao): {aiTargetLabel} #{feedback.TargetId}.",
+            excludeUserId: reviewerId);
         await _unitOfWork.CommitAsync();
 
         var list = await GetFeedbacksAsync("ai_feedback", null, null, null);

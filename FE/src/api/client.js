@@ -9,6 +9,8 @@ export const API_BASE_URL =
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) ||
   'https://veggieai-api.onrender.com/api';
 
+export const API_BASE = API_BASE_URL;
+
 // Resolve image path to absolute backend URL
 export const imgUrl = (path) => {
   if (!path) return undefined;
