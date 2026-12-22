@@ -42,13 +42,16 @@ public class ChatService : IChatService
     private readonly ILlmClient _llm;
     private readonly INutritionService _nutrition;
     private readonly IYouTubeRecipeService _videos;
+    private readonly IAiUsageLimiter _usage;
 
-    public ChatService(VeggieAIDbContext db, ILlmClient llm, INutritionService nutrition, IYouTubeRecipeService videos)
+    public ChatService(VeggieAIDbContext db, ILlmClient llm, INutritionService nutrition, IYouTubeRecipeService videos,
+        IAiUsageLimiter usage)
     {
         _db = db;
         _llm = llm;
         _nutrition = nutrition;
         _videos = videos;
+        _usage = usage;
     }
 
     /// <summary>Báo một bước xử lý; label để trống = nhãn mặc định của bước.</summary>
@@ -152,19 +155,24 @@ public class ChatService : IChatService
         // Kiểm tra quyền trước bước đầu tiên → lỗi 404/403 vẫn trả JSON bình thường thay vì sự kiện SSE.
         var session = await EnsureOwnedAsync(userId, sessionId, ct);
 
-        var dailyLimit = await SystemSettingReader.GetIntAsync(
-            _db, SystemSettingKeys.ChatbotDailyLimit, 0, 0, 10000, ct);
-        if (dailyLimit > 0)
+        var usage = await _usage.TakeAsync(userId, AiUsageFeatures.Chat, ct);
+        if (!usage.Allowed)
+            throw new AppException($"Bạn đã dùng hết {usage.Limit} câu hỏi AI của hôm nay. Lượt mới sẽ có vào ngày mai.", 429, "CHAT_DAILY_LIMIT");
+        try
         {
-            var todayVn = AiMappers.TodayVn();
-            var todayStartUtc = new DateTime(todayVn.Year, todayVn.Month, todayVn.Day, 0, 0, 0, DateTimeKind.Utc).AddHours(-7);
-            var usedToday = await _db.ChatMessages
-                .AsNoTracking()
-                .CountAsync(m => m.Sender == "user" && m.Session != null && m.Session.UserId == userId && m.CreatedAt >= todayStartUtc, ct);
-            if (usedToday >= dailyLimit)
-                throw new AppException($"Bạn đã đạt giới hạn {dailyLimit} câu hỏi AI trong ngày hôm nay.", 429, "CHAT_DAILY_LIMIT");
+            return await AnswerAsync(userId, session, text, report, sw, ct);
         }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            await _usage.RefundAsync(userId, usage);
+            throw;
+        }
+    }
 
+    private async Task<ChatReplyDto> AnswerAsync(int userId, ChatSession session, string text,
+        Reporter report, System.Diagnostics.Stopwatch sw, CancellationToken ct)
+    {
+        var sessionId = session.Id;
         var historyTake = await SystemSettingReader.GetIntAsync(
             _db, SystemSettingKeys.ChatbotHistoryMessages, HistoryMessages, 2, 40, ct);
 
@@ -256,7 +264,8 @@ public class ChatService : IChatService
         }
 
         await report(StepCompose, "running", null);
-        var asksNutrients = HasAny(question, "calo", "kcal", "protein", "dam", "dinh duong") &&
+        var asksNutrients = HasAny(question, "calo", "kcal", "protein", "dam", "dinh duong",
+                "carb", "tinh bot", "fat", "chat beo", "chat xo") &&
             HasAny(question, "bao nhieu", "co bao nhieu", "luong", "chi so");
         var includePreparation = !asksNutrients || HasAny(question, "cach nau", "cach lam", "nguyen lieu");
         var answer = contextAnswer?.Text ?? await RenderVerifiedAnswerAsync(selected, userId, ct, includePreparation);
@@ -339,10 +348,30 @@ public class ChatService : IChatService
         }
         else
         {
+            // Chỉ tính lượt khi AI phải xem video mới; video đã phân tích trước đó luôn xem lại được.
+            var usage = await _usage.TakeAsync(userId, AiUsageFeatures.YouTube, ct);
+            if (!usage.Allowed)
+            {
+                await report(StepSelect, "skipped", "Đã hết lượt phân tích video hôm nay", VideoWatchLabel);
+                await report(StepCompose, "skipped", null, VideoComposeLabel);
+                return await SaveReplyAsync(sessionId, text,
+                    $"Bạn đã dùng hết {usage.Limit} lượt phân tích video YouTube của hôm nay. Lượt mới sẽ có vào ngày mai. " +
+                    "Các video đã phân tích trước đó vẫn xem lại được, và bạn vẫn có thể hỏi Veggie những câu khác.", [], report, ct);
+            }
+
             await report(StepSelect, "running", _llm.IsConfigured ? "Có thể mất 20–60 giây với video dài" : null, VideoWatchLabel);
             // Không gắn với kết nối của người dùng: lỡ đóng trang thì kết quả vẫn được lưu cho lần hỏi sau.
             using var work = new CancellationTokenSource(TimeSpan.FromSeconds(170));
-            row = await _videos.SummarizeAsync(userId, info, work.Token);
+            try
+            {
+                row = await _videos.SummarizeAsync(userId, info, work.Token);
+            }
+            catch
+            {
+                await _usage.RefundAsync(userId, usage);
+                throw;
+            }
+            if (row.Status == VideoRecipeStatuses.Failed) await _usage.RefundAsync(userId, usage);
             var count = row.Status == VideoRecipeStatuses.Ready
                 ? $"Tách được nguyên liệu và các bước" + (row.Source is "description" or "rule" ? " (từ phần mô tả video)" : "")
                 : row.Status == VideoRecipeStatuses.None ? "Video không hướng dẫn nấu một món cụ thể" : "Chưa đọc được video";
@@ -373,7 +402,8 @@ public class ChatService : IChatService
         var match = Regex.Match(question,
             @"^(?:cach nau )?mon (?:thu|so) (1|2|3|4|5|6|nhat|hai|ba|tu|nam|sau)(?: nau (?:sao|the nao|nhu the nao))?$");
         var refersToDish = HasAny(question, "mon nay", "mon do") &&
-            HasAny(question, "nguyen lieu", "cach nau", "nau sao", "nau nhu the nao", "nau the nao", "calo", "kcal", "protein", "dam");
+            HasAny(question, "nguyen lieu", "cach nau", "nau sao", "nau nhu the nao", "nau the nao", "calo", "kcal", "protein", "dam",
+                "dinh duong", "carb", "tinh bot", "fat", "chat beo", "chat xo");
         if (!match.Success && !refersToDish) return null;
 
         var number = match.Groups[1].Value switch
@@ -454,9 +484,8 @@ public class ChatService : IChatService
         string Line(string name, decimal consumed, decimal target, string unit) =>
             $"- **{name}:** {Number(consumed)} {unit}" + (target > 0 ? $" / mục tiêu {Number(target)} {unit}" : "");
         var text = $"Theo nhật ký ngày **{result.Date:dd/MM/yyyy}**, bạn đã ghi **{result.Logs.Count} lượt ăn**.\n\n"
-            + Line("Năng lượng", result.Consumed.Kcal, result.Target.Kcal, "kcal") + "\n"
-            + Line("Đạm", result.Consumed.ProteinG, result.Target.ProteinG, "g");
-        if (result.Target.Kcal <= 0 || result.Target.ProteinG <= 0)
+            + string.Join("\n", PersonalNutrients.Select(n => Line(n.Label, n.Pick(result.Consumed), n.Pick(result.Target), n.Unit)));
+        if (PersonalNutrients.Any(n => n.Pick(result.Target) <= 0))
             text += "\n\nCác mục chưa có mục tiêu chỉ hiện số đã ghi. Bạn có thể đặt mục tiêu trong hồ sơ.";
         return (text, sources);
     }
@@ -722,8 +751,8 @@ public class ChatService : IChatService
                 var items = new List<string>();
                 foreach (var r in ranked.Take(take))
                 {
-                    var item = $"- {r.Title} · {Num(r.Per.Kcal)} kcal · {Num(r.Per.ProteinG)} g đạm mỗi phần";
-                    if (focus is not null && focus.Unit != "kcal" && !focus.Words.Contains("protein"))
+                    var item = $"- {r.Title} · {Num(r.Per.Kcal)} kcal · {Num(r.Per.ProteinG)} g đạm · {Num(r.Per.CarbG)} g carb · {Num(r.Per.FatG)} g chất béo mỗi phần";
+                    if (focus is not null && focus.Unit != "kcal" && !focus.Words.Any(w => w is "protein" or "carb" or "fat"))
                         item += $" · {Num(focus.Pick(r.Per))} {focus.Unit} {focus.Label.ToLower(culture)}";
                     if (focus is not null && target is not null && focus.Pick(target) > 0)
                         item += $" (≈ {Num(focus.Pick(r.Per) / focus.Pick(target) * 100)}% mục tiêu ngày)";
@@ -930,7 +959,8 @@ public class ChatService : IChatService
         var recipes = await _db.Recipes.AsNoTracking().EligibleForPlan(allergens).Where(r => ids.Contains(r.Id))
             .Select(r => new
             {
-                r.Id, r.Title, r.Servings, r.KcalPerServing, r.ProteinG, r.Instructions,
+                r.Id, r.Title, r.Servings, r.KcalPerServing, r.ProteinG, r.CarbG, r.FatG, r.FiberG,
+                r.IronMg, r.B12Mcg, r.CalciumMg, r.ZincMg, r.Instructions,
                 Ingredients = r.RecipeIngredients.OrderByDescending(i => i.QuantityG)
                     .Select(i => new { i.Ingredient!.Name, i.QuantityG }).ToList(),
             }).ToDictionaryAsync(r => r.Id, ct);
@@ -947,7 +977,21 @@ public class ChatService : IChatService
                 continue;
             }
             var recipe = recipes[hit.Id];
-            var paragraph = $"**{recipe.Title}** · {recipe.KcalPerServing:0.#} kcal · {recipe.ProteinG:0.#} g đạm mỗi phần";
+            var paragraph = $"**{recipe.Title}** · {recipe.KcalPerServing:0.#} kcal · {recipe.ProteinG:0.#} g đạm · {recipe.CarbG:0.#} g carb · {recipe.FatG:0.#} g chất béo mỗi phần";
+            if (recipes.Count == 1)
+            {
+                // Hỏi về một món → kèm bảng dinh dưỡng đầy đủ; nhiều món thì chỉ giữ dòng tóm tắt cho dễ đọc.
+                paragraph = $"**{recipe.Title}**\n\n| Dinh dưỡng (1 phần) | Lượng |\n| --- | --- |"
+                    + $"\n| Năng lượng | {recipe.KcalPerServing:0.#} kcal |"
+                    + $"\n| Đạm (protein) | {recipe.ProteinG:0.#} g |"
+                    + $"\n| Tinh bột (carb) | {recipe.CarbG:0.#} g |"
+                    + $"\n| Chất béo (fat) | {recipe.FatG:0.#} g |"
+                    + (recipe.FiberG is { } fiber ? $"\n| Chất xơ | {fiber:0.#} g |" : "")
+                    + $"\n| Sắt | {recipe.IronMg:0.##} mg |"
+                    + $"\n| Canxi | {recipe.CalciumMg:0.#} mg |"
+                    + $"\n| Kẽm | {recipe.ZincMg:0.##} mg |"
+                    + $"\n| Vitamin B12 | {recipe.B12Mcg:0.##} mcg |";
+            }
             if (includePreparation && recipes.Count == 1)
             {
                 var ingredients = string.Join(", ", recipe.Ingredients.Select(i => $"{i.Name} ({i.QuantityG / Math.Max(1, recipe.Servings):0.#} g)"));

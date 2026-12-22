@@ -122,7 +122,7 @@ public static class ChatKnowledge
         var recipes = await catalog
             .Select(r => new
             {
-                r.Id, r.Title, r.KcalPerServing, r.ProteinG, r.IronMg, r.Servings,
+                r.Id, r.Title, r.KcalPerServing, r.ProteinG, r.CarbG, r.FatG, r.IronMg, r.Servings,
                 Category = r.Category != null ? r.Category.Name : "",
                 InPlan = planId != null && db.MealPlanItems.Any(i => i.PlanId == planId && i.RecipeId == r.Id),
                 Ing = r.RecipeIngredients.Select(ri => ri.Ingredient!.Name).ToList(),
@@ -138,20 +138,22 @@ public static class ChatKnowledge
             if (wantsIdeas) s += MinScore + (wantsProtein ? Math.Min(10, (double)r.ProteinG / 4) : 0);
             if (s < MinScore) continue;
             hits.Add(new("recipe", r.Id, r.Title,
-                $"Món \"{r.Title}\" ({r.Category}): {r.KcalPerServing:0} kcal, đạm {r.ProteinG:0.#} g, sắt {r.IronMg:0.#} mg cho 1 người; nguyên liệu: {string.Join(", ", r.Ing)}.", s));
+                $"Món \"{r.Title}\" ({r.Category}): {r.KcalPerServing:0} kcal, đạm {r.ProteinG:0.#} g, carb {r.CarbG:0.#} g, chất béo {r.FatG:0.#} g, sắt {r.IronMg:0.#} mg cho 1 người; nguyên liệu: {string.Join(", ", r.Ing)}.", s));
         }
 
         var catalogIngredients = catalog.SelectMany(r => r.RecipeIngredients).Select(ri => ri.IngredientId);
         var ings = await db.Ingredients.AsNoTracking()
             .Where(i => catalogIngredients.Contains(i.Id))
-            .Select(i => new { i.Id, i.Name, i.KcalPer100g, i.ProteinPer100g, i.IronPer100g, i.B12Per100g, i.CalciumPer100g, i.ZincPer100g })
+            .Select(i => new { i.Id, i.Name, i.KcalPer100g, i.ProteinPer100g, i.CarbPer100g, i.FatPer100g, i.FiberPer100g, i.IronPer100g, i.B12Per100g, i.CalciumPer100g, i.ZincPer100g })
             .ToListAsync(ct);
         foreach (var i in ings)
         {
             var s = Score(q, i.Name, "") + 1.5;
             if (s < MinScore + 1.5) continue;
             hits.Add(new("ingredient", i.Id, i.Name,
-                $"{i.Name} (100 g): {i.KcalPer100g:0} kcal, đạm {i.ProteinPer100g:0.#} g, sắt {i.IronPer100g:0.#} mg, B12 {i.B12Per100g:0.##} mcg, canxi {i.CalciumPer100g:0} mg, kẽm {i.ZincPer100g:0.#} mg.", s));
+                $"{i.Name} (100 g): {i.KcalPer100g:0} kcal, đạm {i.ProteinPer100g:0.#} g, carb {i.CarbPer100g:0.#} g, chất béo {i.FatPer100g:0.#} g, "
+                + (i.FiberPer100g is { } fiber ? $"chất xơ {fiber:0.#} g, " : "")
+                + $"sắt {i.IronPer100g:0.#} mg, B12 {i.B12Per100g:0.##} mcg, canxi {i.CalciumPer100g:0} mg, kẽm {i.ZincPer100g:0.#} mg.", s));
         }
 
         return hits.OrderByDescending(h => h.Score).ThenBy(h => h.Title).Take(TopK).ToList();

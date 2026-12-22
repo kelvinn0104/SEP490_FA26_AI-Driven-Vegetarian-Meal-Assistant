@@ -442,7 +442,7 @@ function Chat({ navigation, route }) {
             </View>
           ) : null}
           <Notice error>
-            {send.error?.status === 429 ? (send.error.retryAfterSeconds > 0
+            {send.error?.status === 429 && send.error.data?.errors?.[0] !== 'CHAT_DAILY_LIMIT' ? (send.error.retryAfterSeconds > 0
               ? 'Thử lại sau ' + Math.ceil(send.error.retryAfterSeconds) + ' giây.'
               : 'Bạn gửi hơi nhanh. Thử lại sau ít phút.')
               : send.error?.message || (!canFit ? 'Câu hỏi hơi dài, hãy rút gọn để gửi kèm nguyên liệu.' : '')}

@@ -37,6 +37,7 @@ public class VeggieAIDbContext : DbContext
     public DbSet<PostRecipe> PostRecipes => Set<PostRecipe>();
     public DbSet<SavedPostRecipe> SavedPostRecipes => Set<SavedPostRecipe>();
     public DbSet<VideoRecipe> VideoRecipes => Set<VideoRecipe>();
+    public DbSet<AiDailyUsage> AiDailyUsages => Set<AiDailyUsage>();
     public DbSet<Report> Reports => Set<Report>();
     public DbSet<ModerationLog> ModerationLogs => Set<ModerationLog>();
     public DbSet<AiModel> AiModels => Set<AiModel>();
@@ -89,6 +90,13 @@ public class VeggieAIDbContext : DbContext
         {
             e.HasIndex(r => r.VideoId).IsUnique();
             e.ToTable(t => t.HasCheckConstraint("CK_VideoRecipe_Status", "\"Status\" IN ('ready', 'none', 'failed')"));
+        });
+
+        modelBuilder.Entity<AiDailyUsage>(e =>
+        {
+            e.HasKey(u => new { u.UserId, u.UsageDate, u.Feature });
+            e.HasOne(u => u.User).WithMany()
+                .HasForeignKey(u => u.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<SavedPostRecipe>(e =>
