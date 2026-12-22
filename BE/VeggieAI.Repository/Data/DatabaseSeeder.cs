@@ -629,8 +629,16 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
             context.SystemSettings.Add(new SystemSetting { Key = "chatbot.daily_limit_per_user", Value = "200", Description = "Số câu hỏi Chatbot AI tối đa mỗi tài khoản/ngày (0 = không giới hạn)" });
         else if (chatLimit.Value == "100" && chatLimit.UpdatedBy is null)
             chatLimit.Value = "200";
-        if (!await context.SystemSettings.AnyAsync(s => s.Key == "youtube.daily_limit_per_user"))
-            context.SystemSettings.Add(new SystemSetting { Key = "youtube.daily_limit_per_user", Value = "10", Description = "Số video YouTube mới AI phân tích tối đa mỗi tài khoản/ngày (0 = không giới hạn)" });
+        foreach (var (key, value, description) in new[]
+        {
+            ("youtube.daily_limit_per_user", "10", "Số video YouTube mới AI phân tích tối đa mỗi tài khoản/ngày (0 = không giới hạn)"),
+            ("scan.daily_limit_per_user", "30", "Số lượt AI quét ảnh nguyên liệu tối đa mỗi tài khoản/ngày (0 = không giới hạn)"),
+            ("mealplan.daily_limit_per_user", "30", "Số lượt AI lập thực đơn và đổi món tối đa mỗi tài khoản/ngày (0 = không giới hạn)"),
+        })
+        {
+            if (!await context.SystemSettings.AnyAsync(s => s.Key == key))
+                context.SystemSettings.Add(new SystemSetting { Key = key, Value = value, Description = description });
+        }
         await context.SaveChangesAsync();
 
         // 10. Permissions & Roles

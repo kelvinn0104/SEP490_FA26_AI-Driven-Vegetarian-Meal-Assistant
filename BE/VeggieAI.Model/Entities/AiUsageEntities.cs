@@ -13,7 +13,7 @@ public class AiDailyUsage
     public int UserId { get; set; }
     public DateOnly UsageDate { get; set; }
 
-    /// <summary>chat | youtube</summary>
+    /// <summary>chat | youtube | scan | meal_plan</summary>
     [MaxLength(30)]
     public string Feature { get; set; } = string.Empty;
 

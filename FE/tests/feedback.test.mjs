@@ -13,6 +13,8 @@ test('API failures do not expose infrastructure details, SQL or provider text', 
   assert.equal(displayMessage('Lỗi System.Exception: password', 'fallback'), 'fallback');
   assert.equal(displayMessage('Đã lưu bản nháp.', ''), 'Đã lưu bản nháp.');
   assert.match(requestMessage(401,null,'/Auth/login'),/mật khẩu/);
+  const limit = 'Bạn đã dùng hết 30 lượt quét ảnh của hôm nay. Lượt mới sẽ có vào ngày mai.';
+  assert.equal(requestMessage(429,{ message:limit, errors:['SCAN_DAILY_LIMIT'] },'/scans','POST'),limit);
   assert.match(requestMessage(504,null,'/recipes','PUT'),/kiểm tra/);
 });
 

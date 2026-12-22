@@ -56,15 +56,17 @@ public class IngredientScanService : IIngredientScanService
     private readonly IFileStorage _storage;
     private readonly IAiMealPlanner _planner;
     private readonly ILogger<IngredientScanService> _log;
+    private readonly IAiUsageLimiter _usage;
 
     public IngredientScanService(VeggieAIDbContext db, ILlmClient llm, IFileStorage storage,
-        IAiMealPlanner planner, ILogger<IngredientScanService> log)
+        IAiMealPlanner planner, ILogger<IngredientScanService> log, IAiUsageLimiter usage)
     {
         _db = db;
         _llm = llm;
         _storage = storage;
         _planner = planner;
         _log = log;
+        _usage = usage;
     }
 
     public async Task<ScanResultDto> ScanAsync(int userId, Stream image, string fileName, string contentType, CancellationToken ct = default)
@@ -78,9 +80,29 @@ public class IngredientScanService : IIngredientScanService
         if (bytes.Length == 0) throw new AppException("File ảnh rỗng.");
         if (FileSignatures.Detect(bytes) is not { IsImage: true })
             throw new AppException("File không phải ảnh hợp lệ (JPEG, PNG, WEBP, HEIC).", 400, "INVALID_FILE");
+
+        // Kiểm tra lượt trước khi lưu ảnh: hết lượt thì không tốn cả AI lẫn dung lượng lưu trữ.
+        var usage = _llm.IsConfigured ? await _usage.TakeAsync(userId, AiUsageFeatures.Scan, ct) : null;
+        if (usage is { Allowed: false })
+            throw new AppException($"Bạn đã dùng hết {usage.Limit} lượt quét ảnh của hôm nay. Lượt mới sẽ có vào ngày mai.", 429, "SCAN_DAILY_LIMIT");
+        try
+        {
+            return await RecognizeAndSaveAsync(userId, ms, bytes, fileName, contentType, usage, ct);
+        }
+        catch (Exception) when (usage is not null && !ct.IsCancellationRequested)
+        {
+            await _usage.RefundAsync(userId, usage);
+            throw;
+        }
+    }
+
+    private async Task<ScanResultDto> RecognizeAndSaveAsync(int userId, MemoryStream ms, byte[] bytes, string fileName,
+        string contentType, AiUsageTicket? usage, CancellationToken ct)
+    {
         ms.Position = 0;
         var url = await _storage.SaveAsync(ms, fileName, "scans", ct);
 
+        var aiFailed = false;
         var payload = new ScanPayload();
         string? message = null;
         if (_llm.IsConfigured)
@@ -92,11 +114,13 @@ public class IngredientScanService : IIngredientScanService
             catch (AppException ex) when (ex.StatusCode >= 500)
             {
                 message = "Không gọi được AI nhận diện: " + ex.Message;
+                aiFailed = true;
             }
             catch (JsonException ex)
             {
                 _log.LogWarning(ex, "Vision JSON parse failed");
                 message = "AI trả về kết quả không đọc được.";
+                aiFailed = true;
             }
         }
         else
@@ -110,7 +134,9 @@ public class IngredientScanService : IIngredientScanService
         var scan = new IngredientScan { UserId = userId, ImageUrl = url, DetectedItems = ScanJson.Write(payload) };
         _db.IngredientScans.Add(scan);
         await _db.SaveChangesAsync(ct);
-        return await BuildResultAsync(userId, scan, payload, message, ct);
+        var result = await BuildResultAsync(userId, scan, payload, message, ct);
+        if (aiFailed && usage is not null) await _usage.RefundAsync(userId, usage);
+        return result;
     }
 
     public async Task<ScanResultDto> ConfirmAsync(int userId, int scanId, List<int> ingredientIds, CancellationToken ct = default)

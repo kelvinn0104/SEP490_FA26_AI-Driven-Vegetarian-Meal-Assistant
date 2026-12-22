@@ -1,7 +1,7 @@
 -- =====================================================================
 -- 20261222_ai_daily_usage.sql
 -- Đếm lượt dùng AI theo tài khoản / ngày (giờ Việt Nam) để chống lạm dụng.
--- Giới hạn chỉnh ở Cài đặt hệ thống: chatbot.daily_limit_per_user, youtube.daily_limit_per_user.
+-- Giới hạn chỉnh ở Cài đặt hệ thống: chatbot. / youtube. / scan. / mealplan.daily_limit_per_user.
 -- Idempotent: API tự chạy nội dung này lúc khởi động (DatabaseSchemaUpgrader).
 -- =====================================================================
 

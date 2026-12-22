@@ -9,6 +9,9 @@ public static class AiUsageFeatures
 {
     public const string Chat = "chat";
     public const string YouTube = "youtube";
+    public const string Scan = "scan";
+    /// <summary>Tạo thực đơn và đổi món theo yêu cầu riêng (chỉ khi có gọi AI).</summary>
+    public const string MealPlan = "meal_plan";
 }
 
 /// <param name="Allowed">false khi tài khoản đã dùng hết lượt trong ngày.</param>
@@ -29,6 +32,8 @@ public class AiUsageLimiter : IAiUsageLimiter
 {
     public const int DefaultChatLimit = 200;
     public const int DefaultYouTubeLimit = 10;
+    public const int DefaultScanLimit = 30;
+    public const int DefaultMealPlanLimit = 30;
 
     private readonly VeggieAIDbContext _db;
     private readonly ILogger<AiUsageLimiter> _log;
@@ -41,9 +46,15 @@ public class AiUsageLimiter : IAiUsageLimiter
 
     public async Task<AiUsageTicket> TakeAsync(int userId, string feature, CancellationToken ct = default)
     {
-        var limit = feature == AiUsageFeatures.YouTube
-            ? await SystemSettingReader.GetIntAsync(_db, SystemSettingKeys.YouTubeDailyLimit, DefaultYouTubeLimit, 0, 1000, ct)
-            : await SystemSettingReader.GetIntAsync(_db, SystemSettingKeys.ChatbotDailyLimit, DefaultChatLimit, 0, 10000, ct);
+        var (key, fallback, max) = feature switch
+        {
+            AiUsageFeatures.Chat => (SystemSettingKeys.ChatbotDailyLimit, DefaultChatLimit, 10000),
+            AiUsageFeatures.YouTube => (SystemSettingKeys.YouTubeDailyLimit, DefaultYouTubeLimit, 1000),
+            AiUsageFeatures.Scan => (SystemSettingKeys.ScanDailyLimit, DefaultScanLimit, 1000),
+            AiUsageFeatures.MealPlan => (SystemSettingKeys.MealPlanDailyLimit, DefaultMealPlanLimit, 1000),
+            _ => throw new ArgumentOutOfRangeException(nameof(feature), feature, "Tính năng AI chưa có giới hạn."),
+        };
+        var limit = await SystemSettingReader.GetIntAsync(_db, key, fallback, 0, max, ct);
         if (limit <= 0) return new AiUsageTicket(feature, true, 0, null);
 
         var day = AiMappers.TodayVn();

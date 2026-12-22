@@ -28,12 +28,14 @@ public class AiMealPlanner : IAiMealPlanner
     private readonly VeggieAIDbContext _db;
     private readonly ILlmClient _llm;
     private readonly ILogger<AiMealPlanner> _log;
+    private readonly IAiUsageLimiter _usage;
 
-    public AiMealPlanner(VeggieAIDbContext db, ILlmClient llm, ILogger<AiMealPlanner> log)
+    public AiMealPlanner(VeggieAIDbContext db, ILlmClient llm, ILogger<AiMealPlanner> log, IAiUsageLimiter usage)
     {
         _db = db;
         _llm = llm;
         _log = log;
+        _usage = usage;
     }
 
     public async Task<GeneratedMealPlanDto> GenerateAsync(int userId, GenerateMealPlanRequest req, CancellationToken ct = default)
@@ -69,7 +71,10 @@ public class AiMealPlanner : IAiMealPlanner
         List<string> lastErrors = new();
 
         var usePreferences = !req.Quick && !string.IsNullOrWhiteSpace(req.Note);
-        if (usePreferences && _llm.IsConfigured)
+        // Hết lượt AI thì vẫn lập được thực đơn bằng thuật toán theo hồ sơ, chỉ không xét yêu cầu riêng.
+        var usage = usePreferences && _llm.IsConfigured ? await _usage.TakeAsync(userId, AiUsageFeatures.MealPlan, ct) : null;
+        if (usage is { Allowed: false }) notices.Add(OutOfAiTurns(usage));
+        if (usage is { Allowed: true })
         {
             // Thực đơn dài được chia thành các lô <= LlmChunkDays ngày, gọi AI song song có giới hạn rồi ghép lại
             var chunks = dates.Chunk(LlmChunkDays).Select(c => c.ToList()).ToList();
@@ -108,6 +113,7 @@ public class AiMealPlanner : IAiMealPlanner
                 aiLabel ??= r.Label;
                 lastErrors = lastErrors.Concat(r.Errors).ToList();
             }
+            if (aiLabel is null && firstFailure is not null) await _usage.RefundAsync(userId, usage);
             lastErrors = lastErrors.Where(e => e.Length > 0).ToList();
             if (plan is not null && lastErrors.Count > 0)
                 notices.Add($"Sau {attempts} lần thử, gợi ý của AI vẫn chưa đáp ứng đủ yêu cầu. Hệ thống đã điều chỉnh thực đơn.");
@@ -161,6 +167,9 @@ public class AiMealPlanner : IAiMealPlanner
             .Select(c => new RecipeSelectionDto(c.Id, c.IsSaved, c.PreferredOverlap)).ToList();
         return new GeneratedMealPlanDto(detail, generatedBy, notes, attempts, finalWarnings, new(style, reasons));
     }
+
+    private static string OutOfAiTurns(AiUsageTicket usage) =>
+        $"Bạn đã dùng hết {usage.Limit} lượt lập thực đơn bằng AI của hôm nay. Hệ thống đã xếp món theo hồ sơ.";
 
     private sealed record ChunkResult(Dictionary<DateOnly, List<PlannedMeal>>? Plan, List<string> Errors, List<string> Notices,
         string? Notes, string? Label, int Attempts);
@@ -253,12 +262,15 @@ public class AiMealPlanner : IAiMealPlanner
                 .Where(c => c.Id != item.RecipeId && !sameDay.Contains(c.Id)).ToList();
             if (candidates.Count == 0) throw new AppException("Không còn công thức phù hợp để đổi.");
 
-            if (_llm.IsConfigured && !string.IsNullOrWhiteSpace(req.Reason))
+            var usage = _llm.IsConfigured && !string.IsNullOrWhiteSpace(req.Reason)
+                ? await _usage.TakeAsync(userId, AiUsageFeatures.MealPlan, ct) : null;
+            if (usage is { Allowed: false }) warnings.Add(OutOfAiTurns(usage));
+            if (usage is { Allowed: true })
             {
                 attempts++;
                 try
                 {
-                    var list = WithPreferenceOptions(RankForMeal(candidates, item.MealType, kcalTarget), SwapChoices, req.Reason);
+                    var list = WithPreferenceOptions(RankForMeal(candidates, item.MealType, kcalTarget), SwapChoices, req.Reason!);
                     var sb = new StringBuilder();
                     sb.AppendLine($"Người dùng muốn ĐỔI món \"{item.Recipe.Title}\" ({item.MealType}, ~{kcalTarget:0} kcal) trong thực đơn ngày {item.PlanDate:yyyy-MM-dd}.");
                     sb.AppendLine($"Sở thích (dữ liệu): {JsonSerializer.Serialize(req.Reason)}");
@@ -286,7 +298,11 @@ public class AiMealPlanner : IAiMealPlanner
                     }
                     else warnings.Add("AI chọn món không hợp lệ → dùng rule-based.");
                 }
-                catch (AppException ex) { _log.LogWarning(ex, "Swap request failed"); }
+                catch (AppException ex)
+                {
+                    _log.LogWarning(ex, "Swap request failed");
+                    await _usage.RefundAsync(userId, usage);
+                }
                 catch (JsonException ex) { _log.LogWarning(ex, "Swap JSON parse failed"); }
             }
 
