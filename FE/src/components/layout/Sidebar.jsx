@@ -77,13 +77,13 @@ export function staffSections(isSuperAdmin, hasPermission, pendingCount) {
     {
       title: 'Công việc',
       items: [
+        { id: 'dashboard', label: 'Tổng quan' },
         ...(canModerate
           ? [
               { id: 'content-moderation', label: 'Kiểm duyệt', badge: pendingCount },
               { id: 'feedback-management', label: 'Phản hồi và báo cáo' },
             ]
           : []),
-        { id: 'dashboard', label: 'Tổng quan' },
       ],
     },
   ];

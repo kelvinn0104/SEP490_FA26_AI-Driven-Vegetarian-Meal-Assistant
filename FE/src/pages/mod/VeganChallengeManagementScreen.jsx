@@ -41,7 +41,7 @@ export const VeganChallengeManagementScreen = ({ readOnly = false }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const [mainTab, setMainTab] = useState('challenges');
+  const [mainTab, setMainTab] = useState(() => new URLSearchParams(location.search).get('filter') === 'checkins' ? 'checkins' : 'challenges');
   const [challengeStatusFilter, setChallengeStatusFilter] = useState(() => new URLSearchParams(location.search).get('filter') === 'active' ? 'active' : 'all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [difficultyFilter, setDifficultyFilter] = useState('all');
