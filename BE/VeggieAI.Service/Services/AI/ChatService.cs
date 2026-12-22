@@ -184,22 +184,39 @@ public class ChatService : IChatService
             return await SendVideoAsync(userId, sessionId, text, videoId, report, ct);
 
         await report(StepSearch, "running", null);
-        var question = Regex.Replace(ChatKnowledge.Fold(text), @"\s+", " ").Trim().TrimEnd('?', '.', '!').TrimEnd();
+        var question = NormalizeQuestion(text);
         var previous = history.LastOrDefault(m => m.Sender == "ai");
         var previousSources = previous?.CitationsJson is { } json
             ? JsonSerializer.Deserialize<List<ChatCitationDto>>(json) ?? []
             : [];
         var searchDetail = "Đã tra dữ liệu tài khoản";
-        var contextAnswer = await TryAnswerNutritionAsync(userId, question, ct)
-            ?? await TryAnswerPlanAsync(userId, session.PlanId, question, ct,
+        var contextAnswer = await TryAnswerNutritionAsync(userId, question, ct);
+        var askAnother = question is "mon khac" or "goi y mon khac" or "con mon nao khac" or "doi mon khac";
+        var ingredients = ReadIngredientRequest(text, question);
+        if (askAnother && previousSources.Any(c => c.Type == "recipe"))
+        {
+            var lastRequest = history.LastOrDefault(m => m.Sender == "user")?.Content;
+            if (lastRequest is not null) ingredients = ReadIngredientRequest(lastRequest, NormalizeQuestion(lastRequest));
+        }
+        if (ingredients is not null)
+        {
+            contextAnswer = await AnswerByIngredientsAsync(userId, ingredients, askAnother ? previousSources : [], ct);
+            searchDetail = "Đã đối chiếu nguyên liệu trong kho công thức";
+        }
+        contextAnswer ??= await TryAnswerPlanAsync(userId, session.PlanId, question, ct,
                 previousSources.FirstOrDefault(s => s.Type == "plan"))
             ?? await TryAnswerRecipeFollowupAsync(userId, question, previousSources, ct);
-        var randomPick = contextAnswer is null && WantsRandomRecipe(question);
+        var ideaCount = contextAnswer is null ? (askAnother ? 3 : GeneralRecipeCount(question)) : 0;
+        var randomPick = contextAnswer is null && (ideaCount > 0 || WantsRandomRecipe(question));
         if (randomPick)
         {
-            contextAnswer = await AnswerRandomRecipeAsync(userId, question, previousSources, ct);
+            contextAnswer = await AnswerRandomRecipeAsync(userId, question, previousSources, ct, ideaCount);
             searchDetail = "Đã tra kho công thức để chọn món";
         }
+        if (contextAnswer is null && (Regex.IsMatch(question,
+            @"\b(?:vo|chong|me|bo|ba|ban|anh|chi|em) (?:cua )?(?:toi|minh|tui) (?:nang|cao|bao nhieu tuoi|may tuoi)\b") ||
+            Regex.IsMatch(text, @"\bcon (?:của )?(?:tôi|mình|tui) (?:nặng|cao|bao nhiêu tuổi|mấy tuổi)\b", RegexOptions.IgnoreCase)))
+            contextAnswer = ("Mình chỉ xem được các chỉ số trong hồ sơ của bạn.", []);
         if (contextAnswer is null)
         {
             var previousTopic = previousSources.FirstOrDefault(s => s.Type is "profile" or "nutrition" or "saved")?.Type;
@@ -260,6 +277,8 @@ public class ChatService : IChatService
             HasAny(question, "bao nhieu", "co bao nhieu", "luong", "chi so");
         var includePreparation = !asksNutrients || HasAny(question, "cach nau", "cach lam", "nguyen lieu");
         var answer = contextAnswer?.Text ?? await RenderVerifiedAnswerAsync(selected, userId, ct, includePreparation);
+        if (contextAnswer is null && selected.Count == 0 && HasAny(question, "nau", "mon chay", "cong thuc", "nguyen lieu"))
+            answer = "Mình chưa tìm được công thức khớp. Bạn cho mình tên món hoặc nguyên liệu chính nhé.";
         var citations = contextAnswer?.Citations ?? ChatKnowledge.ToCitations(selected);
         await report(StepCompose, "done", contextAnswer is not null ? "Đã đối chiếu với dữ liệu đã lưu"
             : selected.Count == 0 ? "Chưa có nguồn phù hợp để trích" : $"Dựa trên {selected.Count} nguồn trong kho");
@@ -367,31 +386,121 @@ public class ChatService : IChatService
             dto.Status == VideoRecipeStatuses.Ready ? dto : null);
     }
 
+    // Normalize only the routing copy. Keep the original message for history and retrieval.
+    private static string NormalizeQuestion(string text)
+    {
+        var q = Regex.Replace(ChatKnowledge.Fold(text), @"[\s,;:?!…]+", " ").Trim(' ', '.');
+        q = Regex.Replace(q, @"^(?:(?:veggie|ban|tro ly) oi |lam on |cho (?:toi|minh|tui|em) hoi )+", "");
+        q = Regex.Replace(q, @"(?: (?:nhe|nha|a|duoc khong|giup minh|giup toi|voi a))+$", "");
+        // Speech recognition can append the same sentence twice.
+        if (q.Length % 2 == 1 && q.Length >= 9 && q[q.Length / 2] == ' ' &&
+            q.AsSpan(0, q.Length / 2).SequenceEqual(q.AsSpan(q.Length / 2 + 1)))
+            q = q[..(q.Length / 2)];
+        return Regex.Replace(q, @"\b(?:bao nhieu|may) (?:ki lo gam|ki lo|ky lo|ki|ky)\b", "bao nhieu kg");
+    }
+
     private async Task<(string Text, List<ChatCitationDto> Citations)?> TryAnswerRecipeFollowupAsync(
         int userId, string question, IReadOnlyList<ChatCitationDto> previousSources, CancellationToken ct)
     {
-        var match = Regex.Match(question,
-            @"^(?:cach nau )?mon (?:thu|so) (1|2|3|4|5|6|nhat|hai|ba|tu|nam|sau)(?: nau (?:sao|the nao|nhu the nao))?$");
-        var refersToDish = HasAny(question, "mon nay", "mon do") &&
-            HasAny(question, "nguyen lieu", "cach nau", "nau sao", "nau nhu the nao", "nau the nao", "calo", "kcal", "protein", "dam");
-        if (!match.Success && !refersToDish) return null;
-
-        var number = match.Groups[1].Value switch
+        var recipes = previousSources.Where(c => c.Type == "recipe").ToList();
+        var match = Regex.Match(question, @"\bmon (?:(?:thu|so) )?([1-9]|dau tien|cuoi cung)\b|\bmon (?:thu|so) (nhat|hai|ba|tu|nam|sau)\b|^(?:so |thu )?([1-9]|nhat|hai|ba|tu|nam|sau)$");
+        if (match.Groups[3].Success && recipes.Count == 0) return null;
+        var ordinal = match.Groups.Values.Skip(1).FirstOrDefault(g => g.Success)?.Value ?? "";
+        var number = ordinal switch
         {
-            "nhat" => 1, "hai" => 2, "ba" => 3, "tu" => 4, "nam" => 5, "sau" => 6,
-            "" => 1,
+            "nhat" or "dau tien" => 1, "hai" => 2, "ba" => 3, "tu" => 4, "nam" => 5, "sau" => 6,
+            "cuoi cung" => recipes.Count, "" => 1,
             var digit => int.Parse(digit, CultureInfo.InvariantCulture)
         };
-        var recipes = previousSources.Where(c => c.Type == "recipe").ToList();
-        if (!match.Success && recipes.Count > 1)
-            return ("Bạn muốn hỏi món nào? Gửi tên món hoặc hỏi “Cách nấu món thứ nhất”.", []);
-        var recipe = recipes.ElementAtOrDefault(number - 1);
-        if (recipe is null) return ("Veggie chưa xác định được món đó. Bạn gửi tên món nhé.", []);
+        var cooking = HasAny(question, "nguyen lieu", "cach nau", "cach lam", "nau sao", "lam sao",
+            "nau the nao", "nau nhu the nao", "lam the nao", "lam nhu the nao", "cong thuc", "huong dan nau");
+        var nutrition = HasAny(question, "dinh duong", "bao nhieu nang luong", "chat xo", "fiber") ||
+            PersonalNutrients.Any(n => HasAny(question, n.Words));
+        var implicitFollowup = recipes.Count > 0 && Regex.IsMatch(question,
+            @"^(?:con )?(?:cach (?:lam|nau)|nguyen lieu|(?:lam|nau) (?:sao|the nao|nhu the nao)|(?:bao nhieu |may )?(?:kcal|calo|dam|protein|carb|chat beo|tinh bot)(?: thi sao)?)$");
+        var explicitFollowup = HasAny(question, "mon nay", "mon do", "mon vua roi", "mon tren", "mon ay");
+        if (recipes.Count > 0 && question is ("mon nay" or "mon do" or "mon vua roi")) cooking = true;
+        if (!match.Success && !implicitFollowup && !(explicitFollowup && (cooking || nutrition))) return null;
+        if (HasAny(question, "thay mon", "doi mon", "xoa mon", "them vao", "di ung", "so sanh")) return null;
+        if (recipes.Count == 0)
+            return ("Bạn gửi tên món để mình tìm đúng công thức nhé.", []);
+        if (number > recipes.Count && recipes.Count == 1)
+            return ("Mình chỉ có một món ở tin nhắn trước. Bạn gửi tên món muốn xem nhé.", []);
+        if ((!match.Success && recipes.Count > 1) || number > recipes.Count)
+            return ($"Bạn muốn xem món nào? Chọn theo số từ 1 đến {recipes.Count} hoặc gửi tên món.",
+                recipes.Select((r, index) => r with { Index = index + 1 }).ToList());
+        var recipe = recipes[number - 1];
         var selected = new List<KnowledgeHit> { new("recipe", recipe.Id, recipe.Title, "", 0) };
         var answer = await RenderVerifiedAnswerAsync(selected, userId, ct,
-            includePreparation: match.Success || HasAny(question, "nguyen lieu", "cach nau", "nau", "lam"));
+            includePreparation: cooking || !nutrition);
         return (answer, ChatKnowledge.ToCitations(selected));
     }
+
+    // Only handle explicit ingredient lists here. Leave dish names and nutrition questions to retrieval.
+    private static readonly Regex IngredientRequest = new(
+        @"^(?:(?:(?:toi|minh|tui|em) |trong tu lanh |nha (?:toi|minh) )?(?:dang |con )?co (?<items>.+?) (?:thi )?(?:nau|lam|che bien) (?:duoc |dc )?(?:mon )?gi(?: (?:chay|ngon|bay gio|day))?|" +
+            @"(?:(?:hom nay|toi nay|trua nay|minh|toi|tui|em|nen) )*(?:nau|an|lam) (?:mon )?gi (?:voi|tu) (?<items>.+)|" +
+        @"(?:(?:goi y|tim|cho|giup|toi|minh|tui|em|vai|xin|muon|an) )*mon(?: an)?(?: chay)?(?: nau| lam)? (?<relation>khong co|khong dung|khong chua|voi|tu|co|dung) (?<items>.+))$",
+        RegexOptions.NonBacktracking);
+
+    private static Match? ReadIngredientRequest(string text, string question)
+    {
+        var match = IngredientRequest.Match(question);
+        if (!match.Success || HasAny(question, "di ung", "da luu", "thuc don", "nhat ky",
+            "nhieu dam", "giau dam", "it calo", "kcal", "protein", "dinh duong", "chat beo")) return null;
+        if (match.Groups["items"].Value is "gi" or "gi ngon" or "gi khong") return null;
+        if (text.Contains(','))
+        {
+            var list = IngredientRequest.Match(NormalizeQuestion(Regex.Replace(text, @"\s*,\s*", " và ")));
+            if (list.Success) match = list;
+        }
+        return match;
+    }
+
+    private async Task<(string Text, List<ChatCitationDto> Citations)> AnswerByIngredientsAsync(
+        int userId, Match request, IReadOnlyList<ChatCitationDto> skip, CancellationToken ct)
+    {
+        var exclude = request.Groups["relation"].Value.StartsWith("khong", StringComparison.Ordinal);
+        var terms = Regex.Split(request.Groups["items"].Value, @" (?:va|voi|cung|kem) ")
+            .Select(term => term.Trim()).Distinct().ToList();
+        if (terms.Count > 8 || terms.Any(term => term.Length > 80))
+            return ("Bạn chọn tối đa 8 nguyên liệu chính để mình tìm món nhé.", []);
+        var catalog = _db.Recipes.AsNoTracking().EligibleForPlan(await _db.AllergenIngredientIdsAsync(userId, ct));
+        var rows = await catalog.Select(r => new { r.Id, r.Title,
+            Names = r.RecipeIngredients.Select(i => i.Ingredient!.Name).ToList() }).ToListAsync(ct);
+        var matches = terms.Select(term => rows.Where(r => r.Names.Any(name => ChatKnowledge.MatchesIngredient(term, name)))
+            .Select(r => r.Id).ToHashSet()).ToList();
+        if (matches.Any(ids => ids.Count == 0))
+            return ("Mình chưa đối chiếu được tất cả nguyên liệu. Bạn thử ghi từng tên, chẳng hạn “đậu hũ và nấm” nhé.", []);
+        var seen = skip.Where(s => s.Type == "recipe").Select(s => s.Id).ToHashSet();
+        var hits = rows.Where(r => !seen.Contains(r.Id) && matches.All(ids => ids.Contains(r.Id) != exclude))
+            .Shuffle().Take(3).Select(r => new KnowledgeHit("recipe", r.Id, r.Title, "", 0)).ToList();
+        if (hits.Count == 0)
+            return (seen.Count > 0 ? "Mình chưa tìm được món khác với các nguyên liệu này." :
+                "Chưa có món khớp tất cả điều kiện. Bạn muốn thử nguyên liệu nào khác?", []);
+        var answer = await RenderVerifiedAnswerAsync(hits, userId, ct, includePreparation: false);
+        return (answer, ChatKnowledge.ToCitations(hits));
+    }
+
+    // Only unconstrained requests may draw directly from the approved catalog.
+    // Ingredient, nutrition and exclusion queries still need retrieval.
+    private static int GeneralRecipeCount(string question)
+    {
+        var match = GeneralRecipeRequest.Match(question);
+        if (!match.Success) return 0;
+        return match.Groups[1].Value switch
+        {
+            "mot" or "1" => 1,
+            "hai" or "2" => 2,
+            _ => 3
+        };
+    }
+
+    private static readonly Regex GeneralRecipeRequest = new(
+            @"^(?:(?:veggie oi|ban oi|hom nay|goi y|gioi thieu|cho|xin|giup|tim|chon|xem|toi|minh|tui|em|muon|an|nau|thu|co) )*" +
+            @"(?:(mot|1|vai|may|nhung|cac|2|3|hai|ba) )?(?:mon (?:an )?(?:thuan )?chay|mon an|do an chay|mon khac|mon chay khac|mon gi chay)" +
+            @"(?: (?:ngon|cho toi|cho minh|di|nhe|nha|voi|duoc khong|nao|khong|hom nay|co gi|gi))*$",
+            RegexOptions.NonBacktracking);
 
     private static bool WantsRandomRecipe(string question) =>
         HasAny(question, "ngau nhien", "random", "boc tham", "boc lai", "chon dai", "boc mot mon", "boc 1 mon") &&
@@ -399,7 +508,7 @@ public class ChatService : IChatService
         !HasAny(question, "mon qua", "mon hoc");
 
     private async Task<(string Text, List<ChatCitationDto> Citations)> AnswerRandomRecipeAsync(
-        int userId, string question, IReadOnlyList<ChatCitationDto> previousSources, CancellationToken ct)
+        int userId, string question, IReadOnlyList<ChatCitationDto> previousSources, CancellationToken ct, int ideaCount)
     {
         if (PersonalIntentFor(question, null) == PersonalIntent.AllergyPreferences)
             return await AnswerProfileAsync(userId, question, PersonalIntent.AllergyPreferences, ct);
@@ -409,7 +518,7 @@ public class ChatService : IChatService
         if (HasAny(question, "mon da luu", "mon toi da luu", "mon minh da luu", "bo suu tap"))
             catalog = catalog.Where(r => _db.Favorites.Any(f => f.UserId == userId && f.RecipeId == r.Id));
         var ingredient = Regex.Match(question, @"\b(?:mon|cong thuc)\b.*?\b(?:(khong|tranh) )?(?:voi|tu|co|dung|chua) (?!the\b)(?:nguyen lieu )?(.+?)(?: cho (?:toi|minh|tui)| nhe| nha| di| khong$| ngau nhien|$)");
-        if (ingredient.Success)
+        if (ideaCount == 0 && ingredient.Success)
         {
             var containsIngredient = await catalog.SelectMany(r => r.RecipeIngredients)
                 .Select(i => new { i.RecipeId, i.Ingredient!.Name }).ToListAsync(ct);
@@ -427,10 +536,11 @@ public class ChatService : IChatService
         var lastIds = previousSources.Where(s => s.Type == "recipe").Select(s => s.Id).ToHashSet();
         var alternatives = recipes.Where(r => !lastIds.Contains(r.Id)).ToList();
         var pool = alternatives.Count > 0 ? alternatives : recipes;
-        var picked = pool[Random.Shared.Next(pool.Count)];
-        var hits = new List<KnowledgeHit> { new("recipe", picked.Id, picked.Title, "", 0) };
+        var hits = pool.Shuffle().Take(Math.Max(1, ideaCount))
+            .Select(r => new KnowledgeHit("recipe", r.Id, r.Title, "", 0)).ToList();
         var answer = await RenderVerifiedAnswerAsync(hits, userId, ct, includePreparation: false);
-        return (hits.Count == 0 ? answer : "Veggie chọn ngẫu nhiên cho bạn:\n\n" + answer, ChatKnowledge.ToCitations(hits));
+        var intro = ideaCount > 0 ? "Bạn thử " + (hits.Count == 1 ? "món này nhé." : "mấy món này nhé.") : "Veggie chọn ngẫu nhiên cho bạn:";
+        return (hits.Count == 0 ? answer : intro + "\n\n" + answer, ChatKnowledge.ToCitations(hits));
     }
 
     private async Task<(string Text, List<ChatCitationDto> Citations)?> TryAnswerNutritionAsync(
@@ -482,23 +592,35 @@ public class ChatService : IChatService
 
     private static bool HasAny(string folded, params string[] phrases) => phrases.Any(p => HasPhrase(folded, p));
 
-    private enum PersonalIntent { None, Profile, OpenProfile, Allergies, AllergyPreferences, Body, Goals, Saved, JournalToday, JournalYesterday, PlanToday, PlanTomorrow }
+    private enum PersonalIntent { None, Weight, Height, Profile, OpenProfile, Allergies, AllergyPreferences, Body, Goals, Saved, JournalToday, JournalYesterday, PlanToday, PlanTomorrow }
+
+    private static bool AsksWeight(string question) =>
+        HasAny(question, "can nang") ||
+        Regex.IsMatch(question,
+            @"(?:^|[ ,])(?:toi|minh|tui|em|ban than) (?:hien tai |dang |hien )?(?:nang (?:bao nhieu|may)|(?:bao nhieu|may) (?:kg|ky|ki|can))\b");
+
+    private static bool AsksHeight(string question) =>
+        HasPhrase(question, "chieu cao") ||
+        Regex.IsMatch(question, @"\b(?:toi|minh|tui|em) (?:hien |dang )?cao (?:bao nhieu|may|met may)\b");
 
     private static bool MentionsProfile(string question) =>
         HasAny(question, "profile", "ho so suc khoe", "ho so cua toi", "ho so cua minh", "ho so toi", "ho so minh");
 
     private static bool IsPersonalParaphrase(string question, string? previousTopic) =>
         MentionsProfile(question) ||
-        (HasAny(question, "toi", "minh", "tui", "ban than") &&
-            HasAny(question, "dang luu", "da luu", "da khai", "da ghi", "di ung", "the trang", "chi so", "muc tieu", "nhu cau", "thuc don", "nhat ky", "can nang", "thong tin ve")) ||
+        (!HasAny(question, "mon", "cong thuc", "nguyen lieu", "cach nau") &&
+            HasAny(question, "toi", "minh", "tui", "ban than", "em") &&
+            HasAny(question, "dang luu", "da luu", "da khai", "da ghi", "di ung", "the trang", "chi so", "muc tieu", "nhu cau", "thuc don", "nhat ky", "can nang", "thong tin ve", "bao nhieu", "nang", "cao", "hom nay", "hom qua", "thich", "so do", "tieu thu")) ||
         (previousTopic is not null && question.StartsWith("con ", StringComparison.Ordinal));
 
     private static PersonalIntent PersonalIntentFor(string question, string? previousTopic)
     {
-        var self = HasAny(question, "toi", "minh", "tui", "ban than");
+        var self = HasAny(question, "toi", "minh", "tui", "ban than", "em");
         var profileTopic = MentionsProfile(question);
         var followup = question.StartsWith("con ", StringComparison.Ordinal);
-        var profileFollowup = previousTopic == "profile" && followup;
+        var profileFollowup = previousTopic == "profile" && (followup ||
+            question is "chieu cao" or "can nang" or "tuoi" or "gioi tinh" or "muc van dong" or "di ung" ||
+            question.EndsWith(" thi sao", StringComparison.Ordinal));
 
         if ((profileTopic || HasAny(question, "di ung", "can nang", "chieu cao", "muc van dong", "muc tieu dinh duong")) &&
             HasAny(question, "cap nhat", "chinh sua", "sua ho so", "sua profile", "sua can nang", "sua chieu cao",
@@ -515,21 +637,23 @@ public class ChatService : IChatService
                 PersonalNutrients.Any(n => HasAny(question, n.Words))))
             return PersonalIntent.Saved;
 
-        var journalQuestion = HasAny(question, "nhat ky dinh duong", "nhat ky an uong") ||
+        var journalQuestion = HasAny(question, "nhat ky dinh duong", "nhat ky an uong", "nhat ky hom nay", "nhat ky hom qua") ||
+            (self && HasAny(question, "da an", "da nap", "an duoc", "nap duoc") &&
+                HasAny(question, "bao nhieu", "may calo", "may kcal", "nhung gi", "gi roi")) ||
             (self && HasAny(question, "da an", "da nap", "da ghi") && HasAny(question, "hom nay", "hom qua")) ||
-            (previousTopic == "nutrition" && question is ("con hom qua" or "hom qua thi sao" or "con hom nay"));
+            (previousTopic == "nutrition" && question is ("con hom qua" or "hom qua thi sao" or "con hom nay" or "hom nay" or "hom qua" or "con hom qua thi sao"));
         if (journalQuestion && !HasAny(question, "ngay mai", "hom kia", "tuan", "thang", "xoa", "them", "cap nhat"))
             return HasAny(question, "hom qua") ? PersonalIntent.JournalYesterday : PersonalIntent.JournalToday;
 
-        var recipeQuestion = HasAny(question, "trong mon", "mon nay", "mon do", "nguyen lieu nay", "cach nau", "goi y mon");
+        var recipeQuestion = HasAny(question, "trong mon", "mon chay", "cong thuc", "mon an", "cach lam", "mon nay", "mon do", "nguyen lieu nay", "cach nau", "goi y mon");
         if (recipeQuestion && !profileTopic) return PersonalIntent.None;
 
         if (HasAny(question, "di ung") && (profileTopic || profileFollowup ||
             (self && HasAny(question, "di ung gi", "di ung nhung gi", "di ung nhung mon nao", "di ung nay", "da khai", "da luu", "di ung nao", "co di ung"))))
             return PersonalIntent.Allergies;
 
-        if (((self || profileTopic || profileFollowup) &&
-            HasAny(question, "bmi", "bmr", "tdee", "can nang", "chieu cao", "bao nhieu kg", "bao nhieu tuoi", "tuoi", "gioi tinh", "muc van dong", "chi so co the", "the trang")) ||
+        if (((self || profileTopic || profileFollowup) && (AsksWeight(question) || AsksHeight(question))) ||
+            ((self || profileTopic || profileFollowup) && HasAny(question, "bmi", "bmr", "tdee", "chieu cao", "bao nhieu tuoi", "tuoi", "gioi tinh", "muc van dong", "chi so co the", "the trang")) ||
             question is "bmi" or "bmr" or "tdee")
             return PersonalIntent.Body;
 
@@ -539,7 +663,8 @@ public class ChatService : IChatService
             ((self || profileTopic || profileFollowup) && HasAny(question, "muc tieu")) ||
             (self && asksAmount && perDay && HasAny(question, "an", "nap")) ||
             (PersonalNutrients.Any(n => HasAny(question, n.Words)) &&
-                ((asksAmount && (self || profileTopic || (perDay && HasAny(question, "can nap", "nen nap", "nen an")))) || profileFollowup)))
+                ((asksAmount && (profileTopic || (self && (perDay || HasAny(question, "can", "nen", "muc tieu", "con thieu"))) ||
+                  (perDay && HasAny(question, "can nap", "nen nap", "nen an")))) || profileFollowup)))
             return PersonalIntent.Goals;
 
         return profileTopic ? PersonalIntent.Profile : PersonalIntent.None;
@@ -564,7 +689,10 @@ public class ChatService : IChatService
             SystemPrompt = """
                 Phân loại câu hỏi tiếng Việt cho VeggieAI. Chỉ trả JSON {"intent":"..."} với đúng một nhãn:
                 profile (tổng quan hồ sơ sức khỏe), open_profile (mở hoặc sửa hồ sơ sức khỏe),
-                allergies (xem dị ứng người hỏi đã khai), body (xem chỉ số cơ thể đã lưu),
+                allergies (xem dị ứng người hỏi đã khai), weight (chỉ hỏi cân nặng đã lưu),
+                height (chỉ hỏi chiều cao đã lưu), body (xem nhiều chỉ số cơ thể đã lưu),
+                Phân biệt “mình bao nhiêu kí rồi” (weight) với “mình nên nặng bao nhiêu” (none).
+                “Hôm nay mình nạp được bao nhiêu” là journal_today, “mình cần nạp bao nhiêu mỗi ngày” là goals.
                 goals (xem mục tiêu đã lưu của người hỏi), saved (xem công thức đã lưu),
                 journal_today, journal_yesterday (xem tổng quan nhật ký ngày đó),
                 plan_today, plan_tomorrow (xem toàn bộ thực đơn ngày đó), none (còn lại).
@@ -579,6 +707,7 @@ public class ChatService : IChatService
             var reply = await _llm.GenerateAsync(request, budget.Token);
             return LlmJson.Parse<IntentResult>(reply.Text)?.Intent switch
             {
+                "weight" => PersonalIntent.Weight, "height" => PersonalIntent.Height,
                 "profile" => PersonalIntent.Profile, "open_profile" => PersonalIntent.OpenProfile,
                 "allergies" => PersonalIntent.Allergies, "body" => PersonalIntent.Body, "goals" => PersonalIntent.Goals,
                 "saved" => PersonalIntent.Saved, "journal_today" => PersonalIntent.JournalToday,
@@ -596,6 +725,11 @@ public class ChatService : IChatService
     private async Task<(string Text, List<ChatCitationDto> Citations)> AnswerProfileAsync(
         int userId, string folded, PersonalIntent intent, CancellationToken ct)
     {
+        if (intent is PersonalIntent.Weight or PersonalIntent.Height)
+        {
+            folded = intent == PersonalIntent.Weight ? "can nang" : "chieu cao";
+            intent = PersonalIntent.Body;
+        }
         var nutrients = PersonalNutrients.Where(n => HasAny(folded, n.Words)).ToList();
         var askSaved = intent == PersonalIntent.Saved;
 
@@ -650,8 +784,8 @@ public class ChatService : IChatService
             {
                 ("Tuổi", profile.DateOfBirth != default && age > 0 ? $"{age} tuổi" : "chưa có dữ liệu", HasAny(folded, "tuoi")),
                 ("Giới tính", gender, HasAny(folded, "gioi tinh")),
-                ("Chiều cao", Measure(profile.HeightCm, " cm"), HasAny(folded, "chieu cao")),
-                ("Cân nặng", Measure(profile.WeightKg, " kg"), HasAny(folded, "can nang", "bao nhieu kg")),
+                ("Chiều cao", Measure(profile.HeightCm, " cm"), AsksHeight(folded)),
+                ("Cân nặng", Measure(profile.WeightKg, " kg"), AsksWeight(folded)),
                 ("Mức vận động", activity, HasAny(folded, "muc van dong", "van dong")),
                 ("BMI", Measure(profile.Bmi, ""), HasAny(folded, "bmi")),
                 ("BMR", Measure(profile.Bmr, " kcal/ngày"), HasAny(folded, "bmr")),
@@ -758,10 +892,12 @@ public class ChatService : IChatService
             || folded is "con mai" or "mai thi sao" || folded.StartsWith("mai ", StringComparison.Ordinal);
         var yesterday = HasAny(folded, "hom qua");
         var hasDay = tomorrow || yesterday || scheduledDate.Success || HasAny(folded, "hom nay", "sang nay", "trua nay", "toi nay");
-        var mentionsPlan = HasAny(folded, "thuc don", "lich an", "ke hoach an");
+        var mentionsPlan = HasAny(folded, "thuc don", "lich an", "ke hoach an", "meal plan", "menu cua toi", "menu cua minh");
         var asksScheduledMeal = HasAny(folded, "an gi", "co mon gi", "co gi");
         var followsPlan = previous is not null &&
-            (folded.StartsWith("con ", StringComparison.Ordinal) || HasAny(folded, "thi sao")) && (hasDay || mealType is not null);
+            (folded.StartsWith("con ", StringComparison.Ordinal) || HasAny(folded, "thi sao") ||
+             Regex.IsMatch(folded, @"^(?:ngay mai|hom nay|hom qua|(?:bua )?(?:sang|trua|toi)(?: nay| mai)?)$")) &&
+            (hasDay || mealType is not null) && !HasAny(folded, "da an", "da nap", "nhat ky", "di ung", "ho so");
         var readsPlan = mentionsPlan &&
             (hasDay || mealType is not null || asksScheduledMeal || folded == "thuc don" ||
                 HasAny(folded, "cua toi", "cua minh", "da gan", "dang dung", "xem", "tom tat"));
@@ -951,7 +1087,7 @@ public class ChatService : IChatService
             if (includePreparation && recipes.Count == 1)
             {
                 var ingredients = string.Join(", ", recipe.Ingredients.Select(i => $"{i.Name} ({i.QuantityG / Math.Max(1, recipe.Servings):0.#} g)"));
-                paragraph += $"\n\n**Nguyên liệu cho 1 người:** {ingredients}\n\n{recipe.Instructions}";
+                paragraph += $"\n\n**Nguyên liệu:** {ingredients}\n\n{recipe.Instructions}";
             }
             paragraphs.Add(paragraph);
         }

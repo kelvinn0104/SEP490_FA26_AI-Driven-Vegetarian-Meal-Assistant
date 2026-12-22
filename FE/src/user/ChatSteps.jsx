@@ -133,15 +133,16 @@ export function ChatSteps({ steps }) {
 
 /** Nhật ký các bước, thu gọn dưới câu trả lời (giống "Đã suy nghĩ" của ChatGPT/Claude). */
 export function ChatStepsLog({ steps, elapsedMs }) {
+  const [expanded, setExpanded] = useState(false);
   if (!steps?.length) return null;
   const seconds = Math.max(0, (elapsedMs || 0) / 1000);
   return (
-    <details className="vp-chat-steps-log">
+    <details className="vp-chat-steps-log" onToggle={event => setExpanded(event.currentTarget.open)}>
       <summary>
         Đã xử lý {steps.length} bước
         {elapsedMs ? ` · ${seconds < 0.1 ? "<0.1" : seconds.toFixed(1)} giây` : ""}
       </summary>
-      <StepList steps={steps} />
+      {expanded && <StepList steps={steps} />}
     </details>
   );
 }
