@@ -13,6 +13,7 @@ public static class SystemSettingKeys
     public const string ModerationHighRiskThreshold = "moderation.high_risk_threshold";
     public const string ProfileReminderDays = "profile.reminder_days";
     public const string ChatbotDailyLimit = "chatbot.daily_limit_per_user";
+    public const string YouTubeDailyLimit = "youtube.daily_limit_per_user";
     public const string ChatbotHistoryMessages = "chatbot.history_messages";
 }
 

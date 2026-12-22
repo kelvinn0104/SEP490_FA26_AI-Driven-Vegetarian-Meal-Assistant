@@ -42,13 +42,16 @@ public class ChatService : IChatService
     private readonly ILlmClient _llm;
     private readonly INutritionService _nutrition;
     private readonly IYouTubeRecipeService _videos;
+    private readonly IAiUsageLimiter _usage;
 
-    public ChatService(VeggieAIDbContext db, ILlmClient llm, INutritionService nutrition, IYouTubeRecipeService videos)
+    public ChatService(VeggieAIDbContext db, ILlmClient llm, INutritionService nutrition, IYouTubeRecipeService videos,
+        IAiUsageLimiter usage)
     {
         _db = db;
         _llm = llm;
         _nutrition = nutrition;
         _videos = videos;
+        _usage = usage;
     }
 
     /// <summary>Báo một bước xử lý; label để trống = nhãn mặc định của bước.</summary>
@@ -152,19 +155,24 @@ public class ChatService : IChatService
         // Kiểm tra quyền trước bước đầu tiên → lỗi 404/403 vẫn trả JSON bình thường thay vì sự kiện SSE.
         var session = await EnsureOwnedAsync(userId, sessionId, ct);
 
-        var dailyLimit = await SystemSettingReader.GetIntAsync(
-            _db, SystemSettingKeys.ChatbotDailyLimit, 0, 0, 10000, ct);
-        if (dailyLimit > 0)
+        var usage = await _usage.TakeAsync(userId, AiUsageFeatures.Chat, ct);
+        if (!usage.Allowed)
+            throw new AppException($"Bạn đã dùng hết {usage.Limit} câu hỏi AI của hôm nay. Lượt mới sẽ có vào ngày mai.", 429, "CHAT_DAILY_LIMIT");
+        try
         {
-            var todayVn = AiMappers.TodayVn();
-            var todayStartUtc = new DateTime(todayVn.Year, todayVn.Month, todayVn.Day, 0, 0, 0, DateTimeKind.Utc).AddHours(-7);
-            var usedToday = await _db.ChatMessages
-                .AsNoTracking()
-                .CountAsync(m => m.Sender == "user" && m.Session != null && m.Session.UserId == userId && m.CreatedAt >= todayStartUtc, ct);
-            if (usedToday >= dailyLimit)
-                throw new AppException($"Bạn đã đạt giới hạn {dailyLimit} câu hỏi AI trong ngày hôm nay.", 429, "CHAT_DAILY_LIMIT");
+            return await AnswerAsync(userId, session, text, report, sw, ct);
         }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            await _usage.RefundAsync(userId, usage);
+            throw;
+        }
+    }
 
+    private async Task<ChatReplyDto> AnswerAsync(int userId, ChatSession session, string text,
+        Reporter report, System.Diagnostics.Stopwatch sw, CancellationToken ct)
+    {
+        var sessionId = session.Id;
         var historyTake = await SystemSettingReader.GetIntAsync(
             _db, SystemSettingKeys.ChatbotHistoryMessages, HistoryMessages, 2, 40, ct);
 
@@ -339,10 +347,30 @@ public class ChatService : IChatService
         }
         else
         {
+            // Chỉ tính lượt khi AI phải xem video mới; video đã phân tích trước đó luôn xem lại được.
+            var usage = await _usage.TakeAsync(userId, AiUsageFeatures.YouTube, ct);
+            if (!usage.Allowed)
+            {
+                await report(StepSelect, "skipped", "Đã hết lượt phân tích video hôm nay", VideoWatchLabel);
+                await report(StepCompose, "skipped", null, VideoComposeLabel);
+                return await SaveReplyAsync(sessionId, text,
+                    $"Bạn đã dùng hết {usage.Limit} lượt phân tích video YouTube của hôm nay. Lượt mới sẽ có vào ngày mai. " +
+                    "Các video đã phân tích trước đó vẫn xem lại được, và bạn vẫn có thể hỏi Veggie những câu khác.", [], report, ct);
+            }
+
             await report(StepSelect, "running", _llm.IsConfigured ? "Có thể mất 20–60 giây với video dài" : null, VideoWatchLabel);
             // Không gắn với kết nối của người dùng: lỡ đóng trang thì kết quả vẫn được lưu cho lần hỏi sau.
             using var work = new CancellationTokenSource(TimeSpan.FromSeconds(170));
-            row = await _videos.SummarizeAsync(userId, info, work.Token);
+            try
+            {
+                row = await _videos.SummarizeAsync(userId, info, work.Token);
+            }
+            catch
+            {
+                await _usage.RefundAsync(userId, usage);
+                throw;
+            }
+            if (row.Status == VideoRecipeStatuses.Failed) await _usage.RefundAsync(userId, usage);
             var count = row.Status == VideoRecipeStatuses.Ready
                 ? $"Tách được nguyên liệu và các bước" + (row.Source is "description" or "rule" ? " (từ phần mô tả video)" : "")
                 : row.Status == VideoRecipeStatuses.None ? "Video không hướng dẫn nấu một món cụ thể" : "Chưa đọc được video";

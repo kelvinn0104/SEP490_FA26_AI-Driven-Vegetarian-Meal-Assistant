@@ -442,7 +442,7 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
     } catch (err) {
       if (err.status >= 400 && err.status < 500 && err.status !== 408) pendingSends.current.delete(id);
       const recovering = pendingSends.current.get(id)?.content === content;
-      const message = err.status === 429
+      const message = err.status === 429 && err.data?.errors?.[0] !== "CHAT_DAILY_LIMIT"
         ? `Bạn gửi hơi nhanh. Thử gửi lại ${err.retryAfterSeconds ? `sau ${Math.ceil(err.retryAfterSeconds)} giây` : "sau ít phút"}.`
         : userError(err);
       setError(message + (recovering ? " Veggie sẽ kiểm tra lịch sử trước khi gửi lại." : ""));

@@ -616,12 +616,22 @@ CREATE TABLE IF NOT EXISTS ""veggieai"".""SystemLog"" (
                 new() { Key = "moderation.medium_risk_threshold", Value = "0.50", Description = "Ngưỡng điểm rủi ro (0-1) để gắn cờ review cho bài viết cộng đồng" },
                 new() { Key = "moderation.high_risk_threshold", Value = "0.80", Description = "Ngưỡng điểm rủi ro cao (0-1) ưu tiên cảnh báo kiểm duyệt bài viết" },
                 new() { Key = "profile.reminder_days", Value = "30", Description = "Số ngày định kỳ nhắc người dùng cập nhật hồ sơ sức khỏe" },
-                new() { Key = "chatbot.daily_limit_per_user", Value = "100", Description = "Số câu hỏi Chatbot AI tối đa mỗi tài khoản/ngày (0 = không giới hạn)" },
+                new() { Key = "chatbot.daily_limit_per_user", Value = "200", Description = "Số câu hỏi Chatbot AI tối đa mỗi tài khoản/ngày (0 = không giới hạn)" },
                 new() { Key = "chatbot.history_messages", Value = "12", Description = "Số tin nhắn gần nhất gửi kèm ngữ cảnh cho Chatbot AI" }
             };
             await context.SystemSettings.AddRangeAsync(settings);
             await context.SaveChangesAsync();
         }
+
+        // Giới hạn lượt AI: DB đã có sẵn thì bổ sung khóa còn thiếu, và nâng mức mặc định cũ (100) nếu chưa ai chỉnh.
+        var chatLimit = await context.SystemSettings.FirstOrDefaultAsync(s => s.Key == "chatbot.daily_limit_per_user");
+        if (chatLimit is null)
+            context.SystemSettings.Add(new SystemSetting { Key = "chatbot.daily_limit_per_user", Value = "200", Description = "Số câu hỏi Chatbot AI tối đa mỗi tài khoản/ngày (0 = không giới hạn)" });
+        else if (chatLimit.Value == "100" && chatLimit.UpdatedBy is null)
+            chatLimit.Value = "200";
+        if (!await context.SystemSettings.AnyAsync(s => s.Key == "youtube.daily_limit_per_user"))
+            context.SystemSettings.Add(new SystemSetting { Key = "youtube.daily_limit_per_user", Value = "10", Description = "Số video YouTube mới AI phân tích tối đa mỗi tài khoản/ngày (0 = không giới hạn)" });
+        await context.SaveChangesAsync();
 
         // 10. Permissions & Roles
         if (!await context.Permissions.AnyAsync())

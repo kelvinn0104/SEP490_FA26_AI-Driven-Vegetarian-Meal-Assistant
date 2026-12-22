@@ -39,6 +39,8 @@ test('settings guard thresholds, support Vietnamese decimals and keep unrelated 
   assert.ok(settingValue(high, '0.5', []).error);
   assert.ok(settingValue(medium, '0.7', [{key: high, value: '0.65'}]).error);
   assert.ok(settingValue('profile.reminder_days', '2.5', []).error);
+  assert.equal(settingValue('youtube.daily_limit_per_user', '10', []).value, '10');
+  assert.ok(settingValue('youtube.daily_limit_per_user', '1001', []).error);
   assert.equal(settingValue('custom', '1,2', []).value, '1,2');
 });
 
