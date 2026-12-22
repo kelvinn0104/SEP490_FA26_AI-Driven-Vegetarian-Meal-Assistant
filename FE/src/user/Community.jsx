@@ -109,7 +109,7 @@ function FeedPost({ post, user, mine, go, remove, flash }) {
       <div className="vp-thread-post-head">
         <PostMeta post={post} />
         <div className="vp-post-head-right">
-          {(post.communityRecipeTitle || post.recipeId) && !mine && (
+          {(post.communityRecipeTitle || (post.recipeId && post.recipeTitle)) && !mine && (
             <span className="vp-post-pill-recipe">
               <ChefHat size={12} aria-hidden="true" /> Có công thức
             </span>

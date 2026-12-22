@@ -78,10 +78,6 @@ export function RecipeDetail({ id, go, user, flash, returnPlanId, returnDate, me
                 {recipe.description && <p>{recipe.description}</p>}
                 <div className="vp-recipe-facts">
                   <div>
-                    <small>Công thức cho</small>
-                    <strong>1 người</strong>
-                  </div>
-                  <div>
                     <small>{scale === 1 ? "Năng lượng" : "Theo thực đơn"}</small>
                     <strong>
                       {amount(recipe.kcalPerServing, scale)}{recipe.kcalPerServing != null && <small> kcal</small>}
@@ -182,7 +178,6 @@ export function RecipeDetail({ id, go, user, flash, returnPlanId, returnDate, me
               </section>
               <aside className="vp-panel">
                 <h2 id="dinh-duong">Dinh dưỡng</h2>
-                <p>Tính cho 1 người</p>
                 <dl className="vp-nutrients">
                   {nutrients.slice(0, 4).map(([label, value, unit]) => (
                     <div key={label}>

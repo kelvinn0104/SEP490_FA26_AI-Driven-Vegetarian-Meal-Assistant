@@ -1948,13 +1948,16 @@
   cursor: pointer;
 }
 .vp-crecipe ul:has(.vp-crecipe-check) { list-style: none; padding-left: 0; }
-.vp-crecipe-check {
-  display: flex;
+.vp-crecipe label.vp-crecipe-check {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) fit-content(38%);
   align-items: baseline;
+  min-height: 32px;
   gap: 8px;
   cursor: pointer;
   font-weight: 400;
 }
+.vp-crecipe label.vp-crecipe-check small { text-align: right; margin: 0; }
 .vp-crecipe-check input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--green); flex-shrink: 0; margin: 0; }
 .vp-crecipe li.is-checked span { text-decoration: line-through; opacity: 0.56; }
 

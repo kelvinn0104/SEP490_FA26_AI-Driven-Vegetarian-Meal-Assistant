@@ -189,7 +189,7 @@ export function CommunityRecipe({ post, user, go, flash, update }) {
           <span className="vp-crecipe-badge"><Sparkles size={14} aria-hidden="true" /> Công thức tóm tắt từ bài</span>
           {recipe.saveCount > 0 && <small className="vp-crecipe-saves">{recipe.saveCount} lượt lưu</small>}
         </div>
-        <h2 id="post-recipe-title">{recipe.title || post.title}</h2>
+        <h2 id="post-recipe-title" className={(!recipe.title || recipe.title === post.title) && post.content?.trim().split("\n")[0]?.slice(0, 200) !== post.title ? "vp-thread-visually-hidden" : undefined}>{recipe.title || post.title}</h2>
       </header>
       <RecipeBody recipe={recipe} />
       <footer>
@@ -204,12 +204,12 @@ export function CommunityRecipe({ post, user, go, flash, update }) {
           className="vp-text-button"
           onClick={() => go(user ? "chatbot" : "login")}
         >
-          <MessageCircle size={15} aria-hidden="true" /> Hỏi Veggie dinh dưỡng / đổi nguyên liệu
+          <MessageCircle size={15} aria-hidden="true" /> Hỏi Veggie
         </button>
         {reread}
       </footer>
       <p className="vp-crecipe-note">
-        Tóm tắt tham khảo từ bài chia sẻ của thành viên, chưa nằm trong kho dinh dưỡng kiểm duyệt VeggieAI.
+        Công thức được tách từ bài viết của thành viên, chưa qua kiểm duyệt dinh dưỡng.
       </p>
       {error && <Notice error>{error}</Notice>}
     </section>

@@ -95,11 +95,12 @@ export function PostMedia({ post }) {
     return post.postType === "video" ? (
       <p className="vp-media-error">Chưa có liên kết video hợp lệ.</p>
     ) : null;
-  if (post.postType !== "video")
+  if (post.postType !== "video" && !["video", "youtube"].includes(media.kind))
     return failed ? (
       <div className="vp-media-unavailable" role="status">
         <ImageOff size={18} aria-hidden="true" />
-        <span>Ảnh đính kèm tạm thời không khả dụng.</span>
+        <span>Chưa tải được ảnh.</span>
+        <button type="button" className="vp-text-button" onClick={() => setFailed(false)}>Thử lại</button>
       </div>
     ) : (
       <img
@@ -114,7 +115,8 @@ export function PostMedia({ post }) {
   if (failed && media.src.startsWith(imgUrl("/uploads/"))) {
     return <div className="vp-media-unavailable">
       <VideoOff size={20} aria-hidden="true" />
-      <span>Video đính kèm hiện không khả dụng.</span>
+      <span>Chưa phát được video.</span>
+        <button type="button" className="vp-text-button" onClick={() => setFailed(false)}>Thử lại</button>
     </div>;
   }
   if (media.kind === "link" || failed)

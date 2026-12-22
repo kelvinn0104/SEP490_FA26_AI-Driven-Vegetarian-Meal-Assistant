@@ -201,8 +201,7 @@ export function Today({ user, go, open, flash }) {
                           </button>
                         </h3>
                         <p>
-                          {amount(meal.nutrition?.kcal)} kcal ·{" "}
-                          cho 1 người
+                          {amount(meal.nutrition?.kcal)} kcal
                         </p>
                       </div>
                       <button

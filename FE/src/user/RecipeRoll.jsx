@@ -41,7 +41,7 @@ export function RecipeRoll({ resource, open }) {
           {rolling ? <p>Veggie đang chọn món…</p> : pick ? (
             <div key={pick.id} className="vp-roll-reveal">
               <strong>{pick.title}</strong>
-              {pick.kcalPerServing > 0 && <span>{amount(pick.kcalPerServing)} kcal cho 1 người</span>}
+              {pick.kcalPerServing > 0 && <span>{amount(pick.kcalPerServing)} kcal</span>}
             </div>
           ) : (
             <p>{resource.error ? "Chưa tải được kho món." : resource.loading ? "Đang tải kho món…" : recipes.length

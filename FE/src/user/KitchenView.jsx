@@ -24,7 +24,6 @@ export function KitchenView({ recipe, ingredientScale, onClose }) {
               <Leaf size={14} /> Trong bếp
             </span>
             <h1>{recipe.title}</h1>
-            <p>Cho 1 người</p>
           </div>
           <button
             className="vp-icon"
