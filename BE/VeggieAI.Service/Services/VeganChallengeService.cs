@@ -185,6 +185,11 @@ public class VeganChallengeService : IVeganChallengeService
         };
 
         await _unitOfWork.Context.ChallengeCheckins.AddAsync(checkin);
+        await Notifier.QueueForStaffAsync(
+            _unitOfWork.Context,
+            NotificationTypes.System,
+            $"Check-in thử thách chờ duyệt: {uName} — Ngày {checkin.DayNumber} ({Notifier.Quote(challenge.Title)}).",
+            excludeUserId: userId);
         await _unitOfWork.CommitAsync();
 
         return MapCheckinToDto(checkin, challenge.Title, user);
