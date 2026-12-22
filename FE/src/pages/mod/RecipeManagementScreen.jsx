@@ -1,3 +1,6 @@
+import { categoryLabel, splitRecipeInstructions } from '../../user/data';
+import './review.css';
+import { publicationGaps } from '../../utils/reviewQueue';
 import { SearchSelect } from '../../components/admin/SearchSelect';
 import { initialStaffSearch, staffSearch, decimal } from '../../utils/staffInput';
 import { useRef, useCallback, useEffect, useMemo, useState } from 'react';
@@ -29,7 +32,7 @@ import {
   PagedTable,
   Drawer,
   FilterToolbar,
-  SectionSwitch,
+  ReviewImage,
   Modal,
   StatusPill,
   SuperAdminReadOnlyBanner,
@@ -50,6 +53,10 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
   const canPublish =
     !isReadOnly && (hasPermission('nutri_write') || hasPermission('content_approve'));
 
+  const [quality, setQuality] = useState('all');
+  const [statusTarget, setStatusTarget] = useState(null);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [statusError, setStatusError] = useState('');
   const [recipes, setRecipes] = useState([]);
   const [categories, setCategories] = useState([]);
   const [allIngredients, setAllIngredients] = useState([]);
@@ -380,11 +387,13 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
   };
 
   const handleToggleStatus = async (recipe) => {
-    if (!canPublish) return;
+    if (!canPublish || statusBusy || !recipe) return;
     const nextStatus = recipe.status === 'published' ? 'hidden' : 'published';
     try {
-      setError('');
+      setStatusBusy(true);
+      setStatusError('');
       await recipesApi.updateStatus(recipe.id, nextStatus);
+      setStatusTarget(null);
       setToast(
         nextStatus === 'published'
           ? `Đã xuất bản công thức "${recipe.title}".`
@@ -395,7 +404,9 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
         loadRecipeDetail(recipe.id);
       }
     } catch (err) {
-      setError(err.message || 'Không thể đổi trạng thái công thức.');
+      setStatusError(err.message || 'Không thể đổi trạng thái công thức.');
+    } finally {
+      setStatusBusy(false);
     }
   };
 
@@ -423,21 +434,33 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
     const match = staffSearch(searchQuery);
     return recipes.filter((r) => {
       const matchesSearch =
-        match(r.id, r.title, r.author, r.category);
+        match(r.id, r.title, r.author, r.category, categoryLabel(r.category));
       const matchesStatus = statusFilter === 'all' || r.status === statusFilter;
       const matchesCategory =
         categoryFilter === 'all' ||
         String(r.categoryId) === String(categoryFilter) ||
         r.category === categoryFilter;
-      return matchesSearch && matchesStatus && matchesCategory;
+      const matchesQuality = quality === 'all' || (quality === 'image' ? !r.imageUrl?.trim() : !(r.kcalPerServing > 0));
+      return matchesQuality && matchesSearch && matchesStatus && matchesCategory;
     });
-  }, [recipes, searchQuery, statusFilter, categoryFilter]);
+  }, [recipes, searchQuery, statusFilter, categoryFilter, quality]);
 
-  const stats = useMemo(() => {
-    const published = recipes.filter((r) => r.status === 'published').length;
-    const pending = recipes.filter((r) => r.status === 'pending_verification').length;
-    return { published, pending };
-  }, [recipes]);
+  const distribution = [
+    ['published', 'Đã xuất bản', 'var(--va-green)'],
+    ['pending_verification', 'Chờ duyệt', '#d68c2e'],
+    ['draft', 'Bản nháp', '#8195b1'],
+    ['hidden', 'Đã ẩn', '#ad7981'],
+  ].map(([key, label, color]) => ({ key, label, color, count: recipes.filter(r => r.status === key).length }));
+  const instructions = splitRecipeInstructions(detailRecipe?.instructions);
+  const gaps = detailRecipe && !detailLoading && !detailError ? publicationGaps(detailRecipe) : [];
+  const missingImage = recipes.filter(r => !r.imageUrl?.trim()).length;
+  const missingEnergy = recipes.filter(r => !(r.kcalPerServing > 0)).length;
+  function resetFilters() {
+    setQuality('all');
+    setSearchQuery('');
+    setCategoryFilter('all');
+    setStatusFilter('all');
+  }
 
   const columns = [
     {
@@ -449,14 +472,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
         return (
           <div className="flex items-center gap-2.5 min-w-[170px] max-w-[230px]">
             {imgSrc ? (
-              <img
-                src={imgSrc}
-                alt=""
-                className="w-11 h-11 rounded-xl object-cover border border-outline-variant bg-surface-container-low shrink-0"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                }}
-              />
+              <ReviewImage src={imgSrc} alt={recipe.title} loading="lazy" className="review-thumb" />
             ) : (
               <div className="w-11 h-11 rounded-xl bg-surface-container-low border border-outline-variant text-primary flex items-center justify-center shrink-0">
                 <UtensilsCrossed className="w-4 h-4" aria-hidden="true" />
@@ -496,7 +512,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
           title={r.category}
           className="inline-block max-w-[145px] truncate align-middle px-2.5 py-1 rounded-full bg-surface-container-low border border-outline-variant text-xs font-medium text-on-surface"
         >
-          {r.category}
+          {categoryLabel(r.category)}
         </span>
       ),
     },
@@ -549,8 +565,11 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
                   <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                 )
               }
-              label={recipe.status === 'published' ? 'Ẩn công thức' : 'Xuất bản công thức'}
-              onClick={() => handleToggleStatus(recipe)}
+              label={recipe.status === 'published' ? 'Ẩn công thức' : 'Kiểm tra trước khi xuất bản'}
+              onClick={() => {
+                if (recipe.status !== 'published') openDetailDrawer(recipe);
+                else { setStatusError(''); setStatusTarget(recipe); }
+              }}
             />
           )}
           {canWrite && (
@@ -603,24 +622,47 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
       <ToastBanner message={toast} onClose={() => setToast('')} />
       <ApiErrorBanner error={error} onDismiss={() => setError('')} onRetry={fetchAll} />
 
-      <SectionSwitch
-        label="Trạng thái công thức"
-        selected={statusFilter}
-        onSelect={setStatusFilter}
-        items={[
-          { id: 'all', label: 'Tất cả', count: !loading && !error ? recipes.length : null },
-          { id: 'published', label: 'Đã xuất bản', count: !loading && !error ? stats.published : null },
-          { id: 'pending_verification', label: 'Chờ duyệt', count: !loading && !error ? stats.pending : null },
-          { id: 'draft', label: 'Nháp' },
-          { id: 'hidden', label: 'Đã ẩn' },
-        ]}
-      />
+      {!error && !loading && (
+        <section className="va-surface catalog-summary" aria-label="Tổng quan kho công thức">
+          <div>
+            <button type="button" className="catalog-total" onClick={resetFilters}>
+              <b>{recipes.length.toLocaleString('vi-VN')}</b> công thức
+            </button>
+            <div className="catalog-bar" aria-hidden="true">
+              {distribution.map(d => d.count > 0 && (
+                <span key={d.key} style={{ flex: d.count, background: d.color }} />
+              ))}
+            </div>
+            <div className="catalog-status" role="group" aria-label="Trạng thái công thức">
+              {distribution.map(d => (
+                <button key={d.key} type="button" aria-pressed={statusFilter === d.key}
+                  onClick={() => { resetFilters(); setStatusFilter(statusFilter === d.key ? 'all' : d.key); }}>
+                  <span style={{ background: d.color }} />{d.label} <b>{d.count}</b>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="catalog-check">
+            <h2>Cần bổ sung</h2>
+            {[['energy', 'Thiếu năng lượng', missingEnergy], ['image', 'Chưa có ảnh', missingImage]].map(([key,label,count]) => (
+              <button type="button" key={key} aria-pressed={quality === key}
+                onClick={() => { resetFilters(); setQuality(quality === key ? 'all' : key); }}>
+                {label}<b>{count}</b>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       <FilterToolbar
         search={searchQuery}
         onSearchChange={setSearchQuery}
         searchPlaceholder="Tìm công thức hoặc tác giả"
         filters={[
+          {
+            key: 'status', label: 'Trạng thái', value: statusFilter, onChange: setStatusFilter,
+            options: [{ value: 'all', label: 'Mọi trạng thái' }, ...distribution.map(d => ({ value: d.key, label: d.label }))],
+          },
           {
             key: 'category',
             label: 'Danh mục',
@@ -629,19 +671,18 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
             onChange: setCategoryFilter,
             options: [
               { value: 'all', label: 'Tất cả danh mục' },
-              ...categories.map((c) => ({ value: String(c.id), label: c.name })),
+              ...categories.map((c) => ({ value: String(c.id), label: categoryLabel(c.name) })),
             ],
           },
         ]}
         resultCount={filteredRecipes.length}
-        onReset={() => {
-          setSearchQuery('');
-          setStatusFilter('all');
-          setCategoryFilter('all');
-        }}
+        onReset={resetFilters}
       />
 
-      <PagedTable key={JSON.stringify([searchQuery,statusFilter,categoryFilter])}
+      {quality !== 'all' && <button className="va-button" type="button" onClick={() => setQuality('all')}>
+        {quality === 'image' ? 'Chưa có ảnh' : 'Thiếu năng lượng'} ×
+      </button>}
+      <PagedTable key={JSON.stringify([searchQuery,statusFilter,categoryFilter,quality])}
         columns={columns}
         rows={filteredRecipes}
         loading={loading}
@@ -659,7 +700,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
         title={detailRecipe?.title || 'Chi tiết công thức'}
         subtitle={
           detailRecipe
-            ? `${detailRecipe.id} • Tác giả: ${detailRecipe.author || 'VeggieAI Chef'} • 1 người`
+            ? `${detailRecipe.id} • Tác giả: ${detailRecipe.author || 'Chưa rõ'} • 1 người`
             : ''
         }
         headerBadge={detailRecipe && <StatusPill status={detailRecipe.status} />}
@@ -676,6 +717,12 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
                 >
                   <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Tải lại chi tiết</span>
+                </button>
+              )}
+              {canPublish && !detailError && !detailLoading && (
+                <button type="button" className="va-button review-change" disabled={detailRecipe.status !== 'published' && gaps.length > 0}
+                  onClick={() => { setStatusError(''); setStatusTarget(detailRecipe); }}>
+                  {detailRecipe.status === 'published' ? 'Ẩn công thức' : 'Xuất bản'}
                 </button>
               )}
               {canWrite && (
@@ -712,6 +759,12 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
               />
             )}
 
+            {!detailLoading && !detailError && (
+              <p className={gaps.length ? 'review-alert' : 'review-ready'}>
+                {gaps.length ? 'Còn thiếu ' + gaps.join(', ') + '.' :
+                  detailRecipe.ingredients.length + ' nguyên liệu · Đã có hướng dẫn và dữ liệu năng lượng'}
+              </p>
+            )}
             {/* Macros Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant text-center">
               <div>
@@ -815,13 +868,18 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
               )}
             </div>
 
+            {instructions.videos.map(video => (
+              <a key={video.youtubeId} className="va-button" href={video.url} target="_blank" rel="noreferrer">
+                YouTube · {video.title} ↗
+              </a>
+            ))}
             {/* Instructions */}
             <div>
               <h4 className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant mb-2">
                 Hướng dẫn chế biến
               </h4>
               <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant text-xs sm:text-sm text-on-surface leading-relaxed whitespace-pre-line">
-                {detailRecipe.instructions || 'Chưa có hướng dẫn chi tiết.'}
+                {instructions.steps || 'Chưa có hướng dẫn chi tiết.'}
               </div>
             </div>
           </div>
@@ -913,7 +971,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
                 Danh mục <span className="text-error">*</span>
               </label>
               <SearchSelect label="Danh mục" value={formCategoryId} onChange={setFormCategoryId}
-                options={categories.map(c => ({ value: String(c.id), label: c.name }))} />
+                options={categories.map(c => ({ value: String(c.id), label: categoryLabel(c.name) }))} />
             </div>
             <div>
               <label htmlFor="RecipeManagement-formStatus" className="font-semibold text-on-surface block mb-1">Trạng thái</label>
@@ -1042,6 +1100,15 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
       </Modal>
 
       {/* Confirm Delete Dialog */}
+      <ConfirmDialog key={statusTarget?.id || 'status'}
+        isOpen={Boolean(statusTarget)}
+        title={statusTarget?.status === 'published' ? 'Ẩn công thức?' : 'Xuất bản công thức?'}
+        description={statusTarget?.title + (statusTarget?.status === 'published'
+          ? ' sẽ không còn hiển thị trong kho công khai.' : ' sẽ hiển thị trong kho công khai.')}
+        confirmLabel={statusTarget?.status === 'published' ? 'Ẩn công thức' : 'Xuất bản'}
+        tone={statusTarget?.status === 'published' ? 'danger' : 'primary'}
+        onClose={() => !statusBusy && setStatusTarget(null)} onConfirm={() => handleToggleStatus(statusTarget)}
+        loading={statusBusy} error={statusError} />
       <ConfirmDialog
         isOpen={Boolean(recipeToDelete)}
         onClose={() => !deleting && setRecipeToDelete(null)}

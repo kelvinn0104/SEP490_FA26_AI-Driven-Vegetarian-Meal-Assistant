@@ -1,3 +1,5 @@
+import './review.css';
+import { inReviewGroup, screeningNote, publicationGaps } from '../../utils/reviewQueue';
 import { staffSearch } from '../../utils/staffInput';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -5,6 +7,7 @@ import {
   ArrowRight,
   ChevronRight,
   CheckCircle2,
+  ClipboardCheck,
   Eye,
   FileText,
   Flag,
@@ -13,7 +16,7 @@ import {
   Utensils,
   Video,
 } from 'lucide-react';
-import { moderationApi, recipesApi, recipeImageUrl } from '../../api';
+import { communityService, moderationApi, recipesApi, recipeImageUrl } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import { mediaLink, postMedia } from '../../user/postData';
 import {
@@ -24,6 +27,7 @@ import {
   FilterToolbar,
   LoadingSkeleton,
   Drawer,
+  ReviewImage,
   Modal,
   PaginationBar,
   StatusPill,
@@ -35,6 +39,21 @@ import {
   formatVnNumber,
   normalizeModerationItem,
 } from '../../utils/adminHelpers';
+
+function ReadingPane({ inline, children, footer, title, subtitle, ...props }) {
+  if (!inline) return <Drawer {...props} title={title} subtitle={subtitle} footer={footer}>{children}</Drawer>;
+  if (!props.isOpen) return null;
+  return (
+    <article className="va-surface review-reader" aria-label="Nội dung đang xem">
+      <div className="review-body" key={subtitle + title}>
+        <h2>{title}</h2>
+        <p className="review-byline">{subtitle}</p>
+        {children}
+      </div>
+      {footer && <footer>{footer}</footer>}
+    </article>
+  );
+}
 
 const TYPE_META = {
   recipe: { label: 'Công thức', icon: Utensils },
@@ -123,7 +142,16 @@ export const ContentModerationScreen = ({
   // Pending / History filters
   const [typeFilter, setTypeFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedItem, setSelectedItem] = useState(null);
+  const [selection, setSelectedItem] = useState(null);
+  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1100px)').matches);
+  const [inspection, setInspection] = useState(null);
+  const [order, setOrder] = useState('new');
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1100px)');
+    const sync = () => setWide(mq.matches);
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
   const initialItemId = useRef(viewMode === 'reports' ? null : new URLSearchParams(window.location.search).get('item'));
 
   // Moderation decision modal (replaces window.prompt)
@@ -153,17 +181,6 @@ export const ContentModerationScreen = ({
   const [reportNote, setReportNote] = useState('');
   const [reportSubmitting, setReportSubmitting] = useState(false);
   const [reportModalError, setReportModalError] = useState('');
-
-  const navigateToRecipeManagement = useCallback(() => {
-    if (typeof onNavigate === 'function') {
-      onNavigate('recipe-management', selectedItem?.isUnlinkedRecipe ? { itemId: selectedItem.id } : undefined);
-      return;
-    }
-    if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', '/recipe-management');
-      window.dispatchEvent(new window.PopStateEvent('popstate'));
-    }
-  }, [onNavigate, selectedItem]);
 
   const fetchModerationData = useCallback(async () => {
     const request = ++queueRequest.current;
@@ -240,20 +257,64 @@ export const ContentModerationScreen = ({
     if (viewMode === 'reports') fetchReports(reportStatusFilter, reportPage);
   }, [fetchReports, reportStatusFilter, reportPage, viewMode]);
 
-  const mediaUrl = selectedItem?.mediaUrl ? recipeImageUrl(selectedItem.mediaUrl) : '';
-  const safeMedia = mediaLink(mediaUrl);
-  const video = selectedItem?.isVideo ? postMedia(mediaUrl) : null;
   const sourceList = viewMode === 'pending' ? items : historyItems;
 
   const filteredItems = useMemo(() => {
     const match = staffSearch(searchQuery);
-    return sourceList.filter((item) => {
-      if (typeFilter !== 'all' && item.type !== typeFilter) return false;
+    const rows = sourceList.filter((item) => {
+      if (!inReviewGroup(item, typeFilter)) return false;
       return (
-        match(item.id, item.title, item.author, item.category)
+        match(item.id, item.title, item.author, item.category, item.content, item.flagReason)
       );
     });
-  }, [sourceList, typeFilter, searchQuery]);
+    return order === 'old' ? rows.reverse() : rows;
+  }, [sourceList, typeFilter, searchQuery, order]);
+
+  const inline = wide && viewMode === 'pending';
+  const selectedItem = loading || viewMode === 'reports' || (viewMode === 'pending' ? error : historyError)
+    ? null : filteredItems.includes(selection) ? selection : inline ? filteredItems[0] : null;
+  useEffect(() => {
+    if (!selectedItem || viewMode !== 'pending') return;
+    let cancelled = false;
+    const load = selectedItem.isUnlinkedRecipe
+      ? recipesApi.getRecipeById(selectedItem.id)
+      : communityService.getPostById(selectedItem.id.replace(/^mod-/, ''));
+    load.then(data => {
+      if (!cancelled) setInspection({ item: selectedItem, data });
+    }).catch(() => {
+      if (!cancelled) setInspection({ item: selectedItem, data: null });
+    });
+    return () => { cancelled = true; };
+  }, [selectedItem, viewMode]);
+
+  const checking = viewMode === 'pending' && selectedItem && inspection?.item !== selectedItem;
+  const detail = selectedItem && !checking && viewMode === 'pending' ? inspection?.data : null;
+  const post = !selectedItem?.isUnlinkedRecipe ? detail : null;
+  const changed = post && (post.status !== 'pending' || post.title !== selectedItem.title ||
+    (post.content || '') !== (selectedItem.content || '') || (post.mediaUrl || '') !== (selectedItem.mediaUrl || ''));
+  const missing = selectedItem?.isUnlinkedRecipe && detail ? publicationGaps(detail) : [];
+  const currentIndex = filteredItems.indexOf(selectedItem);
+  const goTo = offset => {
+    const next = filteredItems[currentIndex + offset];
+    setSelectedItem(next);
+    if (inline) document.getElementById('review-row-' + (currentIndex + offset))?.scrollIntoView({block:'nearest'});
+  };
+  const navigateToRecipeManagement = useCallback(() => {
+    if (typeof onNavigate === 'function') {
+      onNavigate('recipe-management', selectedItem?.isUnlinkedRecipe ? { itemId: selectedItem.id } : undefined);
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/recipe-management');
+      window.dispatchEvent(new window.PopStateEvent('popstate'));
+    }
+  }, [onNavigate, selectedItem]);
+
+  const mediaUrl = selectedItem?.mediaUrl ? recipeImageUrl(selectedItem.mediaUrl) : '';
+  const safeMedia = mediaLink(mediaUrl);
+  const attachment = postMedia(mediaUrl);
+  const video = (selectedItem?.isVideo || attachment?.kind !== 'link') ? attachment : null;
+
 
   const filteredReports = useMemo(() => {
     const match = staffSearch(reportSearch);
@@ -264,7 +325,7 @@ export const ContentModerationScreen = ({
   }, [reportsData.items, reportSearch]);
 
   const openDecisionModal = (item, action) => {
-    if (isReadOnly) return;
+    if (isReadOnly || checking || changed || !detail || (action === 'approved' && missing.length)) return;
     if (action === 'rejected' && !canReject) return;
     if ((action === 'approved' || action === 'revision') && !canApprove) return;
 
@@ -315,10 +376,12 @@ export const ContentModerationScreen = ({
         setSelectedItem(null);
       }
       setToast(
-        action === 'approved'
+        item.isUnlinkedRecipe
+          ? ({ approved: 'Đã xuất bản', rejected: 'Đã ẩn', revision: 'Đã chuyển về nháp' })[action] + ' “' + item.title + '”.'
+          : action === 'approved'
           ? `Đã phê duyệt "${item.title}".`
           : action === 'rejected'
-          ? `Đã từ chối / ẩn "${item.title}".`
+          ? `Đã từ chối "${item.title}".`
           : `Đã gửi yêu cầu chỉnh sửa cho "${item.title}".`
       );
       await fetchModerationData();
@@ -456,7 +519,13 @@ export const ContentModerationScreen = ({
           { id: 'history', label: 'Đã xử lý' },
           { id: 'reports', label: 'Báo cáo' },
         ].map(({ id, label, count }) => (
-          <button key={id} type="button" aria-pressed={viewMode === id} onClick={() => setViewMode(id)}>
+          <button key={id} type="button" aria-pressed={viewMode === id} onClick={() => {
+            setSelectedItem(null);
+            setTypeFilter('all');
+            setSearchQuery('');
+            setOrder('new');
+            setViewMode(id);
+          }}>
             {label}
             {count != null && <span>{formatVnNumber(count)}</span>}
           </button>
@@ -606,10 +675,28 @@ export const ContentModerationScreen = ({
       ) : (
         /* PENDING & HISTORY TABS */
         <div className="space-y-4">
+          {viewMode === 'pending' && !loading && !error && (
+            <div role="group" aria-label="Lọc hàng đợi" className="review-counts va-surface">
+              {[
+                ['all', 'Tất cả', ClipboardCheck],
+                ['community', 'Bài cộng đồng', FileText],
+                ['catalog', 'Công thức độc lập', Utensils],
+                ['attention', 'Có cảnh báo', ShieldAlert],
+              ].map(([key, label, Icon]) => (
+                <button key={key} type="button" aria-pressed={typeFilter === key}
+                  onClick={() => { setTypeFilter(key); setSearchQuery(''); setSelectedItem(null); }}>
+                  <Icon size={18} aria-hidden="true" />
+                  <span>{label}</span>
+                  <b>{items.filter(item => inReviewGroup(item, key)).length}</b>
+                </button>
+              ))}
+            </div>
+          )}
+          {viewMode === 'history' && <p className="review-byline">Tối đa 50 quyết định gần nhất</p>}
           <FilterToolbar
             search={searchQuery}
             onSearchChange={setSearchQuery}
-            searchPlaceholder="Tìm tiêu đề hoặc tác giả"
+            searchPlaceholder="Tìm bài, tác giả, nội dung hoặc ghi chú"
             filters={[{
               key: 'type',
               label: 'Loại nội dung',
@@ -617,19 +704,28 @@ export const ContentModerationScreen = ({
               onChange: setTypeFilter,
               options: [
                 { value: 'all', label: 'Tất cả nội dung' },
-                { value: 'recipe', label: 'Công thức' },
+                { value: 'community', label: 'Bài cộng đồng' },
+                { value: 'catalog', label: 'Công thức độc lập' },
+                { value: 'media', label: 'Có tệp đính kèm' },
+                ...(viewMode === 'pending' ? [{ value: 'attention', label: 'Có cảnh báo' }] : []),
+                { value: 'recipe', label: 'Tất cả công thức' },
                 { value: 'blog', label: 'Bài viết' },
                 { value: 'video', label: 'Video' },
                 { value: 'report', label: 'Khiếu nại' },
               ],
+            }, {
+              key: 'order', label: 'Sắp xếp', value: order, defaultValue: 'new', onChange: setOrder,
+              options: [{ value: 'new', label: 'Mới nhất' }, { value: 'old', label: 'Cũ nhất' }],
             }]}
-            resultCount={!loading && !error && (searchQuery.trim() || typeFilter !== 'all') ? filteredItems.length : undefined}
+            resultCount={!loading && !(viewMode === 'history' ? historyError : error) ? filteredItems.length : undefined}
             onReset={() => {
               setSearchQuery('');
               setTypeFilter('all');
+              setOrder('new');
             }}
           />
 
+          <div className={inline && selectedItem ? 'review-grid' : ''}>
           {loading ? (
             <LoadingSkeleton rows={4} variant="table" />
           ) : (viewMode === 'history' ? historyError : error) ? null : filteredItems.length === 0 ? (
@@ -649,28 +745,24 @@ export const ContentModerationScreen = ({
               />
             </div>
           ) : (
-            <ul className="va-surface overflow-hidden divide-y divide-outline-variant">
+            <ul className="va-surface review-list" aria-label="Danh sách kiểm duyệt">
               {filteredItems.map((item, index) => {
                 const { label, icon: TypeIcon } = TYPE_META[item.type] || TYPE_META.recipe;
+                const warning = viewMode === 'pending' && screeningNote(item);
+                const thumb = item.mediaUrl && !item.isVideo && mediaLink(recipeImageUrl(item.mediaUrl));
                 return (
-                  <li key={viewMode === 'history' ? `${item.id}-${index}` : item.id}>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedItem(item)}
-                      aria-label={`Xem chi tiết ${item.title}`}
-                      className="flex w-full items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-surface-container-low focus-visible:outline-offset-[-2px] sm:px-4"
-                    >
-                      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-container-low text-primary">
-                        <TypeIcon className="size-4" aria-hidden="true" />
-                      </span>
-                      <span className="min-w-0 flex-1 space-y-1">
-                        <span className="block text-sm font-semibold leading-5 break-words">{item.title}</span>
-                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-on-surface-variant">
-                          <span className="font-medium text-on-surface/80">{label}</span>
-                          {item.author && <span className="min-w-0 break-words">{item.author}</span>}
-                          {item.submittedAt && <time className="whitespace-nowrap font-mono text-[11px]">{item.submittedAt.split(' ')[0]}</time>}
-                          {viewMode === 'history' && item.decision && <StatusPill status={item.decision} />}
-                        </span>
+                  <li key={item.id + '-' + index}>
+                    <button type="button" onClick={() => setSelectedItem(item)}
+                      id={'review-row-' + index}
+                      aria-current={selectedItem === item} aria-label={'Xem chi tiết ' + item.title}>
+                      {thumb ? <ReviewImage src={thumb.href} alt="" loading="lazy" referrerPolicy="no-referrer" className="review-thumb" />
+                        : <span className="review-thumb"><TypeIcon size={20} aria-hidden="true" /></span>}
+                      <span className="min-w-0 flex-1">
+                        <span className="review-meta">{item.isUnlinkedRecipe ? 'Công thức' : item.isVideo ? label : 'Bài cộng đồng'} · {item.submittedAt?.slice(0, 10).split('-').reverse().join('/')}</span>
+                        <strong>{item.title || item.content}</strong>
+                        <span className="review-meta truncate">{item.author}</span>
+                        {warning && <span className="review-warning"><AlertTriangle size={13} />{warning}</span>}
+                        {viewMode === 'history' && item.decision && <StatusPill status={item.decision} />}
                       </span>
                       <ChevronRight className="size-4 shrink-0 text-outline" aria-hidden="true" />
                     </button>
@@ -679,33 +771,32 @@ export const ContentModerationScreen = ({
               })}
             </ul>
           )}
-        </div>
-      )}
-
-      <Drawer
+      <ReadingPane inline={inline}
         isOpen={Boolean(selectedItem)}
         onClose={() => setSelectedItem(null)}
         title={selectedItem?.title}
         subtitle={
           selectedItem
-            ? `${selectedItem.id} • Tác giả: ${selectedItem.author} • ${selectedItem.submittedAt}`
+            ? [selectedItem.author, selectedItem.submittedAt?.slice(0, 10).split('-').reverse().join('/') +
+                ' ' + (selectedItem.submittedAt?.slice(11, 16) || ''), selectedItem.id].filter(Boolean).join(' · ')
             : ''
         }
         footer={
           selectedItem && (
             <>
-              <button
-                type="button"
-                onClick={() => setSelectedItem(null)}
-                className="h-9 px-4 rounded-xl border border-outline-variant bg-surface text-xs font-semibold text-on-surface hover:bg-surface-container cursor-pointer"
-              >
-                Đóng
-              </button>
+              {viewMode === 'pending' && (
+                <div className="review-pager">
+                  <button type="button" className="va-button" aria-label="Mục trước" disabled={currentIndex <= 0} onClick={() => goTo(-1)}>‹</button>
+                  <span>{currentIndex + 1}/{filteredItems.length}</span>
+                  <button type="button" className="va-button" aria-label="Mục tiếp theo" disabled={currentIndex >= filteredItems.length - 1} onClick={() => goTo(1)}>›</button>
+                </div>
+              )}
               {!isReadOnly && viewMode === 'pending' && (
                 <>
                   {canApprove && (
                     <button
                       type="button"
+                      disabled={!detail || changed}
                       onClick={() => openDecisionModal(selectedItem, 'revision')}
                       className="h-9 px-3.5 rounded-xl border border-outline-variant bg-surface-container-low text-xs font-semibold text-on-surface hover:bg-surface-container cursor-pointer"
                     >
@@ -715,6 +806,7 @@ export const ContentModerationScreen = ({
                   {canReject && (
                     <button
                       type="button"
+                      disabled={!detail || changed}
                       onClick={() => openDecisionModal(selectedItem, 'rejected')}
                       className="h-9 px-4 rounded-xl bg-error text-on-error text-xs font-semibold cursor-pointer"
                     >
@@ -724,6 +816,7 @@ export const ContentModerationScreen = ({
                   {canApprove && (
                     <button
                       type="button"
+                      disabled={!detail || changed || missing.length > 0}
                       onClick={() => openDecisionModal(selectedItem, 'approved')}
                       className="h-9 px-4 rounded-xl bg-primary text-on-primary text-xs font-semibold cursor-pointer"
                     >
@@ -737,18 +830,20 @@ export const ContentModerationScreen = ({
         }
       >
         {selectedItem && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-1 rounded-full bg-surface-container-low border border-outline-variant text-xs font-semibold text-primary">
-                {(TYPE_META[selectedItem.type] || TYPE_META.recipe).label}
-              </span>
-              <span className="px-2.5 py-1 rounded-full bg-surface-container-low border border-outline-variant text-xs font-medium text-on-surface-variant">
-                {selectedItem.category}
-              </span>
-              {selectedItem.decision && <StatusPill status={selectedItem.decision} />}
-            </div>
-
-            {selectedItem.flagReason && (
+          <div key={selectedItem.id} className="space-y-4">
+            {selectedItem.decision && <StatusPill status={selectedItem.decision} />}
+            {checking && <p className="review-byline" role="status">Đang đối chiếu nội dung…</p>}
+            {viewMode === 'pending' && !checking && (!detail || changed) && (
+              <div role="alert" className="review-alert">
+                {changed ? 'Nội dung đã thay đổi.' : 'Chưa tải được bản đầy đủ.'}
+                <button type="button" className="va-button" onClick={fetchModerationData}>Tải lại</button>
+              </div>
+            )}
+            {post?.moderation?.decision === 'revision' && <p className="review-alert">Đang chờ tác giả chỉnh sửa</p>}
+            {!!missing.length && <p className="review-alert">Chưa thể xuất bản. Còn thiếu {missing.join(', ')}.</p>}
+            {viewMode === 'pending' && screeningNote(selectedItem) ? (
+              <p className="review-alert"><ShieldAlert size={18} />{screeningNote(selectedItem)}</p>
+            ) : selectedItem.flagReason && (viewMode === 'history' || !selectedItem.flagReason.startsWith('Sàng lọc tự động:')) && (
               <p className="rounded-lg bg-surface-container-low p-3 text-sm text-on-surface-variant">
                 <strong className="text-on-surface">Ghi chú</strong> · {selectedItem.flagReason}
               </p>
@@ -764,6 +859,10 @@ export const ContentModerationScreen = ({
               </button>
             )}
 
+            {selectedItem.content?.trim() !== selectedItem.title?.trim() && selectedItem.content && (
+              <p className="review-copy">{selectedItem.content}</p>
+            )}
+            {selectedItem.mediaUrl && !safeMedia && <p role="alert">Không thể mở liên kết đính kèm này.</p>}
             {video?.kind === 'youtube' && (
               <iframe
                 className="aspect-video w-full rounded-lg border border-outline-variant"
@@ -781,11 +880,33 @@ export const ContentModerationScreen = ({
                 Mở video <ArrowRight className="size-4" aria-hidden="true" />
               </a>
             )}
-            {safeMedia && !selectedItem.isVideo && (
-              <img src={safeMedia.href} alt={selectedItem.title} className="max-h-72 w-full rounded-lg bg-surface-container-low object-contain" />
+            {safeMedia && !video && (
+              <a className="block" href={safeMedia.href} target="_blank" rel="noreferrer" aria-label="Mở ảnh gốc">
+                <ReviewImage src={safeMedia.href} referrerPolicy="no-referrer" alt={selectedItem.title} className="max-h-72 w-full rounded-lg bg-surface-container-low object-contain" />
+              </a>
             )}
 
-            {selectedItem.hasValidNutrition === true && (
+            {post?.recipeId && (
+              <div className="review-ready">
+                <Utensils size={16} />{post.recipeTitle || 'Công thức đính kèm'}
+                {hasPermission('nutri_read') && <button className="va-button ml-auto" type="button"
+                  onClick={() => onNavigate('recipe-management', { itemId: 'r' + post.recipeId })}>Đối chiếu</button>}
+              </div>
+            )}
+            {post?.communityRecipe && (
+              <details className="review-ingredients">
+                <summary>Công thức trích từ bài · {post.communityRecipe.title || post.communityRecipe.status}</summary>
+                {post.communityRecipe.ingredients?.map((i, idx) => <div key={idx}>{i.name} <b>{i.amount}</b></div>)}
+                {post.communityRecipe.steps?.map((step, idx) => <p key={idx}>{idx + 1}. {step}</p>)}
+              </details>
+            )}
+            {selectedItem.isUnlinkedRecipe && detail?.ingredients?.length > 0 && (
+              <details className="review-ingredients" open>
+                <summary>{detail.ingredients.length} nguyên liệu · {detail.servings} khẩu phần</summary>
+                {detail.ingredients.map(i => <div key={i.ingredientId}>{i.name || i.ingredientName}<b>{i.quantityG == null ? '—' : i.quantityG + ' g'}</b></div>)}
+              </details>
+            )}
+            {selectedItem.hasValidNutrition === true && selectedItem.calories > 0 && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3.5 rounded-xl bg-surface-container-low border border-outline-variant text-center">
                 <div>
                   <span className="text-[11px] text-on-surface-variant block">Năng lượng</span>
@@ -796,30 +917,31 @@ export const ContentModerationScreen = ({
                 <div>
                   <span className="text-[11px] text-on-surface-variant block">Protein</span>
                   <span className="font-mono font-bold text-on-surface text-sm">
-                    {selectedItem.protein || '0g'}
+                    {selectedItem.protein || '—'}
                   </span>
                 </div>
                 <div>
                   <span className="text-[11px] text-on-surface-variant block">Carbs</span>
                   <span className="font-mono font-bold text-on-surface text-sm">
-                    {selectedItem.carbs || '0g'}
+                    {selectedItem.carbs || '—'}
                   </span>
                 </div>
                 <div>
                   <span className="text-[11px] text-on-surface-variant block">Fat</span>
                   <span className="font-mono font-bold text-on-surface text-sm">
-                    {selectedItem.fat || '0g'}
+                    {selectedItem.fat || '—'}
                   </span>
                 </div>
               </div>
             )}
 
-            <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant text-xs sm:text-sm text-on-surface whitespace-pre-line leading-relaxed">
-              {selectedItem.content || 'Không có nội dung chi tiết.'}
-            </div>
+
           </div>
         )}
-      </Drawer>
+      </ReadingPane>
+          </div>
+        </div>
+      )}
 
       {/* Moderation Decision Modal (replaces window.prompt) */}
       <Modal
@@ -867,7 +989,7 @@ export const ContentModerationScreen = ({
             <button
               type="submit"
               form="moderation-decision-form"
-              disabled={decisionSubmitting}
+              disabled={decisionSubmitting || (!decisionState?.item.isUnlinkedRecipe && decisionState?.action !== 'approved' && !decisionReason.trim())}
               className={cn(
                 'h-9 px-4 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50',
                 decisionState?.action === 'rejected'
@@ -887,7 +1009,12 @@ export const ContentModerationScreen = ({
             </div>
           )}
           {!decisionState?.item?.isUnlinkedRecipe && (
-          <div className="space-y-1.5">
+          <div className="space-y-3">
+            <p className="text-sm text-on-surface-variant">
+              {decisionState?.action === 'approved' ? 'Bài viết sẽ hiển thị công khai trên cộng đồng.'
+                : decisionState?.action === 'revision' ? 'Tác giả sẽ nhận yêu cầu sửa. Bài vẫn ở hàng chờ.'
+                : 'Bài sẽ bị gỡ. Tác giả sẽ nhận được lý do từ chối.'}
+            </p>
             <label htmlFor="decision-note" className="block text-xs font-semibold text-on-surface">
               {decisionState?.action === 'approved'
                 ? 'Ghi chú kiểm duyệt (tùy chọn)'
@@ -901,7 +1028,7 @@ export const ContentModerationScreen = ({
               required={decisionState?.action !== 'approved'}
               value={decisionReason}
               onChange={(e) => setDecisionReason(e.target.value)}
-              placeholder="Nhập lý do hoặc ghi chú gửi tác giả..."
+              placeholder={decisionState?.action === 'revision' ? 'Nêu rõ chi tiết cần sửa và cách bổ sung…' : 'Ghi chú cho tác giả…'}
               className="w-full p-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-xs sm:text-sm text-on-surface focus:outline-none focus:border-primary"
             />
           </div>
