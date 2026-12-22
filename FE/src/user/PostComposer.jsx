@@ -196,13 +196,35 @@ export function CreatePost({ go, user, video = false, editPost = null, close, to
       const fallbackTitle =
         content.split("\n")[0].replace(/^#+\s*/, "").slice(0, 200) ||
         (postType === "video" ? "Video chia sẻ" : "Ảnh chia sẻ");
-      const response = await request(editPost ? `/community/posts/${editPost.id}` : "/community/posts", {
-        postType,
-        content: content || null,
-        mediaUrl,
-        title: explicitTitle || (editPost && editPost.content?.trim().split("\n")[0]?.slice(0, 200) !== editPost.title ? editPost.title : fallbackTitle),
-        recipeId: recipeNumber(draft.recipeId),
-      }, editPost ? "PUT" : "POST");
+      const isRecipeMode = !editPost && mode === "recipe";
+      let response;
+      if (isRecipeMode) {
+        const [catsRes, ingsRes] = await Promise.all([
+          request("/categories?type=recipe").catch(() => []),
+          request("/ingredients?pageSize=1").catch(() => []),
+        ]);
+        const catList = Array.isArray(catsRes) ? catsRes : catsRes?.items || [];
+        const ingList = Array.isArray(ingsRes) ? ingsRes : ingsRes?.items || [];
+        const defaultCategoryId = catList[0]?.id || 1;
+        const defaultIngredients = ingList[0]?.id ? [{ ingredientId: ingList[0].id, quantityG: 100 }] : [];
+        response = await request("/recipes", {
+          title: explicitTitle || fallbackTitle,
+          instructions: content || "Đang cập nhật hướng dẫn.",
+          imageUrl: mediaUrl || null,
+          servings: 1,
+          categoryId: defaultCategoryId,
+          status: "pending_verification",
+          ingredients: defaultIngredients,
+        }, "POST");
+      } else {
+        response = await request(editPost ? `/community/posts/${editPost.id}` : "/community/posts", {
+          postType,
+          content: content || null,
+          mediaUrl,
+          title: explicitTitle || (editPost && editPost.content?.trim().split("\n")[0]?.slice(0, 200) !== editPost.title ? editPost.title : fallbackTitle),
+          recipeId: recipeNumber(draft.recipeId),
+        }, editPost ? "PUT" : "POST");
+      }
       if (!response?.id) throw new Error("Kiểm tra Bài của tôi trước khi gửi lại.");
       setResult(response);
       try { if (!editPost) sessionStorage.removeItem(key); } catch { /* Optional draft persistence. */ }
@@ -225,7 +247,11 @@ export function CreatePost({ go, user, video = false, editPost = null, close, to
       {upload.current?.media.durable === false && <Notice>Tệp chỉ được lưu tạm thời. Hãy giữ lại bản gốc trên thiết bị.</Notice>}
       <div className="vp-actions">
         <Button onClick={() => { close?.(true); go("user-posts"); }}>Bài của tôi</Button>
-        <Button secondary onClick={() => { close?.(true); go("post-detail", result.id); }}>Xem bài</Button>
+        {mode === "recipe" ? (
+          <Button secondary onClick={() => { close?.(true); go("recipes"); }}>Xem kho công thức</Button>
+        ) : (
+          <Button secondary onClick={() => { close?.(true); go("post-detail", result.id); }}>Xem bài</Button>
+        )}
       </div>
     </div>;
     return close ? <Dialog className="vp-community-dialog vp-social-dialog" title="Đã gửi bài" close={() => close(true)}>{confirmation}</Dialog>
