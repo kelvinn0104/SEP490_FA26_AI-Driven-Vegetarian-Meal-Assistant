@@ -1,6 +1,7 @@
+import { useChatVoice } from "./useChatVoice";
 import { displayMessage } from "../api/feedback.js";
 import { useState, useEffect, useRef, useCallback } from "react";
-import { ArrowDown, ArrowRight, Send, History, Plus, Copy, Check, Camera, X, BookOpen, Bookmark, CalendarDays, CookingPot, HeartPulse, CirclePlay, ExternalLink } from "lucide-react";
+import { Mic, CircleStop, Volume2, ArrowDown, ArrowRight, Send, History, Plus, Copy, Check, Camera, X, BookOpen, Bookmark, CalendarDays, CookingPot, HeartPulse, CirclePlay, ExternalLink } from "lucide-react";
 import { VideoRecipeCard, videoAt } from "./VideoRecipeCard";
 import { ChatSteps, ChatStepsLog, usePacedSteps } from "./ChatSteps";
 import { sendChatMessage } from "./chatStream";
@@ -46,9 +47,10 @@ const markdownComponents = {
   ),
 };
 
-function Answer({ content, steps, elapsedMs, citations, videoRecipe, open, go }) {
+function Answer({ voice, messageId, content, steps, elapsedMs, citations, videoRecipe, open, go }) {
   const [copyState, setCopyState] = useState("");
   const sources = Array.isArray(citations) ? citations.filter((source) => source?.title) : [];
+  const playing = voice.reading === messageId;
   const body = sources.length ? content.split("\n\n**Nguồn tham khảo:**\n", 1)[0] : content;
   // Tóm tắt video: hiện thẻ công thức (nguyên liệu + các bước, xem video ngay trong chat) thay cho bảng Markdown.
   const videoCard = videoRecipe?.status === "ready";
@@ -104,6 +106,15 @@ function Answer({ content, steps, elapsedMs, citations, videoRecipe, open, go })
         })}</ul>
       </div>}
       <div className="vp-answer-tools">
+        {voice.read && (body || videoCard) && <button type="button" className="vp-text-button"
+          aria-label={playing ? "Dừng đọc" : "Đọc câu trả lời"} disabled={voice.listening}
+          onClick={() => voice.read(messageId, videoCard ? [videoRecipe.title, videoRecipe.summary,
+            videoRecipe.vegetarianNote, ...(videoRecipe.allergyWarnings || []),
+            ...(videoRecipe.ingredients || []).map(item => [item.name, item.amount, item.substitute].filter(Boolean).join(" ")),
+            ...(videoRecipe.steps || []).map(step => step.text)].filter(Boolean).join(". ") : body)}>
+          {playing ? <CircleStop size={17} /> : <Volume2 size={17} />}
+          {playing ? "Dừng đọc" : "Nghe"}
+        </button>}
         <button
           type="button"
           className="vp-text-button"
@@ -209,6 +220,7 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
   const [planId, setPlanId] = useState(initialPlanId);
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState(initialPrompt);
+  const voice = useChatVoice(session, setText);
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -325,7 +337,7 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
   };
   const send = async (e) => {
     e.preventDefault();
-    if ((!text.trim() && !photo) || lock.current) return;
+    if (voice.listening || (!text.trim() && !photo) || lock.current) return;
     lock.current = true;
     resumeFollowing();
     setBusy("send");
@@ -457,9 +469,9 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
   const hasProfileSource = lastSources.some((source) => source?.type === "profile" && source.id > 0);
   let followups = ["Thực đơn hôm nay có món gì?"];
   if (recipeSourceCount)
-    followups = recipeSourceCount === 1 ? ["Món này nấu thế nào?", "Chọn món ngẫu nhiên khác"] : ["Cách nấu món thứ 1", "Cách nấu món thứ 2"];
+    followups = recipeSourceCount === 1 ? ["Món này nấu thế nào?", "Gợi ý món khác"] : ["Món đầu tiên nấu thế nào?", "Món thứ hai nấu thế nào?"];
   if (lastSources.some((source) => source?.type === "plan" && source.id > 0))
-    followups = recipeSourceCount ? ["Cách nấu món thứ 1", "Còn ngày mai?"] : ["Còn bữa trưa?", "Còn ngày mai?"];
+    followups = recipeSourceCount ? ["Món đầu tiên nấu thế nào?", "Còn ngày mai?"] : ["Còn bữa trưa?", "Còn ngày mai?"];
   if (hasProfileSource)
     followups = ["Tôi đã khai dị ứng gì?", "Mục tiêu dinh dưỡng của tôi là gì?"];
   return (
@@ -476,7 +488,7 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
           </button>
           <Button
             secondary
-            disabled={!!busy}
+            disabled={voice.listening || !!busy}
             aria-label="Cuộc trò chuyện mới"
             onClick={() => {
               resumeFollowing();
@@ -589,7 +601,7 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
                         )}
                       </>
                     ) : (
-                      <Answer
+                      <Answer voice={voice} messageId={m.id ?? i}
                         content={m.content}
                         steps={m.steps}
                         elapsedMs={m.elapsedMs}
@@ -637,7 +649,7 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
               <Plus size={16} aria-hidden="true" /> {planId ? "Hỏi thực đơn khác" : "Hỏi về thực đơn"}
             </button>
           </div>
-          {!busy &&
+          {!busy && !awayFromLatest && !voice.listening &&
             !error &&
             !text &&
             messages.at(-1)?.sender !== "user" &&
@@ -679,6 +691,9 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
               </button>
             </div>
           )}
+          {(voice.error || voice.listening) && <span role="status" className="vp-voice-status">
+            {voice.error || "Đang nghe…"}
+          </span>}
           <form className="vp-chat-form" onSubmit={send}>
             <button
               type="button"
@@ -723,11 +738,16 @@ export function Chat({ open, go, initialPlanId = null, initialPrompt = "", initi
               maxLength={2000}
               rows={1}
               required={!photo}
-              readOnly={busy === "send"}
+              readOnly={voice.listening || busy === "send"}
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => { voice.clear(); setText(e.target.value); }}
             />
-            <Button disabled={busy || (!text.trim() && !photo)} aria-label="Gửi tin nhắn">
+            {voice.dictate && <button type="button" className="vp-icon" disabled={!!busy || (!voice.listening && text.length >= 2000)}
+              aria-label={voice.listening ? "Dừng nghe" : "Nhập bằng giọng nói"}
+              title={voice.listening ? "Dừng nghe" : "Nhập bằng giọng nói"} onClick={voice.dictate}>
+              {voice.listening ? <CircleStop size={20} /> : <Mic size={20} />}
+            </button>}
+            <Button disabled={voice.listening || busy || (!text.trim() && !photo)} aria-label="Gửi tin nhắn">
               <Send size={19} />
             </Button>
           </form>

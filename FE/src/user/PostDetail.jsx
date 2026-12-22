@@ -1,6 +1,5 @@
 import { useState, useRef, useEffect } from "react";
 import {
-  ArrowDown,
   ArrowLeft,
   Heart,
   MessageCircle,
@@ -12,7 +11,6 @@ import {
   ArrowRight,
   PenLine,
   MoreHorizontal,
-  Sparkles,
 } from "lucide-react";
 import { Button, State, Notice, useResource } from "./ui";
 import { request } from "./api";
@@ -90,6 +88,7 @@ export function PostDetail({ id, go, user, flash, video }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [dialog, setDialog] = useState(null);
+  const [expandedPost, setExpandedPost] = useState(null);
   const [showLink, setShowLink] = useState(false);
   const lock = useRef(false);
   const published = post?.status === "published";
@@ -216,23 +215,6 @@ export function PostDetail({ id, go, user, flash, video }) {
                 {post.title}
               </h1>
 
-              {hasReadyRecipe && isLongPost && (
-                <a
-                  className="vp-jump-recipe"
-                  href="#post-recipe"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    document.getElementById("post-recipe")?.scrollIntoView({ behavior: "smooth" });
-                  }}
-                >
-                  <Sparkles size={15} aria-hidden="true" />
-                  <span>
-                    Xem nhanh công thức: <strong>{post.communityRecipe.title || post.title}</strong>
-                  </span>
-                  <ArrowDown size={15} aria-hidden="true" />
-                </a>
-              )}
-
               {!published && (
                 <Notice>
                   {post.moderation?.decision === "rejected"
@@ -252,8 +234,17 @@ export function PostDetail({ id, go, user, flash, video }) {
                 </Notice>
               )}
 
-              <PostBody content={post.content} title={post.title} />
               <PostMedia key={post.mediaUrl} post={post} />
+              {hasReadyRecipe && isLongPost ? (
+                <>
+                  {expandedPost === post.id ? <PostBody content={post.content} title={post.title} />
+                    : <p className="vp-post-excerpt">{post.content.trim()}</p>}
+                  <button className="vp-text-button" type="button" aria-expanded={expandedPost === post.id}
+                    onClick={() => setExpandedPost(expandedPost === post.id ? null : post.id)}>
+                    {expandedPost === post.id ? "Thu gọn" : "Xem toàn bộ bài viết"}
+                  </button>
+                </>
+              ) : <PostBody content={post.content} title={post.title} />}
 
               {post.videoSummary && (
                 <details className="vp-video-summary">

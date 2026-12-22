@@ -2396,9 +2396,19 @@
   min-height: 44px;
   border: 1px solid var(--line);
   border-radius: 99px;
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 66%, transparent);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
+}
+.vp-voice-status {
+  color: var(--muted);
+  font-size: 14px;
+  padding: 6px 0;
+}
+.vp-chat .vp-chat-form textarea { min-width: 0; flex: 1; }
+.vp-chat .vp-chat-form .vp-icon { flex: none; }
+@media (max-width: 420px) {
+  .vp-chat .vp-chat-form { gap: 3px; padding: 5px; }
 }
 .vp-answer-tools {
   display: flex;
@@ -3221,4 +3231,15 @@
 }
 @media (max-width: 380px) {
   .vp-quick-meals { display: none; }
+}
+
+.vp-post-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  line-height: 1.6;
+  margin: 12px 0 4px;
 }

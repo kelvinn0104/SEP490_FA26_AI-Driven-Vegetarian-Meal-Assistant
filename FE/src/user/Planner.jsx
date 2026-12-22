@@ -162,7 +162,7 @@ function DayOverview({ day }) {
         ) : (
           <p>Phân bổ năng lượng sẽ hiện khi có đủ dữ liệu từng bữa.</p>
         )}
-        <small>Dinh dưỡng dự kiến từ món trong thực đơn.</small>
+        <small>Tính theo các món đã lên lịch.</small>
       </div>
     </section>
   );
@@ -259,7 +259,7 @@ function PlanItemDialog({ plan, date, meal, busy, error, close, swap, askAbout, 
           {matches.map((item) => (
             <button type="button" key={item.numericId} aria-pressed={recipe?.numericId === item.numericId}
               onClick={() => setRecipe(item)}>
-              <strong>{item.title}</strong><small>{amount(item.kcalPerServing)} kcal / người</small>
+              <strong>{item.title}</strong><small>{amount(item.kcalPerServing)} kcal</small>
             </button>
           ))}
         </div>
@@ -288,7 +288,7 @@ function PlanItemDialog({ plan, date, meal, busy, error, close, swap, askAbout, 
                   {mainMeals.map((key) => <option key={key} value={key}>{mealLabels[key]}</option>)}
                 </select>
               </label>
-              <small>Thực đơn dành cho 1 người. Hệ thống tự điều chỉnh lượng ăn theo mục tiêu năng lượng.</small>
+              <small>Lượng ăn được tính theo mục tiêu năng lượng trong hồ sơ.</small>
             </div>
             {meal ? <details>
               <summary>Đổi ngày hoặc món</summary>
@@ -542,7 +542,7 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
           )
         )
           throw new Error(
-            "Máy chủ trả về món thử nghiệm. Chưa thể sử dụng thực đơn này.",
+            "Có món chưa sẵn sàng trong kho. Hãy tạo lại thực đơn.",
           );
         showNewPlan.current = true;
         rememberPlan(next);
@@ -774,7 +774,7 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
                 </label>
               </div>}
               <div className="vp-plan-form-actions">
-                <p>Veggie lập thực đơn cho 1 người. Bạn có thể đổi món trong bản nháp.</p>
+                <p>Bạn có thể đổi món trong bản nháp.</p>
                 <Button disabled={!!busy}>
                   {busy?.kind === "profile"
                     ? "Đang kiểm tra hồ sơ…"
@@ -821,7 +821,7 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
                     {formatPlanDate(plan.startDate)}
                     {plan.startDate !== plan.endDate && ` – ${formatPlanDate(plan.endDate)}`}
                   </h2>
-                  {isDraft && !pastPlan && <p>Thực đơn cho 1 người. Bạn có thể đổi món trước khi áp dụng.</p>}
+                  {isDraft && !pastPlan && <p>Bạn có thể đổi món trước khi áp dụng.</p>}
                   {isActive && plan.startDate > today && <p>Chuẩn bị nguyên liệu trước ngày bắt đầu.</p>}
                 </div>
                 <div className="vp-actions">
@@ -979,7 +979,6 @@ export function Planner({ go, flash, history, create, hasProfile, scanId, initia
                               go("article-detail", meal.recipeId, { planId: plan.id, date: day.date, scale: meal.servings ?? 1 });
                             }}>{meal.recipeTitle}</a></h4>
                             <div className="vp-plan-meal-values">
-                              <span>1 người</span>
                               {meal.nutrition?.kcal != null && <span>{amount(meal.nutrition.kcal)} kcal</span>}
                             </div>
                             {facts && <div className="vp-plan-recipe-facts">
