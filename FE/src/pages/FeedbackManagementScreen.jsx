@@ -59,8 +59,12 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
   const [error, setError] = useState('');
   const [toast, setToast] = useState(null);
 
-  const [activeTab, setActiveTab] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [activeTab, setActiveTab] = useState(() =>
+    new URLSearchParams(window.location.search).get('filter') === 'open' ? 'reports' : 'all'
+  );
+  const [statusFilter, setStatusFilter] = useState(() =>
+    new URLSearchParams(window.location.search).get('filter') === 'open' ? 'open' : 'all'
+  );
   const [searchQuery, setSearchQuery] = useState('');
 
   const [selectedItem, setSelectedItem] = useState(null);
@@ -456,6 +460,19 @@ export const FeedbackManagementScreen = ({ readOnly = false }) => {
                 <span className="text-on-surface-variant">Đối tượng: </span>
                 <b>{selectedItem.targetTitle}</b>
               </div>
+
+              {selectedItem.feedbackType === 'report' && (
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <span className="font-mono text-[11px] px-2 py-0.5 rounded-md bg-surface border border-outline-variant text-on-surface">
+                    {selectedItem.reportCount ?? 1} lượt báo cáo
+                  </span>
+                  {selectedItem.reporterAgeDays != null && (
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded-md bg-surface border border-outline-variant text-on-surface-variant">
+                      Tuổi TK: {selectedItem.reporterAgeDays} ngày
+                    </span>
+                  )}
+                </div>
+              )}
 
               {selectedItem.feedbackType === 'ai_feedback' && selectedItem.rating != null && (
                 <div className="flex items-center gap-2 text-xs font-semibold text-tertiary">
