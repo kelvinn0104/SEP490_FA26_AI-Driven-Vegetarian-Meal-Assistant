@@ -615,7 +615,7 @@ public class RecipeService : IRecipeService
             Author = r.Creator?.DisplayName ?? "VeggieAI Chef",
             Category = r.Category?.Name ?? "Món chay",
             CategoryId = r.CategoryId,
-            PublishedAt = r.CreatedAt.ToString("yyyy-MM-dd HH:mm"),
+            PublishedAt = r.CreatedAt.AddHours(7).ToString("yyyy-MM-dd HH:mm"),
             Views = r.ViewCount,
             Status = r.Status,
             ImageUrl = r.ImageUrl,

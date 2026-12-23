@@ -90,7 +90,7 @@ function formatNotifTime(value) {
   if (!value) return '';
   const raw = String(value).trim();
   const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(raw)
-    ? raw.replace(' ', 'T') + 'Z'
+    ? raw.replace(' ', 'T') + '+07:00'
     : raw;
   const date = new Date(normalized);
   if (Number.isNaN(date.getTime())) return raw;

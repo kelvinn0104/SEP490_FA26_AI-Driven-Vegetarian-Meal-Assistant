@@ -698,7 +698,9 @@ public class AuthService : IAuthService
             Role = normalizedRole,
             RoleDisplayName = RoleConstants.GetDisplayName(normalizedRole),
             Status = user.Status,
-            JoinedDate = user.CreatedAt.ToString("yyyy-MM-dd"),
+            JoinedDate = (user.CreatedAt.Kind == DateTimeKind.Local ? user.CreatedAt.ToUniversalTime() : user.CreatedAt)
+                .AddHours(7)
+                .ToString("yyyy-MM-dd"),
             RecipesCount = user.CreatedRecipes?.Count ?? 0,
             AiQueriesCount = aiQueriesCount ?? 0,
             Bio = $"Thành viên {RoleConstants.GetDisplayName(normalizedRole)} hệ thống VeggieAI.",
