@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { DialogLayer } from '../admin/AdminPrimitives';
 import { NAV_ICONS, staffSections } from '../layout/Sidebar';
 import { staffSearch } from '../../utils/staffInput';
+import { normalizeModerationItem } from '../../utils/adminHelpers';
 
 export function SearchModal({ isOpen, ...props }) {
   return isOpen ? <StaffSearch {...props} /> : null;
@@ -21,7 +22,12 @@ function StaffSearch({ onClose, onNavigate }) {
   const match = staffSearch(query);
   const searching = Boolean(query.trim());
   const sources = {
-    'content-moderation': moderationApi.getPending,
+    'content-moderation': () =>
+      moderationApi.getPending().then((rows) =>
+        (Array.isArray(rows) ? rows : [])
+          .map(normalizeModerationItem)
+          .filter((item) => !item.isUnlinkedRecipe)
+      ),
     'recipe-management': recipesApi.getRecipes,
     'ingredient-management': ingredientsApi.getIngredients,
     'category-management': () => categoriesApi.getCategories('recipe'),

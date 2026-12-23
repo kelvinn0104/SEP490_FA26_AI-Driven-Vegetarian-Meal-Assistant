@@ -59,33 +59,6 @@ public class ModerationService : IModerationService
             };
         }).ToList();
 
-        if (normalizedType is "all" or "recipe")
-        {
-            var unlinkedRecipes = await _unitOfWork.Moderation.GetPendingStandaloneRecipesAsync();
-
-            foreach (var r in unlinkedRecipes)
-            {
-                result.Add(new ModerationItemDto
-                {
-                    Id = $"r{r.Id}",
-                    Title = r.Title,
-                    Author = r.Creator?.DisplayName ?? "Người dùng",
-                    AuthorAvatar = $"https://ui-avatars.com/api/?name={Uri.EscapeDataString(r.Creator?.DisplayName ?? "User")}&background=006948&color=ffffff",
-                    Category = r.Category?.Name ?? "Công thức món chay",
-                    SubmittedAt = r.CreatedAt.ToString("yyyy-MM-dd HH:mm"),
-                    Type = "recipe",
-                    Status = "pending",
-                    HasRecipeNutrition = r.KcalPerServing > 0,
-                    Calories = (int)Math.Round(r.KcalPerServing),
-                    Protein = $"{r.ProteinG}g",
-                    Carbs = $"{r.CarbG}g",
-                    Fat = $"{r.FatG}g",
-                    Content = r.Instructions,
-                    MediaUrl = r.ImageUrl
-                });
-            }
-        }
-
         return result.OrderByDescending(item => item.SubmittedAt, StringComparer.Ordinal).ToList();
     }
 
