@@ -44,7 +44,7 @@ public class ModerationService : IModerationService
                 Author = p.User?.DisplayName ?? "Tác giả",
                 AuthorAvatar = $"https://ui-avatars.com/api/?name={Uri.EscapeDataString(p.User?.DisplayName ?? "Author")}&background=006948&color=ffffff",
                 Category = p.Recipe?.Category?.Name ?? (p.PostType == "video" ? "Video Thực dưỡng" : "Blog Chia sẻ"),
-                SubmittedAt = p.CreatedAt.AddHours(7).ToString("yyyy-MM-dd HH:mm"),
+                SubmittedAt = p.CreatedAt.ToString("yyyy-MM-dd HH:mm"),
                 Type = p.PostType,
                 Status = p.Status,
                 AiScore = log?.AiConfidence is { } confidence ? (int)(confidence * 100) : 0,
@@ -58,6 +58,33 @@ public class ModerationService : IModerationService
                 MediaUrl = p.MediaUrl
             };
         }).ToList();
+
+        if (normalizedType is "all" or "recipe")
+        {
+            var unlinkedRecipes = await _unitOfWork.Moderation.GetPendingStandaloneRecipesAsync();
+
+            foreach (var r in unlinkedRecipes)
+            {
+                result.Add(new ModerationItemDto
+                {
+                    Id = $"r{r.Id}",
+                    Title = r.Title,
+                    Author = r.Creator?.DisplayName ?? "Người dùng",
+                    AuthorAvatar = $"https://ui-avatars.com/api/?name={Uri.EscapeDataString(r.Creator?.DisplayName ?? "User")}&background=006948&color=ffffff",
+                    Category = r.Category?.Name ?? "Công thức món chay",
+                    SubmittedAt = r.CreatedAt.ToString("yyyy-MM-dd HH:mm"),
+                    Type = "recipe",
+                    Status = "pending",
+                    HasRecipeNutrition = r.KcalPerServing > 0,
+                    Calories = (int)Math.Round(r.KcalPerServing),
+                    Protein = $"{r.ProteinG}g",
+                    Carbs = $"{r.CarbG}g",
+                    Fat = $"{r.FatG}g",
+                    Content = r.Instructions,
+                    MediaUrl = r.ImageUrl
+                });
+            }
+        }
 
         return result.OrderByDescending(item => item.SubmittedAt, StringComparer.Ordinal).ToList();
     }
@@ -86,13 +113,13 @@ public class ModerationService : IModerationService
                 Author = p.User?.DisplayName ?? "Người dùng",
                 AuthorAvatar = $"https://ui-avatars.com/api/?name={Uri.EscapeDataString(p.User?.DisplayName ?? "User")}&background=006948&color=ffffff",
                 Category = p.Recipe?.Category?.Name ?? (p.PostType == "video" ? "Video Thực dưỡng" : "Bài viết Cộng đồng"),
-                SubmittedAt = p.CreatedAt.AddHours(7).ToString("yyyy-MM-dd HH:mm"),
+                SubmittedAt = p.CreatedAt.ToString("yyyy-MM-dd HH:mm"),
                 Type = p.PostType,
                 Status = p.Status,
                 Decision = l.Decision,
                 FlagReason = l.Reason,
                 ReviewedBy = l.Reviewer?.DisplayName ?? "Điều phối viên (Mod)",
-                ReviewedAt = l.ReviewedAt.AddHours(7).ToString("yyyy-MM-dd HH:mm"),
+                ReviewedAt = l.ReviewedAt.ToString("yyyy-MM-dd HH:mm"),
                 HasRecipeNutrition = p.Recipe?.KcalPerServing > 0,
                 Calories = (int)Math.Round(p.Recipe?.KcalPerServing ?? 0),
                 Protein = p.Recipe != null ? $"{p.Recipe.ProteinG}g" : "",
@@ -168,7 +195,15 @@ public class ModerationService : IModerationService
         var total = await q.CountAsync(ct);
         var all = await q.Select(r => new
         {
-            r.Id, r.TargetType, r.TargetId, r.Category, r.Reason, r.Status, r.CreatedAt, r.HandledAt, r.ReporterId,
+            r.Id,
+            r.TargetType,
+            r.TargetId,
+            r.Category,
+            r.Reason,
+            r.Status,
+            r.CreatedAt,
+            r.HandledAt,
+            r.ReporterId,
             ReporterName = r.Reporter != null ? r.Reporter.DisplayName : "",
             ReporterCreatedAt = r.Reporter != null ? r.Reporter.CreatedAt : DateTime.UtcNow,
         }).ToListAsync(ct);
@@ -427,7 +462,7 @@ public class AiService : IAiService
                     FailedCalls = total - ok,
                     AvgLatencyMs = avgLat,
                     TotalTokens = tokens,
-                    LastUsedAt = last.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss"),
+                    LastUsedAt = last.ToString("yyyy-MM-dd HH:mm:ss"),
                 };
             })
             .OrderByDescending(m => m.TotalCalls)
@@ -449,7 +484,7 @@ public class AiService : IAiService
                     FailedCalls = 0,
                     AvgLatencyMs = 0,
                     TotalTokens = 0,
-                    LastUsedAt = modLast.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss"),
+                    LastUsedAt = modLast.ToString("yyyy-MM-dd HH:mm:ss"),
                 });
             }
         }
@@ -496,8 +531,8 @@ public class AiService : IAiService
             return (CreatedAtUtc: l.CreatedAt, Dto: new AiTelemetryLogDto
             {
                 Id = $"log-{l.Id}",
-                Timestamp = l.CreatedAt.AddHours(7).ToString("HH:mm:ss"),
-                CreatedAt = l.CreatedAt.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss"),
+                Timestamp = l.CreatedAt.ToLocalTime().ToString("HH:mm:ss"),
+                CreatedAt = l.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
                 Tag = feature.ToUpperInvariant(),
                 Feature = feature,
                 FeatureLabel = label,
@@ -531,8 +566,8 @@ public class AiService : IAiService
                 items.Add((c.CreatedAt, new AiTelemetryLogDto
                 {
                     Id = $"chat-{c.Id}",
-                    Timestamp = c.CreatedAt.AddHours(7).ToString("HH:mm:ss"),
-                    CreatedAt = c.CreatedAt.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss"),
+                    Timestamp = c.CreatedAt.ToLocalTime().ToString("HH:mm:ss"),
+                    CreatedAt = c.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
                     Tag = "CHATBOT",
                     Feature = "chatbot",
                     FeatureLabel = GetFeatureLabel("chatbot"),
@@ -560,8 +595,8 @@ public class AiService : IAiService
                 items.Add((s.CreatedAt, new AiTelemetryLogDto
                 {
                     Id = $"scan-{s.Id}",
-                    Timestamp = s.CreatedAt.AddHours(7).ToString("HH:mm:ss"),
-                    CreatedAt = s.CreatedAt.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss"),
+                    Timestamp = s.CreatedAt.ToLocalTime().ToString("HH:mm:ss"),
+                    CreatedAt = s.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
                     Tag = "VISION_SCAN",
                     Feature = "vision_scan",
                     FeatureLabel = GetFeatureLabel("vision_scan"),
@@ -590,8 +625,8 @@ public class AiService : IAiService
                 items.Add((p.CreatedAt, new AiTelemetryLogDto
                 {
                     Id = $"plan-{p.Id}",
-                    Timestamp = p.CreatedAt.AddHours(7).ToString("HH:mm:ss"),
-                    CreatedAt = p.CreatedAt.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss"),
+                    Timestamp = p.CreatedAt.ToLocalTime().ToString("HH:mm:ss"),
+                    CreatedAt = p.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
                     Tag = "MEAL_PLANNER",
                     Feature = "meal_planner",
                     FeatureLabel = GetFeatureLabel("meal_planner"),
@@ -619,8 +654,8 @@ public class AiService : IAiService
                 items.Add((v.UpdatedAt, new AiTelemetryLogDto
                 {
                     Id = $"video-{v.Id}",
-                    Timestamp = v.UpdatedAt.AddHours(7).ToString("HH:mm:ss"),
-                    CreatedAt = v.UpdatedAt.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss"),
+                    Timestamp = v.UpdatedAt.ToLocalTime().ToString("HH:mm:ss"),
+                    CreatedAt = v.UpdatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
                     Tag = "YOUTUBE_RECIPE",
                     Feature = "youtube_recipe",
                     FeatureLabel = GetFeatureLabel("youtube_recipe"),
@@ -1303,6 +1338,7 @@ public class RoleService : IRoleService
             role.Name = request.Name;
             role.Description = request.Description;
 
+            var requestedPermissions = request.Permissions.ToHashSet();
             var superAdminOnlyPerms = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "usr_role", "sys_log", "sys_ai"
@@ -1329,6 +1365,7 @@ public class RoleService : IRoleService
             {
                 Action = "Cập nhật vai trò",
                 Target = role.Name,
+                Details = $"Cập nhật phân quyền cho nhóm: {role.Name} ({request.Permissions.Count} quyền)",
                 Details = $"Cập nhật phân quyền cho nhóm: {role.Name} ({finalPermissions.Count} quyền)",
                 LogType = "role_management",
                 CreatedAt = DateTime.UtcNow
@@ -1342,6 +1379,7 @@ public class RoleService : IRoleService
                 Name = role.Name,
                 Description = role.Description ?? string.Empty,
                 UserCount = 0,
+                Permissions = request.Permissions,
                 Permissions = finalPermissions,
                 IsSystem = role.IsSystem,
                 Theme = role.Theme,
@@ -1557,7 +1595,7 @@ public class SystemLogService : ISystemLogService
             Target = log.Target,
             Details = log.Details,
             LogType = log.LogType,
-            CreatedAt = log.CreatedAt.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss"),
+            CreatedAt = log.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
             TimeAgo = "Vừa xong"
         };
     }
