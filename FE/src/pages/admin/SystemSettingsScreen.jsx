@@ -1,3 +1,4 @@
+import { staffSearch } from '../../utils/staffInput';
 import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { Download, Loader2, Plus, Trash2 } from 'lucide-react';
 import { rules, settingValue } from './settingRules.js';
@@ -38,10 +39,10 @@ export const SystemSettingsScreen = () => {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
-  const query = searchQuery.trim().toLowerCase();
+  const match = staffSearch(searchQuery);
   const settings = allSettings.filter(item =>
-    [item.key, item.value, item.description, rules.get(item.key)?.label]
-      .some(field => field?.toLowerCase().includes(query)));
+    match(item.key, item.value, item.description, rules.get(item.key)?.label));
+  const limits = rules.get(formKey.trim());
   const hint = rules.get(formKey.trim())?.label;
   const sequence = useRef(0);
   const fetchSettings = useCallback(async () => {
@@ -390,11 +391,13 @@ export const SystemSettingsScreen = () => {
               type="text"
               maxLength={500}
               value={formValue}
+              inputMode={limits?.min == null ? 'text' : limits.max <= 1 ? 'decimal' : 'numeric'}
+              spellCheck={false}
               onChange={(e) => {
                 setFormValue(e.target.value);
                 if (fieldErrors.value) setFieldErrors((p) => ({ ...p, value: '' }));
               }}
-              placeholder="VD: false, 5, gemini-2.5-flash..."
+              placeholder={limits?.min == null ? 'Nhập giá trị cấu hình' : limits.min + ' – ' + limits.max}
               className="w-full h-9 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant font-mono text-xs text-on-surface focus:outline-none focus:border-primary"
             />
             {hint && <p className="text-xs text-on-surface-variant">{hint}</p>}

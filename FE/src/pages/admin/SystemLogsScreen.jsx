@@ -82,6 +82,10 @@ export const SystemLogsScreen = () => {
       });
       if (request !== requestSequence.current) return;
       const list = Array.isArray(data?.items) ? data.items : [];
+      if (!list.length && targetPage > 1 && data?.totalCount <= (targetPage - 1) * PAGE_SIZE) {
+        setPage(Math.max(1, Math.ceil(data.totalCount / PAGE_SIZE)));
+        return;
+      }
       setLogs(list);
       setTotalCount(data?.totalCount ?? list.length);
 
@@ -97,7 +101,11 @@ export const SystemLogsScreen = () => {
         setKnownExtraTypes((known) => [...new Set([...known, ...extras])]);
       }
     } catch (err) {
-      if (request === requestSequence.current) setError(err.message || 'Không thể tải nhật ký kiểm toán hệ thống.');
+      if (request === requestSequence.current) {
+        setLogs([]);
+        setTotalCount(0);
+        setError(err.message || 'Không thể tải nhật ký kiểm toán hệ thống.');
+      }
     } finally {
       if (request === requestSequence.current) setLoading(false);
     }
@@ -262,7 +270,7 @@ export const SystemLogsScreen = () => {
               className="h-9 px-3.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Xuất CSV</span>
+              <span>{totalCount > 500 ? 'Xuất 500 dòng mới nhất' : 'Xuất CSV'}</span>
             </button>
           </>
         }
@@ -298,8 +306,8 @@ export const SystemLogsScreen = () => {
         keyField="id"
         loading={loading}
         onRowClick={(log) => setSelectedLog(log)}
-        emptyTitle="Chưa có bản ghi nhật ký phù hợp"
-        emptyDescription="Thử đổi từ khóa hoặc loại nhật ký."
+        emptyTitle={error ? 'Chưa tải được nhật ký' : 'Chưa có bản ghi nhật ký phù hợp'}
+        emptyDescription={error ? '' : 'Thử đổi từ khóa hoặc loại nhật ký.'}
       />
 
       {totalCount > PAGE_SIZE && (

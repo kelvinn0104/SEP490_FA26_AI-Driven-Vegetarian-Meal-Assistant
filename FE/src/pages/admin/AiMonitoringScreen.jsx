@@ -1,3 +1,5 @@
+import { FeatureUsage } from '../../components/admin/AdminInsights';
+import { staffSearch } from '../../utils/staffInput';
 import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Activity,
@@ -17,6 +19,7 @@ import {
 } from '../../utils/adminHelpers';
 import {
   AdminPageHeader,
+  ConfirmDialog,
   ApiErrorBanner,
   DataTable,
   EmptyState,
@@ -50,12 +53,14 @@ export const AiMonitoringScreen = () => {
 
   // Macro Parser Sandbox
   const [recipeInput, setRecipeInput] = useState(
-    '200g đậu hũ non, 100g nấm bào ngư, 50g hạt điều'
+    ''
   );
   const [isCalculating, setIsCalculating] = useState(false);
   const [analysisOutput, setAnalysisOutput] = useState(null);
   const [analysisError, setAnalysisError] = useState('');
 
+  const [pendingStatus, setPendingStatus] = useState(null);
+  const [statusError, setStatusError] = useState('');
   const refreshId = useRef(0);
   const fetchAiData = useCallback(async ({ silent = false } = {}) => {
     const id = ++refreshId.current;
@@ -83,7 +88,7 @@ export const AiMonitoringScreen = () => {
     } catch (err) {
       setError(err.message || 'Lỗi tải dữ liệu giám sát AI.');
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && id === refreshId.current) setLoading(false);
     }
   }, []);
 
@@ -92,12 +97,12 @@ export const AiMonitoringScreen = () => {
   }, [fetchAiData]);
 
   useEffect(() => {
-    if (!autoRefresh) return;
+    if (!autoRefresh || pendingStatus) return;
     const timer = setInterval(() => {
       if (!document.hidden && !loading && !updatingModelId && !refreshingLogs) fetchAiData({ silent: true });
     }, 10000);
     return () => clearInterval(timer);
-  }, [autoRefresh, fetchAiData, loading, updatingModelId, refreshingLogs]);
+  }, [autoRefresh, fetchAiData, loading, updatingModelId, refreshingLogs, pendingStatus]);
 
   const handleRefreshTelemetry = async () => {
     try {
@@ -116,14 +121,17 @@ export const AiMonitoringScreen = () => {
       if (!isSuperAdmin) return;
       try {
         setUpdatingModelId(modelId);
-        setError('');
+        setStatusError('');
         const updated = await aiApi.updateModelStatus(modelId, newStatus);
         if (updated) {
           setModels((prev) => prev.map((m) => (m.id === modelId ? updated : m)));
-          setToast(`Đã cập nhật trạng thái mô hình "${updated.name}" sang ${updated.status}.`);
+          setToast(`Đã cập nhật trạng thái mô hình "${updated.name}".`);
+          setPendingStatus(null);
+        } else {
+          setStatusError('Không tìm thấy mô hình. Hãy tải lại danh sách.');
         }
-      } catch (err) {
-        setError(err.message || 'Cập nhật trạng thái mô hình AI thất bại.');
+      } catch {
+        setStatusError('Chưa cập nhật được trạng thái. Vui lòng thử lại.');
       } finally {
         setUpdatingModelId(null);
       }
@@ -167,7 +175,7 @@ export const AiMonitoringScreen = () => {
   );
 
   const filteredLogs = useMemo(() => {
-    const q = logSearch.trim().toLowerCase();
+    const match = staffSearch(logSearch);
     return logs.filter((l) => {
       if (filterType !== 'all' && String(l.type || '').toLowerCase() !== filterType) {
         return false;
@@ -175,11 +183,7 @@ export const AiMonitoringScreen = () => {
       if (filterTag !== 'ALL' && l.tag !== filterTag) {
         return false;
       }
-      if (q) {
-        const hay = [l.tag, l.featureLabel, l.userName, l.userEmail, l.modelName, l.querySummary, l.message, l.timestamp].filter(Boolean).join(' ').toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
+      return match(l.id, l.tag, l.featureLabel, l.userName, l.userEmail, l.modelName, l.querySummary, l.message, l.timestamp);
     });
   }, [logs, filterType, filterTag, logSearch]);
 
@@ -255,7 +259,10 @@ export const AiMonitoringScreen = () => {
             value={m.status}
             disabled={updatingModelId === m.id}
             aria-label={`Trạng thái mô hình ${m.name}`}
-            onChange={(e) => handleStatusChange(m.id, e.target.value)}
+            onChange={e => {
+              setStatusError('');
+              setPendingStatus({ id: m.id, name: m.name, status: e.target.value, label: e.target.selectedOptions[0].text });
+            }}
             className="h-8 px-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant text-xs font-semibold text-on-surface cursor-pointer focus:outline-none focus:border-primary disabled:opacity-50"
           >
             <option value="active">Hoạt động</option>
@@ -267,7 +274,7 @@ export const AiMonitoringScreen = () => {
     }
 
     return cols;
-  }, [isSuperAdmin, updatingModelId, handleStatusChange]);
+  }, [isSuperAdmin, updatingModelId]);
 
   return (
     <div className="space-y-6">
@@ -296,6 +303,16 @@ export const AiMonitoringScreen = () => {
       />
 
       <ToastBanner message={toast} onClose={() => setToast('')} />
+      <ConfirmDialog
+        isOpen={Boolean(pendingStatus)}
+        title="Đổi trạng thái mô hình"
+        description={`Đặt ${pendingStatus?.name} thành “${pendingStatus?.label}”? Thao tác này chỉ cập nhật trạng thái quản lý của mô hình.`}
+        confirmLabel="Lưu trạng thái"
+        loading={updatingModelId != null}
+        onClose={() => updatingModelId == null && setPendingStatus(null)}
+        onConfirm={() => handleStatusChange(pendingStatus.id, pendingStatus.status)}
+        error={statusError}
+      />
       <ApiErrorBanner error={error} onDismiss={() => setError('')} onRetry={fetchAiData} />
 
       <section className="va-surface space-y-3 p-4 sm:p-5" aria-labelledby="ai-service-status">
@@ -323,17 +340,7 @@ export const AiMonitoringScreen = () => {
       </section>
 
       {summary?.modules?.length > 0 && (
-        <details className="va-surface p-4">
-          <summary className="cursor-pointer text-sm font-semibold">Lượt gọi theo tính năng</summary>
-          <ul className="mt-3 divide-y divide-outline-variant">
-            {summary.modules.map((module) => (
-              <li key={module.feature} className="flex justify-between gap-3 py-2 text-sm">
-                <span>{module.label}</span>
-                <span className="text-on-surface-variant tabular-nums">{formatVnNumber(module.totalCalls)} lượt</span>
-              </li>
-            ))}
-          </ul>
-        </details>
+        <FeatureUsage summary={summary} />
       )}
 
       {/* Registered AI Models Table */}
@@ -396,7 +403,7 @@ export const AiMonitoringScreen = () => {
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setFilterType(t.id)}
+                  aria-pressed={filterType === t.id} onClick={() => setFilterType(t.id)}
                   className={cn(
                     'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer',
                     filterType === t.id
@@ -416,7 +423,7 @@ export const AiMonitoringScreen = () => {
               />
               <input
                 type="text"
-                value={logSearch}
+                aria-label="Tìm trong nhật ký AI" value={logSearch}
                 onChange={(e) => setLogSearch(e.target.value)}
                 aria-label="Tìm trong lịch sử yêu cầu"
                 placeholder="Tìm theo tác vụ, nội dung hoặc thời gian"
@@ -441,7 +448,7 @@ export const AiMonitoringScreen = () => {
                 <button
                   key={tag}
                   type="button"
-                  onClick={() => setFilterTag(tag)}
+                  aria-pressed={filterTag === tag} onClick={() => setFilterTag(tag)}
                   className={cn(
                     'px-2 py-0.5 rounded-md border transition-colors cursor-pointer',
                     filterTag === tag

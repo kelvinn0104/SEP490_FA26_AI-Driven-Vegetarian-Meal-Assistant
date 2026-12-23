@@ -1,3 +1,4 @@
+import { staffSearch } from '../../utils/staffInput';
 import { useState, useEffect, useCallback } from 'react';
 import { Check, Lock, RefreshCw, ShieldCheck, UserCheck, Users } from 'lucide-react';
 import { rolesApi, normalizeRole } from '../../api';
@@ -29,6 +30,7 @@ export const RoleManagementScreen = () => {
 
   const [formName, setFormName] = useState('');
   const [formDesc, setFormDesc] = useState('');
+  const [permissionSearch, setPermissionSearch] = useState('');
   const [formPerms, setFormPerms] = useState(new Set());
 
   const fetchRolesData = useCallback(async () => {
@@ -53,6 +55,7 @@ export const RoleManagementScreen = () => {
   }, [fetchRolesData]);
 
   const handleOpenModal = (role) => {
+    setPermissionSearch('');
     setEditingRole(role);
     setFormName(role.name || '');
     setFormDesc(role.description || '');
@@ -76,9 +79,13 @@ export const RoleManagementScreen = () => {
     });
   };
 
+  const previous = new Set(editingRole?.permissions || []);
+  const changes = [...formPerms].filter(id => !previous.has(id)).length + [...previous].filter(id => !formPerms.has(id)).length;
+  const hasEdits = formName.trim() !== (editingRole?.name || '') ||
+    formDesc.trim() !== (editingRole?.description || '') || changes > 0;
   const handleSave = async (e) => {
     e?.preventDefault();
-    if (!editingRole || !isEditingMod) return;
+    if (!editingRole || !isEditingMod || saving || !hasEdits) return;
     if (!formName.trim()) {
       setModalError('Tên hiển thị vai trò không được để trống.');
       return;
@@ -122,8 +129,10 @@ export const RoleManagementScreen = () => {
     return 'bg-surface-container-low text-on-surface-variant border-outline-variant';
   };
 
+  const match = staffSearch(permissionSearch);
+  const visiblePermissions = permissionsList.filter(p => match(p.id, p.group, p.label));
   const permissionGroups = Array.from(
-    new Set(permissionsList.map((p) => p.group || 'Chung'))
+    new Set(visiblePermissions.map((p) => p.group || 'Chung'))
   );
 
   return (
@@ -249,7 +258,7 @@ export const RoleManagementScreen = () => {
 
       <Modal
         isOpen={isModalOpen && Boolean(editingRole)}
-        onClose={() => setIsModalOpen(false)}
+        onClose={() => !saving && setIsModalOpen(false)}
         title={editingRole?.name || 'Quyền vai trò'}
         subtitle={
           editingRole
@@ -270,7 +279,7 @@ export const RoleManagementScreen = () => {
               Đóng
             </button>
             {isEditingMod && (
-              <button type="submit" form="role-edit-form" disabled={saving}
+              <button type="submit" form="role-edit-form" disabled={saving || !hasEdits}
                 className="h-9 px-4 rounded-lg bg-primary text-on-primary text-sm font-medium disabled:opacity-50">
                 {saving ? 'Đang lưu…' : 'Lưu quyền'}
               </button>
@@ -336,6 +345,13 @@ export const RoleManagementScreen = () => {
                 )}
               </div>
 
+              <input type="search" className="w-full px-3" aria-label="Tìm quyền"
+                placeholder="Tìm tên, nhóm hoặc mã quyền" value={permissionSearch}
+                onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }}
+                onChange={e => setPermissionSearch(e.target.value)} />
+              <p role="status" className="text-xs text-on-surface-variant">
+                {visiblePermissions.length} quyền hiển thị{isEditingMod && ' · ' + formPerms.size + ' đã chọn · ' + changes + ' thay đổi'}
+              </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {permissionGroups.map((group) => (
                   <div
@@ -346,7 +362,7 @@ export const RoleManagementScreen = () => {
                       {group}
                     </h4>
                     <div className="space-y-1.5">
-                      {permissionsList
+                      {visiblePermissions
                         .filter((p) => (p.group || 'Chung') === group)
                         .map((perm) => {
                           const isChecked = isEditingSuperAdmin || formPerms.has(perm.id);
@@ -355,7 +371,7 @@ export const RoleManagementScreen = () => {
                             <button
                               key={perm.id}
                               type="button"
-                              disabled={isLocked}
+                              disabled={isLocked || saving}
                               aria-pressed={isChecked}
                               onClick={() => handleTogglePermission(perm.id)}
                               className={cn(

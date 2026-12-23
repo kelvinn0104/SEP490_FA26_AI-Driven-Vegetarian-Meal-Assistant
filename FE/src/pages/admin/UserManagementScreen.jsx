@@ -112,23 +112,20 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
     fetchUsers();
   }, [fetchUsers]);
 
-  const filteredUsers = useMemo(() => {
+  const scopedUsers = useMemo(() => {
     const match = staffSearch(searchQuery);
-    return users.filter((u) => {
-      const userRole = normalizeRole(u.role) || u.role;
-      if (isModManagement && userRole !== 'Mod') return false;
-      const matchesSearch =
-        match(u.id, u.name, u.email);
-      const matchesRole = roleFilter === 'all' || userRole === roleFilter;
-      const uStatus = String(u.status || '').toLowerCase();
-      const matchesStatus =
-        statusFilter === 'all' ||
-        (statusFilter === 'locked'
-          ? uStatus === 'locked' || uStatus === 'suspended'
-          : uStatus === statusFilter);
-      return matchesSearch && matchesRole && matchesStatus;
+    return users.filter(u => {
+      const role = normalizeRole(u.role) || u.role;
+      return (isModManagement ? role === 'Mod' : roleFilter === 'all' || role === roleFilter)
+        && match(u.id, u.name, u.email);
     });
-  }, [users, isModManagement, searchQuery, roleFilter, statusFilter]);
+  }, [users, isModManagement, searchQuery, roleFilter]);
+
+  const accountStatus = u => {
+    const status = String(u.status || '').toLowerCase();
+    return status === 'suspended' ? 'locked' : status;
+  };
+  const filteredUsers = statusFilter === 'all' ? scopedUsers : scopedUsers.filter(u => accountStatus(u) === statusFilter);
 
   const showSuccess = (message) => {
     setToast({ message, tone: 'success' });
@@ -266,11 +263,12 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
 
   useEffect(() => setPage(1), [searchQuery, roleFilter, statusFilter]);
   const accountTabs = [
-    { value: 'all', label: 'Tất cả', count: users.length },
-    { value: 'active', label: 'Hoạt động', count: users.filter((u) => u.status === 'active').length },
-    { value: 'pending', label: 'Chờ OTP', count: users.filter((u) => u.status === 'pending').length },
-    { value: 'locked', label: 'Đã khóa', count: users.filter((u) => ['locked', 'suspended'].includes(u.status)).length },
-  ];
+    { value: 'all', label: 'Tất cả' },
+    { value: 'active', label: 'Hoạt động' },
+    { value: 'pending', label: 'Chờ OTP' },
+    { value: 'locked', label: 'Đã khóa' },
+  ].map(tab => ({ ...tab, count: tab.value === 'all' ? scopedUsers.length :
+    scopedUsers.filter(u => accountStatus(u) === tab.value).length }));
   const visiblePage = Math.min(page, Math.max(1, Math.ceil(filteredUsers.length / ACCOUNT_PAGE_SIZE)));
   const firstRow = (visiblePage - 1) * ACCOUNT_PAGE_SIZE;
 

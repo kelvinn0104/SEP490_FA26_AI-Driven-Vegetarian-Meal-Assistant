@@ -1,4 +1,5 @@
 import './moderator.css';
+import './admin.css';
 import { useState } from 'react';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
@@ -93,7 +94,7 @@ export default function AdminView({
     <DialogProvider>
     <div
       data-theme={theme}
-      className={cn('va-shell min-h-screen bg-background text-on-surface antialiased font-sans', !isSuperAdminReadOnly && 'va-mod', sidebarCollapsed && 'va-shell-collapsed')}
+      className={cn('va-shell min-h-screen bg-background text-on-surface antialiased font-sans', isSuperAdminReadOnly ? 'va-admin' : 'va-mod', sidebarCollapsed && 'va-shell-collapsed')}
     >
       <a href="#staff-main" className="va-skip-link">Đến nội dung chính</a>
       <Sidebar

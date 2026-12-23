@@ -1,0 +1,56 @@
+.ops-metrics,.ops-board {display:grid;gap:16px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.ops-board {grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr)}
+.ops-events {grid-column:1/-1}
+:is(.ops-trend,.ops-reliability,.ops-features) {padding:20px;min-width:0;font-variant-numeric:tabular-nums}
+:is(.ops-trend,.ops-reliability,.ops-features) header {display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:14px}
+.ops-board h2,.ops-features h2 {font-size:17px;font-weight:650}
+.ops-period,.ops-series {display:flex;font-size:13px;color:var(--va-muted)}
+.ops-period {padding:3px;background:var(--va-tint);border-radius:10px}
+.ops-period button {padding:6px 12px;border-radius:8px}
+.ops-period [aria-pressed=true] {background:var(--va-surface);box-shadow:0 1px 4px #0002;color:var(--va-green);font-weight:650}
+.ops-series {border-bottom:1px solid var(--va-line);gap:5%}
+.ops-series button {padding:9px 0;border-bottom:2px solid transparent}
+.ops-series [aria-pressed=true] {border-color:var(--va-green);color:var(--va-green);font-weight:650}
+.ops-series button:disabled {opacity:.6}
+.ops-series button:hover:enabled,.ops-period button:hover {color:var(--va-green)}
+.ops-figures,.ops-reliability dl div {display:flex;align-items:center;justify-content:space-between}
+.ops-figures,.ops-ring,.ops-board section>p,.ops-features>p,.ops-zero {color:var(--va-muted);font-size:13px;line-height:1.55}
+.ops-figures {margin-top:14px}
+.ops-figures strong,.ops-ring strong {font-size:28px;letter-spacing:-.04em;color:var(--va-ink)}
+.ops-figures span {background:var(--va-tint);color:var(--va-green);padding:5px 10px;border-radius:7px}
+.ops-plot {position:relative;height:170px;margin:24px 18px 40px 36px;color:var(--va-green);touch-action:pan-y;cursor:crosshair}
+.ops-plot:focus-visible {outline:2px solid currentColor;outline-offset:5px}
+.ops-plot svg {position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.ops-gridline {position:absolute;left:0;right:0;border-top:1px dashed var(--va-line)}
+.ops-gridline span,.ops-plot time {position:absolute;color:var(--va-muted);font-size:12px}
+.ops-gridline span {right:calc(100% + 8px);transform:translateY(-50%)}
+.ops-plot time {top:calc(100% + 10px);transform:translateX(-50%)}
+.ops-plot>i {position:absolute;top:0;bottom:0;width:1px;background:color-mix(in srgb,currentColor 45%,transparent)}
+.ops-plot>i>b {position:absolute;width:12px;height:12px;background:currentColor;border:2px solid var(--va-surface);border-radius:50%;transform:translate(-50%,-50%)}
+.ops-zero {margin:20px 0;text-align:center;padding:32px 12px;background:var(--va-tint);border-radius:10px}
+.ops-ring,.ops-ring>div {display:flex;align-items:center;justify-content:center;flex-direction:column;border-radius:50%}
+.ops-ring {width:164px;height:164px;margin:28px auto;background:conic-gradient(var(--va-green) var(--ratio),var(--va-danger) 0)}
+.ops-ring>div {width:82%;height:82%;background:var(--va-surface)}
+.ops-reliability dl div {font-size:14px;padding:10px 0}
+.ops-reliability dd,.ops-reliability dl div:last-child {font-weight:650}
+.ops-reliability dl div:last-child {border-top:1px solid var(--va-line)}
+.ops-reliability dl div:not(:last-child) dt:before {content:"";display:inline-block;width:9px;height:9px;margin-right:9px;border-radius:50%;background:var(--va-green)}
+.ops-reliability dl div:nth-child(2) dt:before {background:var(--va-danger)}
+.ops-bar {display:grid;grid-template-columns:minmax(155px,22%) 1fr 92px;gap:14px;align-items:center;padding:8px 0;font-size:14px}
+.ops-bar b {text-align:right}
+.ops-bar>div,.ops-bar i {display:block;height:10px;border-radius:5px;background:var(--va-tint)}
+.ops-features p {margin-top:12px}
+@media(max-width:1020px){
+ .ops-board {grid-template-columns:minmax(0,1fr)}
+ .ops-metrics {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+}
+@media(max-width:600px){
+ :is(.ops-trend,.ops-reliability,.ops-features) {padding:14px}
+ .ops-period {width:100%}
+ .ops-period button {flex:1;padding:9px 2px}
+ .ops-series {font-size:12px;justify-content:space-between;gap:5px}
+ .ops-plot {height:145px;margin-left:25px}
+ .ops-plot time {font-size:11px}
+ .ops-bar {grid-template-columns:1fr auto;gap:6px}
+ .ops-bar>div {grid-column:1/-1;grid-row:2}
+}
