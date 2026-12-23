@@ -5,7 +5,7 @@ import { c, font, type } from '../../styles/theme';
 function RichText({ text, style, accessibilityLabel }) {
   const parts = String(text ?? '').split(/(\*\*[^*]+\*\*)/g);
   return (
-    <Text accessibilityLabel={accessibilityLabel} style={[s.body, style]}>
+    <Text selectable accessibilityLabel={accessibilityLabel} style={[s.body, style]}>
       {parts.map((part, index) =>
         part.startsWith('**') && part.endsWith('**') ? (
           <Text key={index} style={s.bold}>
@@ -68,8 +68,8 @@ export function Readable({ content, style }) {
             </View>
           );
         }
-        const line = rawLine.trim();
-        if (!line) return <View key={index} style={s.spacer} />;
+        const line = rawLine.trim().replace(/^```(?:markdown|md)?$/i, '');
+        if (!line || /^(-{3,}|_{3,}|[*]{3,})$/.test(line)) return null;
 
         if (/^#{1,6}\s+/.test(line)) {
           return (
@@ -119,7 +119,6 @@ const s = StyleSheet.create({
   tableLead: { fontFamily: font.semi },
   tableCell: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, minWidth: 0 },
   tableLabel: { width: '37%', fontFamily: font.medium, fontSize: 13, color: c.primary },
-  spacer: { height: 4 },
   fill: { flex: 1, minWidth: 0 },
   body: {
     ...type.body,

@@ -1,3 +1,4 @@
+import { youtubeId } from '../ai/chatMedia.mjs';
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Image, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { usePreventRemove } from '@react-navigation/native';
@@ -74,7 +75,7 @@ function Composer({ post, tool, navigation, setSubmitting }) {
     mutationFn: async () => {
       const text = content.trim();
       let mediaUrl = media.trim();
-      let type = mediaUrl ? postType : 'blog';
+      let type = !mediaUrl ? 'blog' : youtubeId(mediaUrl) || /\.(mp4|mov|webm|m4v)(?:[?#]|$)/i.test(mediaUrl) ? 'video' : postType;
       if (mediaUrl && mediaUrl !== post?.mediaUrl) {
         let valid = false;
         try {
@@ -103,7 +104,7 @@ function Composer({ post, tool, navigation, setSubmitting }) {
         recipeId: recipe?.id ?? null,
         postType: type,
       };
-      setStage('Đang gửi duyệt…');
+      setStage('Đang gửi bài…');
       const result = await (post ? communityService.updatePost(post.id, body) : communityService.createPost(body));
       if (!result?.id) throw new Error('Chưa xác nhận được bài viết đã gửi. Kiểm tra mục Bài của tôi.');
       return result;
@@ -203,7 +204,7 @@ function Composer({ post, tool, navigation, setSubmitting }) {
           <Avatar name={author} size={42} tone="paper" />
           <View style={ui.fill}>
             <Text style={ui.label}>{author}</Text>
-            <Text style={ui.small}>Hiển thị sau khi duyệt</Text>
+            <Text style={ui.small}>Bài sẽ hiển thị sau khi duyệt</Text>
           </View>
         </View>
         {tool === 'file' && !attachment && !media.trim() && !showLink ? (

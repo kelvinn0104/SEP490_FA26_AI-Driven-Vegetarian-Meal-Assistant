@@ -1,5 +1,11 @@
+import { useIsFocused } from '@react-navigation/native';
+import { Settings, Volume2, CircleStop } from 'lucide-react-native';
+import { speeds, useVoiceSettings } from '../ai/voiceSettings';
+import { useChatVoice } from '../ai/useChatVoice';
+import { IconButton } from '../../components/ui/Header';
+import app from '../../../app.json';
 import React, { useState } from 'react';
-import { Alert, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, ScrollView, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { Bookmark, CalendarDays, ChevronDown, ChevronUp, LogOut, MessageCircle, UserRound } from 'lucide-react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -9,7 +15,7 @@ import { communityService } from '../../api/services/communityService';
 import { mealPlanService } from '../../api/services/mealPlanService';
 import { Button } from '../../components/ui/Button';
 import {
-  Avatar,
+  Avatar, Sheet, Chip,
   GuestGate,
   Notice,
   Page,
@@ -29,6 +35,7 @@ function totalCountOf(data, filteredList) {
 export function ProfileScreen({ navigation }) {
   const user = useAuthStore(state => state.user);
   const logout = useAuthStore(state => state.logout);
+  const [settings, setSettings] = useState(false);
   const [recentOpen, setRecentOpen] = useState(false);
   const label = user?.displayName || user?.name || 'Thành viên VeggieAI';
 
@@ -41,6 +48,12 @@ export function ProfileScreen({ navigation }) {
   const favorites = useQuery({
     queryKey: ['favorites', 1],
     queryFn: ({ signal }) => recipeService.getFavorites(1, signal),
+    enabled: !!user,
+  });
+
+  const communitySaved = useQuery({
+    queryKey: ['saved-community', 1],
+    queryFn: ({ signal }) => communityService.savedRecipes(1, signal),
     enabled: !!user,
   });
 
@@ -61,21 +74,24 @@ export function ProfileScreen({ navigation }) {
   const postList = listOf(myPosts.data);
   const planList = listOf(plans.data);
 
-  const savedTotal = favorites.data ? totalCountOf(favorites.data, savedList) : '—';
+  const savedTotal = favorites.data && communitySaved.data
+    ? totalCountOf(favorites.data, savedList) + totalCountOf(communitySaved.data, listOf(communitySaved.data)) : '—';
   const postTotal = myPosts.data ? totalCountOf(myPosts.data, postList) : '—';
   const planTotal = plans.data ? totalCountOf(plans.data, planList) : '—';
   const refreshing =
-    unread.isRefetching || favorites.isRefetching || myPosts.isRefetching || plans.isRefetching;
+    unread.isRefetching || favorites.isRefetching || communitySaved.isRefetching || myPosts.isRefetching || plans.isRefetching;
   const refreshAll = () => {
     if (!user) return;
     unread.refetch();
     favorites.refetch();
+    communitySaved.refetch();
     myPosts.refetch();
     plans.refetch();
   };
   return (
     <Page
       title="Cá nhân"
+      action={<IconButton label="Cài đặt ứng dụng" icon={Settings} onPress={() => setSettings(true)} />}
       tab
       refreshControl={
         user ? (
@@ -254,6 +270,7 @@ export function ProfileScreen({ navigation }) {
           />
         </>
       )}
+      {settings && <SettingsSheet close={() => setSettings(false)} />}
     </Page>
   );
 }
@@ -310,3 +327,30 @@ const s = StyleSheet.create({
     includeFontPadding: false,
   },
 });
+
+function SettingsSheet({ close }) {
+  const { rate, saving, error, save } = useVoiceSettings();
+  const focused = useIsFocused();
+  const voice = useChatVoice('sample', focused);
+  const [settingsError, setSettingsError] = useState('');
+  return <Sheet visible title="Cài đặt" close={close}>
+    <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 14 }}>
+      <Text style={ui.h3}>Tốc độ đọc tiếng Việt</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {speeds.map(speed => <Chip label={String(speed).replace('.', ',') + '×'} key={speed}
+          selected={rate === speed} disabled={saving} onPress={() => {
+            if (voice.reading) voice.read('sample', '');
+            save(speed);
+          }} />)}
+      </View>
+      <Button variant="secondary" icon={voice.reading ? CircleStop : Volume2}
+        title={voice.reading ? 'Dừng đọc' : 'Nghe thử'} disabled={saving}
+        onPress={() => voice.read('sample', 'Bạn muốn nấu món gì hôm nay? Mình có thể gợi ý món từ nguyên liệu bạn có.')} />
+      <Notice error>{error || voice.error || settingsError}</Notice>
+      <RowLink label="Quyền truy cập" detail="Máy ảnh và micro" onPress={() => Linking.openSettings()
+        .catch(() => setSettingsError('Hãy mở Cài đặt Android, chọn Ứng dụng rồi chọn VeggieAI.'))} />
+      <Text style={ui.small}>Khi bạn bật micro, dịch vụ nhận giọng nói của thiết bị có thể dùng mạng. Bạn có thể sửa câu hỏi trước khi gửi.</Text>
+      <Text style={ui.small}>VeggieAI · Phiên bản {app.expo.version}</Text>
+    </ScrollView>
+  </Sheet>;
+}

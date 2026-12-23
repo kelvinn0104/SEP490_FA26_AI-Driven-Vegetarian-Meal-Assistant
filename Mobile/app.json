@@ -2,7 +2,7 @@
   "expo": {
     "name": "VeggieAI",
     "slug": "veggieai-mobile",
-    "version": "1.0.6",
+    "version": "1.0.8",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -25,7 +25,7 @@
         "backgroundColor": "#D9ED94"
       },
       "package": "com.veggieai.mobile",
-      "versionCode": 7
+      "versionCode": 9
     },
     "plugins": [
       [
@@ -33,11 +33,13 @@
         {
           "photosPermission": "VeggieAI cần quyền truy cập thư viện ảnh để bạn tải ảnh tủ lạnh hoặc món ăn.",
           "cameraPermission": "VeggieAI cần quyền máy ảnh để bạn chụp ảnh nguyên liệu.",
-          "microphonePermission": false
+          "microphonePermission": "Cho phép VeggieAI nhập câu hỏi bằng giọng nói."
         }
       ],
       "expo-asset",
       "expo-secure-store",
+      "expo-speech-recognition",
+      "expo-video",
       "expo-font"
     ]
   }

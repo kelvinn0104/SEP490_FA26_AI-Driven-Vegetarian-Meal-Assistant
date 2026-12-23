@@ -149,12 +149,17 @@ export async function apiRequest(endpoint, options = {}) {
       : null;
     if (!response.ok || data?.success === false) {
       const fields = data?.errors && !Array.isArray(data.errors) ? Object.values(data.errors).flat() : [];
-      const err = new Error(data?.detail || fields.join('\n') || data?.message || 'Máy chủ chưa thể xử lý yêu cầu.');
+      const detail = data?.detail || fields.join('\n') || data?.message;
+      const unsafe = typeof detail !== 'string' || !detail.trim() || detail.length > 450 ||
+        /exception|stack trace|sqlstate|system\.|microsoft\.|^\s*<|^one or more validation|\/api\/|formdatapart|traceid/i.test(detail);
+      const err = new Error(response.status >= 500 ? 'Dịch vụ đang gián đoạn. Bạn thử lại sau ít phút nhé.'
+        : response.status === 401 && sentSession?.token ? 'Phiên đăng nhập đã hết hạn.'
+        : !unsafe ? detail : 'Chưa thực hiện được thao tác này. Bạn thử lại nhé.');
       const retry = response.headers.get('Retry-After') || (Array.isArray(data?.errors) && data.errors.find(item => typeof item === 'string' && item.startsWith('retryAfterSeconds='))?.split('=')[1]);
       Object.assign(err, { status: response.status, data, retryAfterSeconds: Number(retry) || 0 });
       throw err;
     }
-    if (data === null) throw new Error('Máy chủ trả về dữ liệu không hợp lệ.');
+    if (data === null) throw new Error('Chưa đọc được kết quả. Bạn thử tải lại nhé.');
     return unwrap(data);
   } catch (error) {
     if (controller.signal.aborted && !signal?.aborted) throw new Error('Máy chủ phản hồi chậm. Bạn có thể thử lại.');

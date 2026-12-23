@@ -174,14 +174,11 @@ export function RecipeDetailScreen({ route, navigation }) {
 
               <Notice error>{favorite.error?.message}</Notice>
 
-              <View style={s.portionRow}>
-                <Text style={ui.label}>Công thức cho 1 người</Text>
-              </View>
 
               {/* Flat Tabular Nutrition Strip (Normal Mode) */}
               {!cooking ? (
                 <View style={ui.flatSection}>
-                  <Text accessibilityRole="header" style={ui.h3}>Dinh dưỡng mỗi người</Text>
+                  <Text accessibilityRole="header" style={ui.h3}>{scale === 1 ? 'Dinh dưỡng mỗi suất' : 'Dinh dưỡng theo thực đơn'}</Text>
                   <View style={s.macroStrip}>
                     {macros.map(([label, key, unit], idx) => (
                       <View key={key} style={[s.macroCol, splitNutrition && s.macroHalf, (splitNutrition ? idx % 2 === 0 : idx < macros.length - 1) && s.colBorder]}>
@@ -208,7 +205,7 @@ export function RecipeDetailScreen({ route, navigation }) {
                     style={s.microToggle}
                   >
                     <Text style={ui.linkText}>
-                      {micros ? 'Thu gọn vi chất' : 'Vi chất mỗi người'}
+                      {micros ? 'Thu gọn vi chất' : 'Xem vi chất'}
                     </Text>
                     {micros ? (
                       <ChevronUp size={15} color={c.terracotta} />

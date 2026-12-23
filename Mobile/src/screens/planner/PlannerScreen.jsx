@@ -413,7 +413,7 @@ function Planner({ user, route, navigation }) {
           }
         />
       ) : null}
-      {generationPending && screen !== 'create' ? <Pending label="Veggie đang xếp bữa…" /> : null}
+      {generationPending && screen !== 'create' ? <Pending label="Đang chọn món cho từng bữa…" /> : null}
 
       {screen === 'add' && day && (
         <AddMealForm date={day.date} busy={busy} compact={compact} submit={item => run('add', { item })} />
@@ -475,14 +475,14 @@ function Planner({ user, route, navigation }) {
                 </View>
                 <RowLink label="Yêu cầu riêng" detail={note.trim() || undefined} border={false}
                   onPress={() => !busy && setShowNote(value => !value)} />
-                {showNote && <Field label="Gợi ý bằng AI" placeholder="Trưa mang đi làm, tối thích món nước" value={note}
+                {showNote && <Field label="Bạn muốn ăn gì?" placeholder="Ví dụ, bữa trưa dễ mang đi, bữa tối có món nước" value={note}
                   onChangeText={setNote} multiline maxLength={500} editable={!busy} />}
               </>
             )}
             <Button variant="primary" icon={quick ? Zap : undefined} title={quick ? 'Tạo thực đơn ' + dayCount + ' ngày' : 'Tạo thực đơn'}
               loading={generationPending} disabled={busy || !rangeOk || !profile.data || profile.isError}
               onPress={() => run('generate')} />
-            {generationPending ? <Pending label="Veggie đang xếp bữa…" /> : null}
+            {generationPending ? <Pending label="Đang chọn món cho từng bữa…" /> : null}
           </View>
         </QueryState>
       )}
@@ -619,7 +619,7 @@ function Planner({ user, route, navigation }) {
             <>
               <View style={s.planMasthead}>
                 {selection && plan.status !== 'active' && (
-                  <Button title="Về thực đơn hiện hành" size="sm" variant="ghost" disabled={busy} onPress={showCurrent} />
+                  <Button title="Thực đơn đang dùng" size="sm" variant="ghost" disabled={busy} onPress={showCurrent} />
                 )}
                 <View style={ui.between}>
                   <View style={ui.fill}>
@@ -737,7 +737,7 @@ function Planner({ user, route, navigation }) {
               </View>
 
               {!meals.length ? (
-                <Empty title="Chưa xếp bữa cho ngày này" icon={Utensils} />
+                <Empty title="Ngày này chưa có món" icon={Utensils} />
               ) : (
                 <View style={s.mealStack}>
                   {meals.map(meal => {
@@ -763,7 +763,6 @@ function Planner({ user, route, navigation }) {
                             </Text>
                             <Text style={s.mealDishTitle}>{meal.recipeTitle}</Text>
                             <View style={s.mealStats}>
-                              <Text style={s.mealMeta}>1 người</Text>
                               {meal.nutrition?.kcal != null && <Text style={s.mealMeta}>{number(meal.nutrition.kcal, 'kcal')}</Text>}
                               {meal.nutrition?.proteinG != null && <Text style={s.mealMeta}>{number(meal.nutrition.proteinG, 'g')} đạm</Text>}
                             </View>
@@ -795,6 +794,7 @@ function Planner({ user, route, navigation }) {
               )}
               {selectedMeal ? (
                 <Sheet visible title="Tùy chọn bữa" close={() => setSelectedMeal(null)}>
+                  <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
                   <View style={ui.between}>
                     <FoodImage uri={selectedMeal.recipeImageUrl || selectedMeal.imageUrl} title={selectedMeal.recipeTitle}
                       style={s.mealThumbnail} />
@@ -809,11 +809,10 @@ function Planner({ user, route, navigation }) {
                   }} /> : null}
                   <Button title="Hỏi Veggie" icon={MessageCircle} variant="secondary"
                     onPress={() => askAbout(selectedMeal)} />
-                  {logged.has(String(selectedMeal.id)) ? <Text style={ui.small}>Đã ghi bữa. Chỉnh trong Nhật ký.</Text>
+                  {logged.has(String(selectedMeal.id)) ? <Text style={ui.small}>Bạn có thể sửa bữa đã ghi trong Nhật ký.</Text>
                     : canEditPlan && (!canLogDay || (diary.data?.date === day.date && !diary.isError)) ? (
                       <>
-                        <Text style={ui.small}>Thực đơn dành cho 1 người. Hệ thống tự điều chỉnh lượng ăn theo mục tiêu năng lượng.</Text>
-                        <Button title="Veggie chọn món khác" icon={RefreshCw} variant="outline" onPress={() => {
+                        <Button title="Đổi món khác" icon={RefreshCw} variant="outline" onPress={() => {
                           setSelectedMeal(null);
                           run('swap', { item: selectedMeal });
                         }} />
@@ -826,6 +825,7 @@ function Planner({ user, route, navigation }) {
                         ], { cancelable: true })} />
                       </>
                     ) : null}
+                  </ScrollView>
                 </Sheet>
               ) : null}
             </>
@@ -860,7 +860,6 @@ function AddMealForm({ date, busy, compact, submit }) {
               onPress={() => { if (!busy) setMealType(type); }} />
           ))}
         </View>
-        <Text style={ui.small}>Thêm một suất chuẩn cho 1 người.</Text>
       </View>
       <SearchBar label="Tìm món để thêm" placeholder="Tìm trong kho công thức…" value={search}
         onChangeText={value => { if (!busy) setSearch(value); }} />

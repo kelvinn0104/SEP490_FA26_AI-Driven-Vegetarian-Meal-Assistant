@@ -235,7 +235,7 @@ export function MealTrayAxis({ meals, logged, onOpenRecipe, onToggleLog, onOpenP
               </View>
             )}
             <Pressable accessibilityRole="button"
-              onPress={() => meal.recipeId ? onOpenRecipe(meal.recipeId) : onOpenPlanner()}
+              onPress={() => meal.recipeId ? onOpenRecipe(meal.recipeId, meal.servings) : onOpenPlanner()}
               style={{ flex: 1, minWidth: 0, paddingVertical: 4 }}>
               <Text style={s.trayKcal}>
                 {mealNames[meal.mealType] || 'Bữa ăn'}{energy === '—' ? '' : ' · ' + energy}

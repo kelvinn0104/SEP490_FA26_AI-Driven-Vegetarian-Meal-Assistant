@@ -63,17 +63,17 @@ export function FormScroll({ ref, ...props }) {
   );
 }
 
-export function Sheet({ title, visible, close, onShow, children }) {
+export function Sheet({ title, visible, close, onShow, children, subtle }) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={close} onShow={onShow} statusBarTranslucent navigationBarTranslucent>
-      <SheetPanel title={title} close={close}>{children}</SheetPanel>
+      <SheetPanel subtle={subtle} title={title} close={close}>{children}</SheetPanel>
     </Modal>
   );
 }
 
-export function SheetPanel({ title, close, children }) {
+export function SheetPanel({ title, close, children, subtle }) {
   return (
-    <View style={ui.modalBackdrop}>
+    <View style={[ui.modalBackdrop, subtle && { backgroundColor: 'rgba(16,33,24,0.14)' }]}>
       <Pressable accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill} onPress={close} />
       <SafeAreaView edges={['bottom', 'left', 'right']} style={[ui.modalSheet, { maxHeight: '84%', paddingBottom: 16 }]}
         accessibilityViewIsModal>

@@ -54,7 +54,7 @@ function FeedCard({ post, mine, navigation, signedIn }) {
   });
   const open = (comments = false) => navigation.navigate('PostDetail', { postId: post.id, comments });
   const liked = post.myVote === 1;
-  const sameTitle = post.excerpt && (post.excerpt.startsWith(post.title) || post.title.startsWith(post.excerpt.replace(/…$/, '')));
+  const sameTitle = post.title && post.excerpt && (post.excerpt.startsWith(post.title) || post.title.startsWith(post.excerpt.replace(/…$/, '')));
   return (
     <View style={s.articleRow}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Đọc bài ${post.title}`}
@@ -75,6 +75,17 @@ function FeedCard({ post, mine, navigation, signedIn }) {
       </Pressable>
       {mine && post.moderation?.note ? <Notice warning>{post.moderation.note}</Notice> : null}
       {post.mediaUrl ? <PostMedia key={post.mediaUrl} value={post.mediaUrl} video={post.postType === 'video'} /> : null}
+      {post.communityRecipeTitle ? (
+        <Pressable accessibilityRole="button" style={s.recipeAttach} onPress={() =>
+          navigation.navigate('PostDetail', { postId: post.id, recipe: true })}>
+          <BookOpen size={18} color={c.primary} />
+          <View style={ui.fill}>
+            <Text style={ui.small}>Xem công thức trong bài</Text>
+            <Text style={ui.label} numberOfLines={2}>{post.communityRecipeTitle}</Text>
+          </View>
+          <ArrowUpRight size={17} color={c.primary} />
+        </Pressable>
+      ) : null}
       {post.recipeId && post.recipeTitle ? (
         <Pressable accessibilityRole="button" style={s.recipeAttach}
           onPress={() => navigation.navigate('RecipePreview', { recipeId: post.recipeId })}>

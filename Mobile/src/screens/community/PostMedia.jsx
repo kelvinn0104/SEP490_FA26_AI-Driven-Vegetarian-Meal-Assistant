@@ -1,100 +1,92 @@
-import React, { useState } from 'react';
-import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ArrowUpRight, Film, Play, VideoOff } from 'lucide-react-native';
+import React, { useState, useEffect } from 'react';
+import { ActivityIndicator, Image, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { ArrowUpRight, Play, X } from 'lucide-react-native';
 import { Notice, ui } from '../../components/ui/Kit';
 import { imgUrl } from '../../api/client';
 import { c, r } from '../../styles/theme';
+import { youtubeId } from '../ai/chatMedia.mjs';
+
+function Clip({ url, height, fail }) {
+  const player = useVideoPlayer(url, instance => instance.play());
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    function update({ status }) {
+      if (status === 'error') fail(true);
+      setLoading(status === 'loading' || status === 'idle');
+    }
+    const sub = player.addListener('statusChange', update);
+    update(player);
+    return () => sub.remove();
+  }, [player, fail]);
+  return <View style={{ height }}>
+    <VideoView style={[s.cover, { height }]} player={player} nativeControls contentFit="contain" />
+    {loading && <ActivityIndicator pointerEvents="none" style={StyleSheet.absoluteFill} />}
+  </View>;
+}
 
 export function PostMedia({ value, video, height = 212 }) {
+  const focused = useIsFocused();
   const [failed, setFailed] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [ratio, setRatio] = useState(null);
   const [error, setError] = useState('');
-  const [checking, setChecking] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
   const url = imgUrl(value);
+  useEffect(() => {
+    if (!focused) { setPlaying(false); setExpanded(false); }
+  }, [focused]);
   if (!url) return null;
-
-  const image = !video;
-  if (image && !failed) {
-    return (
-      <Image
-        source={{ uri: url }}
-        style={[s.cover, { height }]}
-        resizeMode="contain"
-        onError={() => setFailed(true)}
-      />
-    );
-  }
-
-  async function openMedia() {
-    if (checking) return;
-    setChecking(true);
+  const youtube = youtubeId(url);
+  const file = /\.(?:mp4|m4v|webm|mov|m3u8)(?:[?#]|$)/i.test(url);
+  const isVideo = video || !!youtube || file;
+  const inline = !youtube && (file || url.startsWith(imgUrl('/uploads/')));
+  const open = () => {
     setError('');
-    try {
-      if (video && url.startsWith(imgUrl('/uploads/'))) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 7000);
-        try {
-          const response = await fetch(url, { method: 'HEAD', signal: controller.signal });
-          if (response.status === 404 || response.status === 410) {
-            setUnavailable(true);
-            return;
-          }
-          if (response.status >= 500) throw new Error('Media server unavailable');
-        } finally {
-          clearTimeout(timer);
-        }
-      }
-      await Linking.openURL(url);
-    } catch {
-      setError('Chưa mở được tệp đính kèm. Bạn có thể thử lại.');
-    } finally {
-      setChecking(false);
-    }
-  }
-
-  if (video && unavailable) return <View style={s.mediaCard}>
-    <VideoOff size={20} color={c.muted} />
-    <Text style={[ui.small, ui.fill]}>Video đính kèm hiện không khả dụng.</Text>
+    Linking.openURL(url).catch(() => setError('Không mở được liên kết trên thiết bị này.'));
+  };
+  if (failed) return <View style={{ gap: 8 }}>
+    <Text style={ui.small}>{isVideo ? 'Chưa phát được video.' : 'Chưa tải được ảnh.'}</Text>
+    <View style={ui.between}>
+      <Pressable accessibilityRole="button" style={ui.linkBtn} onPress={() => { setError(''); setFailed(false); }}>
+        <Text style={ui.linkText}>Thử lại</Text>
+      </Pressable>
+      <Pressable accessibilityRole="link" style={ui.linkBtn} onPress={open}>
+        <Text style={ui.linkText}>Mở liên kết</Text>
+      </Pressable>
+    </View>
+    <Notice error>{error}</Notice>
   </View>;
-
-  let host = '';
-  try {
-    host = new URL(url).hostname.replace(/^www\./, '');
-  } catch {
-    host = 'Liên kết ngoài';
-  }
-
-  return (
-    <View style={{ gap: 6 }}>
-      {failed ? <Text style={ui.small}>Chưa tải trực tiếp được ảnh đính kèm.</Text> : null}
-      <Pressable
-        accessibilityRole="link"
-        accessibilityLabel={video ? 'Mở video đính kèm' : 'Mở liên kết đính kèm'}
-        accessibilityState={{ busy: checking, disabled: checking }}
-        disabled={checking}
-        onPress={openMedia}
-        style={({ pressed }) => [s.mediaCard, video && s.videoCard, pressed && { opacity: 0.86 }]}
-      >
-        <View style={[s.mediaIcon, video && s.videoIcon]}>
-          {video ? (
-            <Play size={17} color="#FFFEFA" fill="#FFFEFA" />
-          ) : (
-            <Film size={17} color={c.terracotta} />
-          )}
-        </View>
-        <View style={ui.fill}>
-          <Text style={[ui.label, video && { color: '#FFFEFA' }]}>
-            {checking ? 'Đang mở…' : video ? 'Xem video' : 'Mở tư liệu đính kèm'}
-          </Text>
-          <Text style={[ui.small, video && { color: c.primaryLight }]} numberOfLines={1}>
-            {host}
-          </Text>
-        </View>
-        <ArrowUpRight size={18} color={video ? c.peach : c.terracotta} />
+  if (isVideo) {
+    if (playing && focused) return <Clip url={url} height={height} fail={setFailed} />;
+    return <View>
+      <Pressable accessibilityRole={inline ? 'button' : 'link'} style={[s.mediaCard, s.videoCard]}
+        onPress={inline ? () => setPlaying(true) : open}>
+        <Play size={20} color={c.peach} />
+        <Text style={[ui.label, ui.fill, { color: '#fff' }]}>{inline ? 'Phát video' : youtube ? 'Xem trên YouTube' : 'Mở video'}</Text>
+        {!inline && <ArrowUpRight size={18} color={c.peach} />}
       </Pressable>
       <Notice error>{error}</Notice>
-    </View>
-  );
+    </View>;
+  }
+  const close = () => setExpanded(false);
+  return <>
+    <Pressable accessibilityRole="button" accessibilityLabel="Xem ảnh toàn màn hình" onPress={() => setExpanded(true)}>
+      <Image source={{ uri: url }} resizeMode="contain" onError={() => setFailed(true)}
+        onLoad={({ nativeEvent: { source } }) => {
+          if (source?.width && source.height) setRatio(source.width / source.height);
+        }}
+        style={[s.cover, ratio ? { aspectRatio: ratio, maxHeight: height * 2, minHeight: 110 } : { height }]} />
+    </Pressable>
+    {expanded && <Modal transparent onRequestClose={close} animationType="fade">
+      <Pressable accessibilityRole="button" accessibilityLabel="Đóng ảnh" onPress={close}
+        style={{ flex: 1, backgroundColor: '#101510f7' }}>
+        <Image source={{ uri: url }} resizeMode="contain" style={{ flex: 1 }} />
+        <X color="#fff" style={{ position: 'absolute', right: 20, top: 48 }} />
+      </Pressable>
+    </Modal>}
+  </>;
 }
 
 const s = StyleSheet.create({
@@ -116,16 +108,5 @@ const s = StyleSheet.create({
   videoCard: {
     backgroundColor: c.ink,
     borderColor: c.ink,
-  },
-  mediaIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: c.terracottaSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  videoIcon: {
-    backgroundColor: c.terracotta,
   },
 });

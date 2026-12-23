@@ -8,6 +8,12 @@ export const communityService = {
     if (sort && !mine) params.set('sort', sort);
     return apiRequest('/community/posts' + (mine ? '/mine' : '') + '?' + params, { signal });
   },
+  savedRecipes: (page, signal) => apiRequest('/community/saved-recipes?page=' + page + '&pageSize=12', { signal }),
+  saveRecipe: async (id, saved) => {
+    const result = await writeJson('/community/posts/' + id + '/recipe/save', { saved }, 'PUT');
+    if (result?.saved !== saved || !Number.isInteger(result.saveCount)) throw new Error('Chưa cập nhật được món đã lưu.');
+    return result;
+  },
   getPostById: (id, signal) => apiRequest('/community/posts/' + id, { signal }),
   createPost: data => writeJson('/community/posts', data),
   uploadPostMedia: async asset => {

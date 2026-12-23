@@ -55,7 +55,7 @@ import { useAuthStore } from '../../store/useAuthStore';
 const SORT_MODES = [
   ['default', 'Mặc định'],
   ['protein', 'Giàu đạm'],
-  ['kcal_asc', 'Nhẹ kcal'],
+  ['kcal_asc', 'Ít calo'],
 ];
 
 function MamComHomNay({ user, navigation }) {
@@ -86,6 +86,8 @@ function MamComHomNay({ user, navigation }) {
   const meals = (dayEntry?.meals || []).filter(m => !isDemo({ title: m.recipeTitle }));
   const logged = loggedMealIds(daily.data, currentDay);
   const diaryReady = !daily.isError && daily.data?.date === currentDay;
+  const failed = [plan, daily].filter(item => item.isError);
+  const retrying = failed.some(item => item.isFetching);
   const consumed = daily.data?.consumed;
   const target = daily.data?.target;
 
@@ -96,7 +98,7 @@ function MamComHomNay({ user, navigation }) {
           <Text style={s.dateLine} numberOfLines={1}>
             {fullViDate(currentDay)}
           </Text>
-          <Text accessibilityRole="header" style={s.trayHeading}>Mâm cơm</Text>
+          <Text accessibilityRole="header" style={s.trayHeading}>Bữa ăn hôm nay</Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -135,18 +137,30 @@ function MamComHomNay({ user, navigation }) {
         </Pressable>
       ) : null}
 
-      {daily.isError && <Notice warning>Chưa đồng bộ được nhật ký. Kéo xuống để cập nhật.</Notice>}
+      {!!failed.length && (
+        <View style={ui.between}>
+          <Text accessibilityLiveRegion="polite" style={[ui.small, ui.fill]}>
+            {failed.length === 2 ? 'Chưa cập nhật được thực đơn và nhật ký.' :
+              plan.isError ? 'Chưa cập nhật được thực đơn.' : 'Chưa cập nhật được nhật ký.'}
+          </Text>
+          <Pressable accessibilityRole="button" disabled={retrying} style={ui.linkBtn}
+            hitSlop={8} onPress={() => failed.forEach(item => item.refetch())}>
+            <Text style={ui.linkText}>{retrying ? 'Đang tải…' : 'Thử lại'}</Text>
+          </Pressable>
+        </View>
+      )}
       {logMeal.error && !(logMeal.error.status === 409 && logged.has(String(logMeal.variables))) ? (
         <Notice error>{logMeal.error.message}</Notice>
       ) : null}
 
-      <QueryState query={plan}>
+      {plan.isPending ? <Text style={ui.small}>Đang tải thực đơn…</Text> :
+      plan.isError && (!dayEntry || [401, 403, 404].includes(plan.error?.status)) ? null : (
         <MealTrayAxis
           meals={meals}
           logged={logged}
           busyId={logMeal.isPending ? logMeal.variables : null}
-          onOpenRecipe={recipeId => navigation.navigate('RecipePreview', { recipeId })}
-          onToggleLog={diaryReady && plan.data?.status === 'active' ? meal => {
+          onOpenRecipe={(recipeId, mealScale) => navigation.navigate('RecipePreview', { recipeId, mealScale })}
+          onToggleLog={!plan.isError && diaryReady && plan.data?.status === 'active' ? meal => {
             if (logging.current || logged.has(String(meal.id))) return;
             logging.current = true;
             logMeal.mutate(meal.id);
@@ -155,7 +169,7 @@ function MamComHomNay({ user, navigation }) {
             ? { planId: plan.data.id, planDate: currentDay }
             : { createRequestedAt: Date.now() })}
         />
-      </QueryState>
+      )}
     </View>
   );
 }
@@ -281,7 +295,7 @@ export function HomeScreen({ navigation }) {
                   </View>
                 </View>
               )}
-              <RecipeRoll recipes={recipes} query={query} open={recipeId => navigation.navigate('RecipePreview', { recipeId })} />
+              {!!recipes.length && <RecipeRoll recipes={recipes} query={query} open={recipeId => navigation.navigate('RecipePreview', { recipeId })} />}
             </>}
 
             <View style={s.catalogueHeader}>
@@ -291,7 +305,7 @@ export function HomeScreen({ navigation }) {
               />
 
               {/* Distinct Filter Strip vs Distinct Sort Button */}
-              <View style={s.filterToolbar}>
+              {!!recipes.length && <View style={s.filterToolbar}>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -319,7 +333,7 @@ export function HomeScreen({ navigation }) {
                     <ArrowUpDown size={18} color={c.inkSoft} strokeWidth={1.9} />
                   </Pressable>
                 ) : null}
-              </View>
+              </View>}
             </View>
 
             {query.isRefetchError && !!results.length ? (
@@ -328,6 +342,8 @@ export function HomeScreen({ navigation }) {
           </View>
         }
         ListEmptyComponent={
+          query.isError && !recipes.length ? <Button title="Tải lại công thức" variant="secondary"
+            loading={query.isFetching} onPress={() => query.refetch()} /> :
           <QueryState query={query} skeletonCount={4}>
             <Empty
               title={term || category ? 'Chưa tìm thấy món phù hợp' : 'Chưa có công thức'}

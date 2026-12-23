@@ -36,7 +36,7 @@ export function RecipePreviewScreen({ navigation, route }) {
                 <View style={ui.group}>
                   {recipe.category ? <Text style={ui.kicker}>{categoryName(recipe.category)}</Text> : null}
                   <Text accessibilityRole="header" style={ui.h2}>{recipe.title}</Text>
-                  {facts.length ? <Text style={ui.small}>Mỗi phần · {facts.join(' · ')}</Text> : null}
+                  {facts.length ? <Text style={ui.small}>{mealScale === 1 ? 'Mỗi suất' : 'Theo thực đơn'} · {facts.join(' · ')}</Text> : null}
                 </View>
                 {recipe.description ? <Text style={ui.body} numberOfLines={4}>{recipe.description}</Text> : null}
               </>

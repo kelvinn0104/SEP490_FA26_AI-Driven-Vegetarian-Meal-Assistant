@@ -103,7 +103,7 @@ export function planDisplayStatus(plan, currentDay = today()) {
 }
 
 export function allowedIngredient(item) {
-  return item.ingredientId != null && item.freshness !== 'spoiled' && item.isVegetarian !== false;
+  return Number.isInteger(item?.ingredientId) && item.ingredientId > 0 && String(item.freshness).toLowerCase() !== 'spoiled' && item.isVegetarian !== false;
 }
 
 export function chatUnavailable(content) {

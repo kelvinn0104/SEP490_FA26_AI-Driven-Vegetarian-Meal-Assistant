@@ -62,9 +62,13 @@ export function PostDetailScreen({ route, navigation }) {
     queryKey: ['post', id],
     queryFn: ({ signal }) => api.getPostById(id, signal),
     enabled: !!id,
+    refetchInterval: q => q.state.data?.communityRecipe?.status === 'pending' &&
+      !q.state.error && q.state.dataUpdateCount < 6 ? 4000 : false,
   });
 
   const post = query.data;
+  const [expandedId, setExpandedId] = useState(null);
+  const full = expandedId === id;
   const published = post?.status === 'published';
 
   const comments = useQuery({
@@ -75,6 +79,7 @@ export function PostDetailScreen({ route, navigation }) {
 
   const action = useMutation({
     mutationFn: async ({ type, entryId }) => {
+      if (type === 'save-recipe') return api.saveRecipe(id, !post.communityRecipe.saved);
       if (type === 'like') return api.setLike(post, post.myVote !== 1);
       if (type === 'comment' || type === 'edit-comment') {
         const result = type === 'comment' ? await api.addComment(id, comment.trim())
@@ -92,6 +97,12 @@ export function PostDetailScreen({ route, navigation }) {
       return result;
     },
     onSuccess: async (result, { type }) => {
+      if (type === 'save-recipe') {
+        client.setQueryData(['post', id], data => data ? {
+          ...data, communityRecipe: { ...data.communityRecipe, saved: result.saved, saveCount: result.saveCount },
+        } : data);
+        client.invalidateQueries({ queryKey: ['saved-community'] });
+      }
       if (type === 'like') {
         client.setQueryData(['post', id], data => ({ ...data, ...result }));
       }
@@ -243,29 +254,33 @@ export function PostDetailScreen({ route, navigation }) {
     >
       {!id ? (
         <Empty title="Thiếu mã bài viết" />
+      ) : [403, 404].includes(query.error?.status) ? (
+        <Empty title="Không xem được bài viết" detail="Bài viết không còn công khai hoặc bạn chưa có quyền xem.">
+          <Button title="Quay lại" variant="secondary" onPress={back} />
+        </Empty>
       ) : (
         <QueryState query={query} skeletonCount={2}>
           {!validPost ? (
             <Empty title="Bài viết chưa khả dụng" detail="Bài viết có thể đang chờ duyệt hoặc đã được gỡ." />
           ) : (
             <>
-              <View style={ui.card}>
-                <View style={s.authorRow}>
+              <View style={s.authorRow}>
                   <Avatar name={post.authorName} size={36} tone="terracotta" />
                   <View style={ui.fill}>
                     <Text style={ui.label}>{post.authorName || 'Thành viên VeggieAI'}</Text>
                     <Text style={ui.small}>{formatPostDate(post.createdAt)}</Text>
                   </View>
-                </View>
               </View>
+
               {(() => {
                 const rawBody = post.content || post.videoSummary || '';
                 const firstLine = rawBody.trim().split(/\r?\n/)[0] || '';
                 const truncatedTitle = firstLine.length > 200 && firstLine.slice(0, 200) === post.title;
                 const body = truncatedTitle ? rawBody : stripDuplicateHeading(rawBody, post.title);
+                const fold = body.length > 520 || body.split('\n').length > 9;
                 return (
                   <>
-                    {post.title && !truncatedTitle ? (
+                    {post.title && !truncatedTitle && !(post.communityRecipe?.status === 'ready' && post.communityRecipe.title === post.title) ? (
                       <Text accessibilityRole="header" style={ui.h2}>{post.title}</Text>
                     ) : null}
 
@@ -276,16 +291,25 @@ export function PostDetailScreen({ route, navigation }) {
                       </Notice>
                     ) : null}
 
+                    <PostRecipe key={post.id} recipe={post.communityRecipe} initial={!!route.params?.recipe}
+                      save={published ? () => run('save-recipe') : null} busy={action.isPending}
+                      error={action.variables?.type === 'save-recipe' && action.error} />
+                    <PostMedia key={post.mediaUrl} value={post.mediaUrl} video={post.postType === 'video'} />
                     {body ? (
                       <View style={s.articleBody}>
-                        <Readable content={body} />
+                        {fold && !full ? <Text style={{ color: c.ink, fontSize: 16, lineHeight: 24 }} numberOfLines={6}>{body}</Text>
+                          : <Readable content={body} />}
+                        {fold && <Pressable accessibilityRole="button" accessibilityState={{ expanded: full }}
+                          style={ui.linkBtn} onPress={() => setExpandedId(full ? null : id)}>
+                          <Text style={ui.linkText}>{full ? 'Thu gọn' : 'Xem toàn bộ bài viết'}</Text>
+                        </Pressable>}
                       </View>
                     ) : null}
                   </>
                 );
               })()}
 
-              <PostMedia key={post.mediaUrl} value={post.mediaUrl} video={post.postType === 'video'} />
+
 
               {post.recipeId && post.recipeTitle ? (
                 <Pressable
@@ -382,7 +406,7 @@ export function PostDetailScreen({ route, navigation }) {
                     <QueryState query={comments}>
                       {!commentItems.length ? (
                         <Text style={[ui.small, { paddingVertical: 6 }]}>
-                          Chưa có bình luận nào. Hãy mở lời đầu tiên.
+                          Chưa có bình luận.
                         </Text>
                       ) : (
                         <View style={{ gap: 12, paddingTop: 4 }}>
@@ -565,3 +589,45 @@ const s = StyleSheet.create({
     includeFontPadding: false,
   },
 });
+
+function PostRecipe({ recipe, initial, save, busy, error }) {
+  const [expanded, setExpanded] = useState(initial);
+  if (recipe?.status === 'pending') return <Text style={ui.small}>Đang đọc nguyên liệu và cách làm…</Text>;
+  if (recipe?.status === 'failed') return <Text style={ui.small}>Chưa tách được công thức. Bạn vẫn có thể xem bài gốc.</Text>;
+  if (recipe?.status !== 'ready') return null;
+  const ingredients = Array.isArray(recipe.ingredients) ? recipe.ingredients.filter(row => row?.name) : [];
+  const steps = Array.isArray(recipe.steps) ? recipe.steps.filter(step => typeof step === 'string' && step.trim()) : [];
+  if (!ingredients.length && !steps.length) return null;
+  const info = [recipe.servings > 1 && recipe.servings + ' phần', recipe.cookMinutes > 0 && recipe.cookMinutes + ' phút',
+    ingredients.length && ingredients.length + ' nguyên liệu', steps.length && steps.length + ' bước'].filter(Boolean);
+  return (
+    <View style={[ui.card, { gap: 12, backgroundColor: c.surfaceMuted }]}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
+        onPress={() => setExpanded(value => !value)} style={ui.between}>
+        <BookOpen size={20} color={c.primary} />
+        <View style={ui.fill}>
+          <Text style={ui.small}>Công thức trong bài</Text>
+          {!!recipe.title && <Text style={ui.h3}>{recipe.title}</Text>}
+          <Text style={ui.small}>{info.join(' · ')}</Text>
+        </View>
+        <Text style={ui.linkText}>{expanded ? 'Thu gọn' : 'Mở'}</Text>
+      </Pressable>
+      {expanded && <>
+        {!!recipe.summary && <Text style={ui.small}>{recipe.summary}</Text>}
+        {save && <Button variant="outline" size="sm" title={recipe.saved ? 'Bỏ lưu công thức' : 'Lưu công thức'}
+          onPress={save} disabled={busy} />}
+        {error && <Notice error>Chưa cập nhật được món đã lưu. Hãy thử lại.</Notice>}
+        {!!ingredients.length && <Text style={ui.label}>Nguyên liệu</Text>}
+        {ingredients.map((item, i) => <View key={i} style={ui.between}>
+          <Text style={[ui.fill, { color: c.ink, fontSize: 15 }]}>{item.name}</Text>
+          {!!item.amount && <Text style={[ui.label, { maxWidth: '46%', textAlign: 'right', fontSize: 14 }]}>{item.amount}</Text>}
+        </View>)}
+        {!!steps.length && <Text style={ui.label}>Cách làm</Text>}
+        {steps.map((step, i) => <View key={i} style={{ flexDirection: 'row', gap: 10 }}>
+          <Text style={ui.linkText}>{i + 1}.</Text>
+          <Text style={[ui.fill, { color: c.ink, fontSize: 16, lineHeight: 24 }]}>{step}</Text>
+        </View>)}
+      </>}
+    </View>
+  );
+}

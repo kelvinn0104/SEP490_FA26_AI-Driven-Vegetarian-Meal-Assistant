@@ -44,15 +44,7 @@ import {
   number,
 } from '../../styles/content.mjs';
 
-const MAX_BYTES = 8 * 1024 * 1024;
-
-function photoError(photo) {
-  if (!photo?.uri || (photo.mimeType && !/^image\/(jpeg|png|webp|heic|heif)$/i.test(photo.mimeType))) {
-    return 'Chọn ảnh định dạng JPG, PNG, WebP hoặc HEIC.';
-  }
-  if (photo.fileSize > MAX_BYTES) return 'Ảnh tối đa 8 MB. Hãy chọn ảnh dung lượng nhỏ hơn.';
-  return '';
-}
+import { photoError, scanChoices, chatError } from './chatMedia.mjs';
 
 export function VisionScanScreen({ navigation }) {
   const { width, fontScale } = useWindowDimensions();
@@ -97,10 +89,10 @@ export function VisionScanScreen({ navigation }) {
       setConfirmed(type === 'confirm');
       if (type !== 'confirm') {
         setShowNutrition(false);
-        setDetected(data.detectedItems);
-        setSelected([...new Set(data.detectedItems
-          .filter(item => allowedIngredient(item) && (item.confidence == null || item.confidence >= 0.4))
-          .map(item => item.ingredientId))]);
+        const choices = scanChoices(data);
+        setDetected([...choices, ...data.detectedItems.filter(item => item && !allowedIngredient(item))]);
+        setSelected(choices.filter(item => item.confidence == null || item.confidence >= 0.4)
+          .map(item => item.ingredientId));
       }
       if (type === 'history') {
         setPhoto(null);
@@ -182,7 +174,7 @@ export function VisionScanScreen({ navigation }) {
   const canConfirm = validDetected.length > 0;
   const confirmedNames = confirmed ? validDetected.filter(item => selected.includes(item.ingredientId))
     .map(item => (item.nameVi || item.name)?.trim()).filter(Boolean) : [];
-  const ready = result && (confirmed || !canConfirm);
+  const ready = result && confirmed;
   const recipes = (result?.suggestedRecipes || []).filter(recipe => recipe.recipeId && !isDemo(recipe));
   const dupes = duplicateImageUrls(recipes);
   const menu = (result?.suggestedMenu?.meals || []).filter(
@@ -191,7 +183,7 @@ export function VisionScanScreen({ navigation }) {
   const photoUri = photo?.uri || imgUrl(result?.imageUrl);
   const isScanning = action.isPending && action.variables?.type === 'scan';
   const isConfirming = action.isPending && action.variables?.type === 'confirm';
-  const requestError = action.error?.message;
+  const requestError = action.error?.status === 429 ? chatError(action.error) : action.error?.message;
   const friendlyError = error || (/Unsupported FormDataPart/i.test(requestError ?? '')
     ? 'Chưa tải được ảnh. Hãy chọn lại rồi thử quét.' : requestError);
   const resultNotice = result?.message?.replace(/^Đã cập nhật danh sách nguyên liệu[.\s]*/, '').trim();
@@ -428,10 +420,15 @@ export function VisionScanScreen({ navigation }) {
                 </View>
               )}
 
+              {!canConfirm && <View style={ui.group}>
+                <Text style={ui.small}>Chưa tìm được nguyên liệu phù hợp. Bạn có thể đổi ảnh hoặc nhập tên nguyên liệu để hỏi Veggie.</Text>
+                <Button title="Hỏi Veggie" variant="secondary" icon={MessageCircle}
+                  onPress={() => toTab('ChatTab', {})} />
+              </View>}
               {confirmed && <View style={s.actionRow}>
                 {confirmedNames.length > 0 && <Button title="Hỏi Veggie" icon={MessageCircle} style={s.actionItem}
                   onPress={() => toTab('ChatTab', {
-                    scanAttachment: { id: result.scanId, ingredients: confirmedNames },
+                    scanAttachment: { id: result.scanId, ingredients: confirmedNames, result: { ...result, localUri: photo?.uri } },
                   })} />}
                 <Button title="Lên thực đơn" icon={CalendarDays} style={s.actionItem} variant="outline"
                   onPress={() => toTab('PlannerTab', { scanId: result.scanId, createRequestedAt: Date.now() })} />
