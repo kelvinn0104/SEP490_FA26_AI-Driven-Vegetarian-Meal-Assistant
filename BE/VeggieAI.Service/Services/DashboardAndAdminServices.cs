@@ -1303,7 +1303,14 @@ public class RoleService : IRoleService
             role.Name = request.Name;
             role.Description = request.Description;
 
-            var requestedPermissions = request.Permissions.ToHashSet();
+            var superAdminOnlyPerms = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "usr_role", "sys_log", "sys_ai"
+            };
+            var isModRole = RoleConstants.Normalize(role.Id) == RoleConstants.Mod;
+            var requestedPermissions = request.Permissions
+                .Where(p => !isModRole || !superAdminOnlyPerms.Contains(p))
+                .ToHashSet();
             var existingPermissions = role.RolePermissions.Select(p => p.PermissionId).ToHashSet();
             _unitOfWork.Context.RolePermissions.RemoveRange(
                 role.RolePermissions.Where(p => !requestedPermissions.Contains(p.PermissionId)));
@@ -1317,11 +1324,12 @@ public class RoleService : IRoleService
                 });
             }
 
+            var finalPermissions = requestedPermissions.ToList();
             await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
             {
                 Action = "Cập nhật vai trò",
                 Target = role.Name,
-                Details = $"Cập nhật phân quyền cho nhóm: {role.Name} ({request.Permissions.Count} quyền)",
+                Details = $"Cập nhật phân quyền cho nhóm: {role.Name} ({finalPermissions.Count} quyền)",
                 LogType = "role_management",
                 CreatedAt = DateTime.UtcNow
             });
@@ -1334,7 +1342,7 @@ public class RoleService : IRoleService
                 Name = role.Name,
                 Description = role.Description ?? string.Empty,
                 UserCount = 0,
-                Permissions = request.Permissions,
+                Permissions = finalPermissions,
                 IsSystem = role.IsSystem,
                 Theme = role.Theme,
                 Icon = role.Icon
