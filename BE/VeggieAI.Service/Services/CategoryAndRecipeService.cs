@@ -361,6 +361,16 @@ public class RecipeService : IRecipeService
         await _unitOfWork.Recipes.AddAsync(recipe);
         await _unitOfWork.CommitAsync();
 
+        if (nextStatus == "pending_verification")
+        {
+            await Notifier.QueueForStaffAsync(
+                db,
+                NotificationTypes.System,
+                $"Công thức #r{recipe.Id} mới chờ duyệt: {Notifier.Quote(recipe.Title)}.",
+                excludeUserId: creatorId);
+            await _unitOfWork.CommitAsync();
+        }
+
         var created = await _unitOfWork.Recipes.GetRecipeDetailAsync(recipe.Id);
         return MapRecipeToDto(created ?? recipe, includeIngredients: true);
     }
@@ -605,7 +615,7 @@ public class RecipeService : IRecipeService
             Author = r.Creator?.DisplayName ?? "VeggieAI Chef",
             Category = r.Category?.Name ?? "Món chay",
             CategoryId = r.CategoryId,
-            PublishedAt = r.CreatedAt.ToString("yyyy-MM-dd HH:mm"),
+            PublishedAt = r.CreatedAt.AddHours(7).ToString("yyyy-MM-dd HH:mm"),
             Views = r.ViewCount,
             Status = r.Status,
             ImageUrl = r.ImageUrl,

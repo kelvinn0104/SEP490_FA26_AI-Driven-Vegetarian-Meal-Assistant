@@ -26,6 +26,7 @@ export function requestMessage(status, data, path = "", method = "GET") {
   if (status === 401 && login) return "Email hoặc mật khẩu chưa đúng.";
   if (status === 401 && text === "Phiên đăng nhập đã hết hạn.") return text;
   if (status === 429 && /^Vui lòng chờ \d{1,6} giây\.$/.test(text)) return text;
+  if (status === 429 && /_DAILY_LIMIT$/.test(code) && text) return text;
   if (status === 403 && (code === "EMAIL_NOT_VERIFIED" || /chưa xác thực/i.test(text)))
     return "Email chưa xác thực. Hãy nhập mã đã gửi đến email.";
   if (status === 403 && /bị khóa|đã khóa/i.test(text)) return "Tài khoản đã bị khóa. Hãy liên hệ quản trị viên.";

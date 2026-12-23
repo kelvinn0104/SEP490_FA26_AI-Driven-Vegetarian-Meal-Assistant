@@ -175,7 +175,8 @@ test('normalizeModerationItem preserves valid nutrition on real and unlinked rec
 });
 
 test('toVnDateKey converts UTC timestamps to Asia/Ho_Chi_Minh (UTC+7) and validates calendar bounds', () => {
-  assert.equal(toVnDateKey('2026-12-07 18:30'), '2026-12-08');
+  assert.equal(toVnDateKey('2026-12-07 18:30'), '2026-12-07');
+  assert.equal(toVnDateKey('2026-12-07T18:30:00'), '2026-12-08');
   assert.equal(toVnDateKey('2026-12-07 16:59:59'), '2026-12-07');
   assert.equal(toVnDateKey('2026-12-07T17:00:00Z'), '2026-12-08');
   assert.equal(toVnDateKey('2026-11-05'), '2026-11-05');
@@ -196,8 +197,8 @@ test('buildFallbackChartSeries generates contiguous UTC+7 days, buckets activity
     const series = buildFallbackChartSeries(7, {
       users: [
         { joinedDate: '2026-12-06' },
-        { createdAt: '2026-12-07 18:00' }, // -> 2026-12-08
-        { createdAt: '2026-12-07 19:00' }, // -> 2026-12-08
+        { createdAt: '2026-12-07T18:00:00Z' }, // -> 2026-12-08
+        { createdAt: '2026-12-08 02:00' }, // -> 2026-12-08
       ],
       recipes: [
         { publishedAt: '2026-12-05 10:00' }, // -> 2026-12-05

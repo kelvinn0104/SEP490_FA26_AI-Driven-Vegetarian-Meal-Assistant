@@ -91,6 +91,7 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
   useEffect(() => {
     setRoleFilter(isModManagement ? 'Mod' : 'all');
     setNewUserRole(isModManagement ? 'Mod' : 'User');
+    setStatusFilter('all');
   }, [isModManagement]);
 
   const fetchUsers = useCallback(async () => {
@@ -265,7 +266,7 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
   const accountTabs = [
     { value: 'all', label: 'Tất cả' },
     { value: 'active', label: 'Hoạt động' },
-    { value: 'pending', label: 'Chờ OTP' },
+    ...(!isModManagement ? [{ value: 'pending', label: 'Chờ OTP' }] : []),
     { value: 'locked', label: 'Đã khóa' },
   ].map(tab => ({ ...tab, count: tab.value === 'all' ? scopedUsers.length :
     scopedUsers.filter(u => accountStatus(u) === tab.value).length }));

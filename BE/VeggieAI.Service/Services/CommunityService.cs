@@ -504,16 +504,36 @@ public class CommunityService : ICommunityService
                         break;
                 }
             }
-            if (flagged || sc.Priority != "low")
+            var targetLabel = report.TargetType switch
             {
-                var staffIds = await _db.Users
-                    .Where(u => (u.Role == AppRoles.Admin || u.Role == AppRoles.Moderator || u.Role == AppRoles.SuperAdmin || u.Role == AppRoles.Mod) && u.Status == "active" && u.Id != ownerId)
-                    .Select(u => u.Id).ToListAsync(ct);
-                var msg = flagged
-                    ? $"Nội dung ({report.TargetType} #{report.TargetId}) đã bị tự động ẩn: {sc.ReportCount} báo cáo, điểm uy tín {sc.Score}."
-                    : $"Nội dung ({report.TargetType} #{report.TargetId}) có {sc.ReportCount} báo cáo, điểm uy tín {sc.Score} (ưu tiên {sc.Priority}).";
-                foreach (var id in staffIds) Notifier.Queue(_db, id, NotificationTypes.System, msg);
-            }
+                "post" => "Bài viết",
+                "comment" => "Bình luận",
+                "recipe" => "Công thức",
+                _ => report.TargetType
+            };
+            var priorityLabel = sc.Priority switch
+            {
+                "high" => "cao",
+                "medium" => "trung bình",
+                _ => "thấp"
+            };
+            var categoryLabel = (report.Category ?? "").Trim().ToLowerInvariant() switch
+            {
+                "spam" => "spam / quảng cáo",
+                "nutrition_misinformation" => "sai lệch dinh dưỡng",
+                "misinformation" => "thông tin sai lệch",
+                "inappropriate" => "nội dung không phù hợp",
+                "harassment" => "quấy rối",
+                "non_vegan" => "không thuần chay",
+                "other" => "khác",
+                _ => report.Category
+            };
+            var msg = flagged
+                ? $"Báo cáo vi phạm (tự động ẩn): {targetLabel} #{report.TargetId} có {sc.ReportCount} báo cáo, điểm uy tín {sc.Score}."
+                : sc.Priority != "low"
+                    ? $"Báo cáo vi phạm (ưu tiên {priorityLabel}): {targetLabel} #{report.TargetId} có {sc.ReportCount} báo cáo, điểm uy tín {sc.Score}."
+                    : $"Báo cáo vi phạm mới: {targetLabel} #{report.TargetId} (lý do: {categoryLabel}).";
+            await Notifier.QueueForStaffAsync(_db, NotificationTypes.System, msg, excludeUserId: ownerId, ct: ct);
             await _db.SaveChangesAsync(ct);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
@@ -603,12 +623,19 @@ public class CommunityService : ICommunityService
                 ReviewedAt = DateTime.UtcNow,
             });
 
-            var staffIds = await _db.Users
-                .Where(u => (u.Role == AppRoles.Admin || u.Role == AppRoles.Moderator || u.Role == AppRoles.SuperAdmin || u.Role == AppRoles.Mod) && u.Status == "active" && u.Id != post.UserId)
-                .Select(u => u.Id).ToListAsync(ct);
             var verb = isResubmit ? "được sửa và gửi lại" : "mới chờ duyệt";
-            foreach (var id in staffIds)
-                Notifier.Queue(_db, id, NotificationTypes.System, $"Bài viết {verb}: {Notifier.Quote(post.Title)} (rủi ro {score.RiskLevel}).");
+            var riskLabel = score.RiskLevel switch
+            {
+                "high" => "cao",
+                "medium" => "trung bình",
+                _ => "thấp"
+            };
+            await Notifier.QueueForStaffAsync(
+                _db,
+                NotificationTypes.System,
+                $"Bài viết #{post.Id} {verb}: {Notifier.Quote(post.Title)} (rủi ro {riskLabel}).",
+                excludeUserId: post.UserId,
+                ct: ct);
             await _db.SaveChangesAsync(ct);
         }
         catch (Exception) when (!ct.IsCancellationRequested)

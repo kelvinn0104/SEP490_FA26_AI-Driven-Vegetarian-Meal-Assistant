@@ -195,7 +195,15 @@ public class ModerationService : IModerationService
         var total = await q.CountAsync(ct);
         var all = await q.Select(r => new
         {
-            r.Id, r.TargetType, r.TargetId, r.Category, r.Reason, r.Status, r.CreatedAt, r.HandledAt, r.ReporterId,
+            r.Id,
+            r.TargetType,
+            r.TargetId,
+            r.Category,
+            r.Reason,
+            r.Status,
+            r.CreatedAt,
+            r.HandledAt,
+            r.ReporterId,
             ReporterName = r.Reporter != null ? r.Reporter.DisplayName : "",
             ReporterCreatedAt = r.Reporter != null ? r.Reporter.CreatedAt : DateTime.UtcNow,
         }).ToListAsync(ct);
@@ -1331,6 +1339,14 @@ public class RoleService : IRoleService
             role.Description = request.Description;
 
             var requestedPermissions = request.Permissions.ToHashSet();
+            var superAdminOnlyPerms = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "usr_role", "sys_log", "sys_ai"
+            };
+            var isModRole = RoleConstants.Normalize(role.Id) == RoleConstants.Mod;
+            var requestedPermissions = request.Permissions
+                .Where(p => !isModRole || !superAdminOnlyPerms.Contains(p))
+                .ToHashSet();
             var existingPermissions = role.RolePermissions.Select(p => p.PermissionId).ToHashSet();
             _unitOfWork.Context.RolePermissions.RemoveRange(
                 role.RolePermissions.Where(p => !requestedPermissions.Contains(p.PermissionId)));
@@ -1344,11 +1360,13 @@ public class RoleService : IRoleService
                 });
             }
 
+            var finalPermissions = requestedPermissions.ToList();
             await _unitOfWork.Context.SystemLogs.AddAsync(new SystemLog
             {
                 Action = "Cập nhật vai trò",
                 Target = role.Name,
                 Details = $"Cập nhật phân quyền cho nhóm: {role.Name} ({request.Permissions.Count} quyền)",
+                Details = $"Cập nhật phân quyền cho nhóm: {role.Name} ({finalPermissions.Count} quyền)",
                 LogType = "role_management",
                 CreatedAt = DateTime.UtcNow
             });
@@ -1362,6 +1380,7 @@ public class RoleService : IRoleService
                 Description = role.Description ?? string.Empty,
                 UserCount = 0,
                 Permissions = request.Permissions,
+                Permissions = finalPermissions,
                 IsSystem = role.IsSystem,
                 Theme = role.Theme,
                 Icon = role.Icon

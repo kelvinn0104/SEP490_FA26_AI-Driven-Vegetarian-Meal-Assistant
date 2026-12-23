@@ -14,7 +14,7 @@ import {
 } from '../../components/admin/AdminPrimitives';
 import { cn, formatVnNumber } from '../../utils/adminHelpers';
 
-const LOCKED_FOR_MOD = new Set(['usr_role', 'sys_log']);
+const LOCKED_FOR_MOD = new Set(['usr_role', 'sys_log', 'sys_ai']);
 
 export const RoleManagementScreen = () => {
   const [roles, setRoles] = useState([]);
@@ -94,11 +94,12 @@ export const RoleManagementScreen = () => {
     try {
       setSaving(true);
       setModalError('');
+      const sanitizedPerms = Array.from(formPerms).filter((p) => !LOCKED_FOR_MOD.has(p));
       const saved = await rolesApi.saveRole(
         {
           name: formName.trim(),
           description: formDesc.trim(),
-          permissions: Array.from(formPerms),
+          permissions: sanitizedPerms,
         },
         editingRole.id
       );
@@ -340,7 +341,7 @@ export const RoleManagementScreen = () => {
                   </span>
                 ) : (
                   <span className="text-[11px] font-medium text-primary">
-                    Quản lý vai trò và xem nhật ký chỉ dành cho SuperAdmin.
+                    Quản lý vai trò, xem nhật ký và cấu hình AI chỉ dành cho SuperAdmin.
                   </span>
                 )}
               </div>
@@ -365,7 +366,8 @@ export const RoleManagementScreen = () => {
                       {visiblePermissions
                         .filter((p) => (p.group || 'Chung') === group)
                         .map((perm) => {
-                          const isChecked = isEditingSuperAdmin || formPerms.has(perm.id);
+                          const isLockedForMod = isEditingMod && LOCKED_FOR_MOD.has(perm.id);
+                          const isChecked = isEditingSuperAdmin || (!isLockedForMod && formPerms.has(perm.id));
                           const isLocked = !isEditingMod || LOCKED_FOR_MOD.has(perm.id);
                           return (
                             <button

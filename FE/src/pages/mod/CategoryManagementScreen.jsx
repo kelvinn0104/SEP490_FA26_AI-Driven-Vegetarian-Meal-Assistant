@@ -18,7 +18,6 @@ import {
   EmptyState,
   FilterToolbar,
   LoadingSkeleton,
-  SectionSwitch,
   Modal,
   SuperAdminReadOnlyBanner,
   ToastBanner,
@@ -26,10 +25,8 @@ import {
 } from '../../components/admin/AdminPrimitives';
 import { cn } from '../../utils/adminHelpers';
 
-const TYPE_LABELS = {
-  recipe: 'Công thức nấu ăn',
-  food_type: 'Nhóm thực phẩm',
-};
+const CATEGORY_TYPE = 'recipe';
+const CATEGORY_TYPE_LABEL = 'Công thức nấu ăn';
 
 function inferIconKeyFromName(name = '') {
   const n = String(name).toLowerCase();
@@ -54,13 +51,11 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
   const [toast, setToast] = useState('');
 
   const [search, setSearch] = useState(initialStaffSearch);
-  const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'recipe' | 'food_type'
 
   // Create / Edit Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState(null);
   const [formName, setFormName] = useState('');
-  const [formType, setFormType] = useState('recipe');
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState('');
 
@@ -73,8 +68,9 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
     try {
       setLoading(true);
       setError('');
-      const data = await categoriesApi.getCategories();
-      setCategories(Array.isArray(data) ? data : []);
+      const data = await categoriesApi.getCategories(CATEGORY_TYPE);
+      const list = Array.isArray(data) ? data : [];
+      setCategories(list.filter((c) => (c.type || CATEGORY_TYPE) === CATEGORY_TYPE));
     } catch (err) {
       setError(err.message || 'Không thể tải danh mục dinh dưỡng từ cơ sở dữ liệu.');
     } finally {
@@ -88,44 +84,15 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
 
   const filteredCategories = useMemo(() => {
     const match = staffSearch(search);
-    return categories.filter((c) => {
-      const matchesType = typeFilter === 'all' || c.type === typeFilter;
-      const matchesSearch =
-        match(c.id, c.name, c.description, c.slug);
-      return matchesType && matchesSearch;
-    });
-  }, [categories, search, typeFilter]);
-
-  const recipeCategories = useMemo(
-    () => filteredCategories.filter((c) => (c.type || 'recipe') === 'recipe'),
-    [filteredCategories]
-  );
-
-  const foodTypeCategories = useMemo(
-    () => filteredCategories.filter((c) => c.type === 'food_type'),
-    [filteredCategories]
-  );
-
-  const stats = useMemo(() => {
-    const recipeCount = categories.filter((c) => (c.type || 'recipe') === 'recipe').length;
-    const foodTypeCount = categories.filter((c) => c.type === 'food_type').length;
-    const totalLinkedRecipes = categories.reduce(
-      (sum, c) => sum + (Number(c.recipeCount) || 0),
-      0
+    return categories.filter((c) =>
+      match(c.id, c.name, c.description, c.slug)
     );
-    return {
-      total: categories.length,
-      recipeCount,
-      foodTypeCount,
-      totalLinkedRecipes,
-    };
-  }, [categories]);
+  }, [categories, search]);
 
   const openCreateModal = () => {
     if (!canWrite) return;
     setEditingCategory(null);
     setFormName('');
-    setFormType(typeFilter === 'food_type' ? 'food_type' : 'recipe');
     setModalError('');
     setIsModalOpen(true);
   };
@@ -134,7 +101,6 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
     if (!canWrite) return;
     setEditingCategory(cat);
     setFormName(cat.name || '');
-    setFormType(cat.type || 'recipe');
     setModalError('');
     setIsModalOpen(true);
   };
@@ -145,9 +111,9 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
 
     if (submitting) return;
     const trimmed = formName.trim().replace(/\s+/g, ' ');
-    if (categories.some(c => c.id !== editingCategory?.id && c.type === formType &&
+    if (categories.some(c => c.id !== editingCategory?.id &&
       c.name?.trim().localeCompare(trimmed, 'vi', { sensitivity: 'accent' }) === 0)) {
-      setModalError('Tên này đã có trong cùng nhóm danh mục.');
+      setModalError('Tên danh mục này đã tồn tại.');
       return;
     }
     if (!trimmed) {
@@ -160,7 +126,7 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
       setModalError('');
       const payload = {
         name: trimmed,
-        type: formType === 'food_type' ? 'food_type' : 'recipe',
+        type: CATEGORY_TYPE,
       };
 
       if (editingCategory) {
@@ -198,8 +164,16 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
     }
   };
 
+  const [sectionPages, setSectionPages] = useState({});
+  const PAGE_SIZE = 10;
+
   const renderCategoryGrid = (list, sectionTitle, sectionBadge) => {
     if (list.length === 0) return null;
+    const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+    const currentPage = Math.min(sectionPages[sectionTitle] || 1, totalPages);
+    const pagedList = list.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+    const setPage = (nextPage) =>
+      setSectionPages((prev) => ({ ...prev, [sectionTitle]: Math.max(1, Math.min(totalPages, nextPage)) }));
     return (
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -213,73 +187,94 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {list.map((cat) => (
+        <div className="grid grid-cols-1 gap-3">
+          {pagedList.map((cat) => (
             <article
               key={cat.id}
-              className="rounded-2xl bg-surface border border-outline-variant p-5 flex flex-col justify-between gap-4 hover:border-primary/50 transition-colors"
+              className="rounded-xl bg-surface border border-outline-variant px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-primary/50 transition-colors"
             >
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="w-11 h-11 rounded-xl bg-secondary-container/70 border border-outline-variant flex items-center justify-center text-primary shrink-0">
-                    {renderIcon(cat.icon || inferIconKeyFromName(cat.name), {
-                      className: 'w-5 h-5',
-                    })}
-                  </div>
-
-                  {canWrite && (
-                    <div className="flex items-center gap-1">
-                      <ActionIcon
-                        icon={<Pencil className="w-4 h-4" aria-hidden="true" />}
-                        label="Chỉnh sửa danh mục"
-                        tone="primary"
-                        onClick={() => openEditModal(cat)}
-                      />
-                      <ActionIcon
-                        icon={<Trash2 className="w-4 h-4" aria-hidden="true" />}
-                        label="Xóa danh mục"
-                        tone="danger"
-                        onClick={() => {
-                          setDeleteError('');
-                          setCatToDelete(cat);
-                        }}
-                      />
-                    </div>
-                  )}
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="w-10 h-10 rounded-xl bg-secondary-container/70 border border-outline-variant flex items-center justify-center text-primary shrink-0">
+                  {renderIcon(cat.icon || inferIconKeyFromName(cat.name), {
+                    className: 'w-5 h-5',
+                  })}
                 </div>
-
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-semibold text-base text-on-surface">{cat.name}</h3>
-                    <span className="px-2 py-0.5 rounded-full bg-surface-container-low border border-outline-variant text-[10px] font-mono font-semibold uppercase text-on-surface-variant">
-                      {cat.type || 'recipe'}
-                    </span>
+                    <h3 className="font-semibold text-sm text-on-surface truncate">{cat.name}</h3>
                   </div>
                   {cat.description && (
-                    <p className="text-xs text-on-surface-variant mt-1.5 leading-relaxed line-clamp-2">
+                    <p className="text-xs text-on-surface-variant mt-0.5 truncate">
                       {cat.description}
                     </p>
                   )}
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-outline-variant/70 space-y-1.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-on-surface-variant">Năng lượng TB:</span>
-                  <span className="font-mono font-semibold text-on-surface">
-                    {cat.avgCalories || '0 kcal'}
-                  </span>
+              <div className="flex items-center justify-between sm:justify-end gap-4 sm:gap-6 shrink-0 text-xs">
+                <div className="flex items-center gap-4">
+                  <div className="text-right">
+                    <span className="text-on-surface-variant block text-[11px]">Năng lượng TB</span>
+                    <span className="font-mono font-semibold text-on-surface">
+                      {cat.avgCalories || '0 kcal'}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-on-surface-variant block text-[11px]">Công thức</span>
+                    <span className="font-mono font-bold text-primary tabular-nums">
+                      {cat.recipeCount ?? 0} món
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-on-surface-variant">Công thức liên kết:</span>
-                  <span className="font-mono font-bold text-primary tabular-nums">
-                    {cat.recipeCount ?? 0} món
-                  </span>
-                </div>
+
+                {canWrite && (
+                  <div className="flex items-center gap-1">
+                    <ActionIcon
+                      icon={<Pencil className="w-4 h-4" aria-hidden="true" />}
+                      label="Chỉnh sửa danh mục"
+                      tone="primary"
+                      onClick={() => openEditModal(cat)}
+                    />
+                    <ActionIcon
+                      icon={<Trash2 className="w-4 h-4" aria-hidden="true" />}
+                      label="Xóa danh mục"
+                      tone="danger"
+                      onClick={() => {
+                        setDeleteError('');
+                        setCatToDelete(cat);
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             </article>
           ))}
         </div>
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between pt-2 text-xs text-on-surface-variant">
+            <span>
+              Trang <b className="text-on-surface">{currentPage}</b> / {totalPages} ({list.length} danh mục)
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setPage(currentPage - 1)}
+                className="h-8 px-3 rounded-lg border border-outline-variant bg-surface hover:bg-surface-container-low font-semibold text-on-surface disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              >
+                Trước
+              </button>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage(currentPage + 1)}
+                className="h-8 px-3 rounded-lg border border-outline-variant bg-surface hover:bg-surface-container-low font-semibold text-on-surface disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              >
+                Sau
+              </button>
+            </div>
+          </div>
+        )}
       </section>
     );
   };
@@ -318,26 +313,12 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
       <ToastBanner message={toast} onClose={() => setToast('')} />
       <ApiErrorBanner error={error} onDismiss={() => setError('')} onRetry={fetchCategories} />
 
-      <SectionSwitch
-        label="Loại danh mục"
-        selected={typeFilter}
-        onSelect={setTypeFilter}
-        items={[
-          { id: 'all', label: 'Tất cả', count: !loading && !error ? stats.total : null },
-          { id: 'recipe', label: 'Công thức', count: !loading && !error ? stats.recipeCount : null },
-          { id: 'food_type', label: 'Thực phẩm', count: !loading && !error ? stats.foodTypeCount : null },
-        ]}
-      />
-
       <FilterToolbar
         search={search}
         onSearchChange={setSearch}
         searchPlaceholder="Tìm danh mục"
         resultCount={filteredCategories.length}
-        onReset={() => {
-          setSearch('');
-          setTypeFilter('all');
-        }}
+        onReset={() => setSearch('')}
       />
 
       {loading ? (
@@ -347,20 +328,15 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
           <EmptyState
             icon={<Shapes className="w-6 h-6 text-primary" aria-hidden="true" />}
             title="Chưa có danh mục phù hợp"
-            description="Thử đổi từ khóa hoặc chọn loại danh mục khác."
+            description="Thử đổi từ khóa tìm kiếm hoặc thêm danh mục mới."
           />
         </div>
       ) : (
         <div className="space-y-6">
           {renderCategoryGrid(
-            recipeCategories,
-            TYPE_LABELS.recipe,
-            `${recipeCategories.length} danh mục`
-          )}
-          {renderCategoryGrid(
-            foodTypeCategories,
-            TYPE_LABELS.food_type,
-            `${foodTypeCategories.length} nhóm`
+            filteredCategories,
+            CATEGORY_TYPE_LABEL,
+            `${filteredCategories.length} danh mục`
           )}
         </div>
       )}
@@ -417,7 +393,7 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
                 {formName.trim() || 'Xem trước danh mục'}
               </p>
               <p className="text-[11px] text-on-surface-variant font-mono">
-                {TYPE_LABELS[formType]}
+                {CATEGORY_TYPE_LABEL}
               </p>
             </div>
           </div>
@@ -437,18 +413,6 @@ export const CategoryManagementScreen = ({ readOnly = false }) => {
               placeholder="Ví dụ: Món kho đậm đà, Salad thanh mát..."
               className="w-full h-10 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-primary"
             />
-          </div>
-
-          <div>
-            <label htmlFor="CategoryManagement-formType" className="font-semibold text-on-surface block mb-1">Phân loại hệ thống</label>
-            <select id="CategoryManagement-formType"
-              value={formType}
-              onChange={(e) => setFormType(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-xs font-semibold text-on-surface focus:outline-none focus:border-primary cursor-pointer"
-            >
-              <option value="recipe">Công thức nấu ăn</option>
-              <option value="food_type">Nhóm thực phẩm</option>
-            </select>
           </div>
 
         </form>

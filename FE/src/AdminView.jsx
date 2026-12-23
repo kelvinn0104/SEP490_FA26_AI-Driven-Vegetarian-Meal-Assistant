@@ -113,6 +113,7 @@ export default function AdminView({
           <Header
             currentScreen={currentScreen}
             userRole={userRole}
+            pendingCount={pendingCount}
             currentUser={
               currentUser || { name: 'Admin', email: 'admin@veggie.vn' }
             }

@@ -35,7 +35,7 @@ public class FeedbackService : IFeedbackService
 
     public async Task<List<FeedbackReportDto>> GetFeedbacksAsync(string? type = null, string? category = null, string? status = null, string? search = null)
     {
-        var result = new List<FeedbackReportDto>();
+        var items = new List<(DateTime CreatedAtUtc, FeedbackReportDto Dto)>();
 
         if (string.IsNullOrWhiteSpace(type) || type == "all" || type == "report")
         {
@@ -65,9 +65,31 @@ public class FeedbackService : IFeedbackService
 
             var reports = await repQuery.OrderByDescending(r => r.CreatedAt).ToListAsync();
 
+            var openByTarget = await _unitOfWork.Context.Reports.AsNoTracking()
+                .Where(r => r.Status == "open")
+                .Select(r => new
+                {
+                    r.TargetType,
+                    r.TargetId,
+                    r.ReporterId,
+                    Created = r.Reporter != null ? r.Reporter.CreatedAt : DateTime.UtcNow
+                })
+                .ToListAsync();
+
+            var scores = openByTarget
+                .GroupBy(r => (r.TargetType, r.TargetId))
+                .ToDictionary(g => g.Key, g =>
+                {
+                    var distinct = g.GroupBy(x => x.ReporterId).Select(x => x.First()).ToList();
+                    return (
+                        Count: distinct.Count,
+                        Score: Math.Round(distinct.Sum(x => ReportScoring.ReporterWeight(x.Created)), 2)
+                    );
+                });
+
             foreach (var r in reports)
             {
-                result.Add(await MapReportAsync(r));
+                items.Add((r.CreatedAt, await MapReportAsync(r, scores)));
             }
         }
 
@@ -96,7 +118,7 @@ public class FeedbackService : IFeedbackService
             foreach (var f in aiItems)
             {
                 var reviewerName = f.Reviewer?.DisplayName ?? "Điều phối viên";
-                result.Add(new FeedbackReportDto
+                items.Add((f.CreatedAt, new FeedbackReportDto
                 {
                     Id = f.Id,
                     FeedbackType = "ai_feedback",
@@ -115,11 +137,16 @@ public class FeedbackService : IFeedbackService
                     CreatedAt = f.CreatedAt.ToString("dd/MM/yyyy HH:mm"),
                     HandlerName = f.Handler?.DisplayName,
                     ResolutionNote = f.Status == "resolved" ? "Đã ghi nhận cải thiện AI." : null
-                });
+                }));
             }
         }
 
-        return result.OrderBy(r => r.Status == "open" ? 0 : 1).ThenByDescending(r => r.CreatedAt).ToList();
+        return items
+            .OrderBy(x => x.Dto.Status == "open" ? 0 : 1)
+            .ThenByDescending(x => x.Dto.Status == "open" ? (x.Dto.TrustScore ?? -1d) : -1d)
+            .ThenByDescending(x => x.CreatedAtUtc)
+            .Select(x => x.Dto)
+            .ToList();
     }
 
     public async Task<FeedbackOverviewStatsDto> GetFeedbackStatsAsync()
@@ -215,13 +242,21 @@ public class FeedbackService : IFeedbackService
         };
 
         await _unitOfWork.Context.AiFeedbacks.AddAsync(feedback);
+        var aiTargetLabel = feedback.TargetType == "meal_plan" ? "Thực đơn AI" : "Tư vấn AI";
+        await Notifier.QueueForStaffAsync(
+            _unitOfWork.Context,
+            NotificationTypes.System,
+            $"Phản hồi AI mới ({feedback.Rating}/5 sao): {aiTargetLabel} #{feedback.TargetId}.",
+            excludeUserId: reviewerId);
         await _unitOfWork.CommitAsync();
 
         var list = await GetFeedbacksAsync("ai_feedback", null, null, null);
         return list.First(r => r.Id == feedback.Id && r.FeedbackType == "ai_feedback");
     }
 
-    private async Task<FeedbackReportDto> MapReportAsync(Report r)
+    private async Task<FeedbackReportDto> MapReportAsync(
+        Report r,
+        Dictionary<(string TargetType, int TargetId), (int Count, double Score)>? scores = null)
     {
         string targetTitle = r.TargetType == "recipe" ? $"Công thức #{r.TargetId}" :
                              r.TargetType == "comment" ? $"Bình luận #{r.TargetId}" : $"Bài viết #{r.TargetId}";
@@ -237,7 +272,22 @@ public class FeedbackService : IFeedbackService
             if (post != null) targetTitle = post.Title;
         }
 
+        (int Count, double Score) sc = default;
+        if (scores != null)
+        {
+            scores.TryGetValue((r.TargetType, r.TargetId), out sc);
+        }
+        else
+        {
+            var score = Math.Round(ReportScoring.ReporterWeight(r.Reporter?.CreatedAt ?? DateTime.UtcNow), 2);
+            sc = (1, score);
+        }
+
         var reporterName = r.Reporter?.DisplayName ?? "Người dùng";
+        var reporterAgeDays = r.Reporter != null
+            ? Math.Max(0, (int)(DateTime.UtcNow - r.Reporter.CreatedAt).TotalDays)
+            : 0;
+
         return new FeedbackReportDto
         {
             Id = r.Id,
@@ -255,7 +305,11 @@ public class FeedbackService : IFeedbackService
             CreatedAt = r.CreatedAt.ToString("dd/MM/yyyy HH:mm"),
             HandledAt = r.HandledAt?.ToString("dd/MM/yyyy HH:mm"),
             HandlerName = r.Handler?.DisplayName,
-            ResolutionNote = r.Status == "resolved" ? "Đã xử lý bởi Điều phối viên." : (r.Status == "dismissed" ? "Đã từ chối báo cáo." : null)
+            ResolutionNote = r.Status == "resolved" ? "Đã xử lý bởi Điều phối viên." : (r.Status == "dismissed" ? "Đã từ chối báo cáo." : null),
+            ReportCount = sc.Count == 0 ? 1 : sc.Count,
+            TrustScore = sc.Score,
+            Priority = ReportScoring.Priority(sc.Score),
+            ReporterAgeDays = reporterAgeDays
         };
     }
 

@@ -20,5 +20,6 @@ export function decimal(value) {
 
 export function initialStaffSearch() {
   const id = new URLSearchParams(window.location.search).get('item');
-  return id ? '#' + id : '';
+  if (!id) return '';
+  return /^[a-z]*-?\d+$/i.test(id) ? '#' + id : id;
 }

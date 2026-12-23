@@ -123,7 +123,7 @@ function isValidUtcCalendarParts(y, m, d, hh = 0, min = 0, sec = 0) {
 }
 
 /**
- * Convert a BE UTC timestamp ("yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss", ISO)
+ * Convert a Vietnam local date-time (space separator), UTC ISO timestamp
  * or date-only string ("yyyy-MM-dd") to `YYYY-MM-DD` in Asia/Ho_Chi_Minh (UTC+7).
  */
 export function toVnDateKey(rawTimestamp) {
@@ -162,10 +162,20 @@ export function toVnDateKey(rawTimestamp) {
     return vn.toISOString().slice(0, 10);
   }
 
-  // "yyyy-MM-dd HH:mm" or "yyyy-MM-dd HH:mm:ss" (BE UTC strings without Z)
-  const spaceUtcMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?$/);
-  if (spaceUtcMatch) {
-    const [, yyyy, mm, dd, hh, min, sec] = spaceUtcMatch;
+  // "yyyy-MM-dd HH:mm" or "yyyy-MM-dd HH:mm:ss" (BE VN-time UTC+7 strings)
+  const spaceVnMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?$/);
+  if (spaceVnMatch) {
+    const [, yyyy, mm, dd, hh, min, sec] = spaceVnMatch;
+    if (!isValidUtcCalendarParts(Number(yyyy), Number(mm), Number(dd), Number(hh), Number(min), Number(sec || 0))) {
+      return null;
+    }
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  // "yyyy-MM-ddTHH:mm" or "yyyy-MM-ddTHH:mm:ss" (BE ISO UTC strings without Z)
+  const isoUtcMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?$/);
+  if (isoUtcMatch) {
+    const [, yyyy, mm, dd, hh, min, sec] = isoUtcMatch;
     const yNum = Number(yyyy);
     const mNum = Number(mm);
     const dNum = Number(dd);

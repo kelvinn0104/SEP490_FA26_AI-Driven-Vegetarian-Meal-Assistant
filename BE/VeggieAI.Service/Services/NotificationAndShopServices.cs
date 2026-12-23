@@ -36,6 +36,27 @@ public static class Notifier
         });
     }
 
+    /// <summary>
+    /// Gửi thông báo cho toàn bộ nhân sự vận hành đang hoạt động (Moderator/Admin), trừ người tạo sự kiện nếu có.
+    /// </summary>
+    public static async Task QueueForStaffAsync(
+        VeggieAIDbContext db,
+        string type,
+        string content,
+        int? excludeUserId = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(content)) return;
+        var query = db.Users.AsNoTracking()
+            .Where(u => (u.Role == AppRoles.Admin || u.Role == AppRoles.Moderator || u.Role == AppRoles.SuperAdmin || u.Role == AppRoles.Mod)
+                        && u.Status == "active");
+        if (excludeUserId is int excluded && excluded > 0)
+            query = query.Where(u => u.Id != excluded);
+
+        var staffIds = await query.Select(u => u.Id).ToListAsync(ct);
+        foreach (var id in staffIds) Queue(db, id, type, content);
+    }
+
     public static string Quote(string title) => $"\"{(title.Length > 80 ? title[..80] + "…" : title)}\"";
 }
 

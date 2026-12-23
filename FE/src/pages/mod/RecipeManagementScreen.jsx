@@ -2,7 +2,7 @@ import { categoryLabel, splitRecipeInstructions } from '../../user/data';
 import './review.css';
 import { publicationGaps } from '../../utils/reviewQueue';
 import { SearchSelect } from '../../components/admin/SearchSelect';
-import { initialStaffSearch, staffSearch, decimal } from '../../utils/staffInput';
+import { staffSearch, decimal } from '../../utils/staffInput';
 import { useRef, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -18,7 +18,9 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import {
+  API_BASE,
   categoriesApi,
+  getAuthToken,
   ingredientsApi,
   recipeImageUrl,
   recipesApi,
@@ -64,7 +66,8 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
 
-  const [searchQuery, setSearchQuery] = useState(initialStaffSearch);
+  const [searchQuery, setSearchQuery] = useState('');
+  const initialItemRef = useRef(new URLSearchParams(window.location.search).get('item'));
   const [statusFilter, setStatusFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
 
@@ -90,6 +93,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
   // Form fields
   const [formTitle, setFormTitle] = useState('');
   const [formCategoryId, setFormCategoryId] = useState('');
+  const [formServings, setFormServings] = useState('1');
   const [formStatus, setFormStatus] = useState('draft');
   const [formImageUrl, setFormImageUrl] = useState('');
   const [formInstructions, setFormInstructions] = useState('');
@@ -107,14 +111,36 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
       setError('');
       const [recipeList, categoryList, ingList] = await Promise.all([
         recipesApi.getRecipes(),
-        categoriesApi.getCategories(),
+        categoriesApi.getCategories('recipe'),
         ingredientsApi.getIngredients(),
       ]);
       const cats = Array.isArray(categoryList) ? categoryList : [];
       const ings = Array.isArray(ingList) ? ingList : [];
-      setRecipes(Array.isArray(recipeList) ? recipeList : []);
+      const list = Array.isArray(recipeList) ? recipeList : [];
+      setRecipes(list);
       setCategories(cats);
       setAllIngredients(ings);
+      if (initialItemRef.current) {
+        const key = initialItemRef.current.trim();
+        const keyLower = key.toLowerCase();
+        const found = list.find((r) => {
+          const idStr = String(r.id ?? '').toLowerCase();
+          const numStr = String(r.numericId ?? '');
+          const titleStr = String(r.title ?? '').toLowerCase();
+          return (
+            idStr === keyLower ||
+            idStr === `r${keyLower}` ||
+            (numStr && numStr === key) ||
+            (keyLower.length >= 3 && titleStr.startsWith(keyLower))
+          );
+        });
+        initialItemRef.current = null;
+        if (found) {
+          setDetailRecipe(found);
+          setDetailOpen(true);
+          loadRecipeDetail(found.id);
+        }
+      }
     } catch (err) {
       setError(err.message || 'Chưa tải được danh sách công thức.');
     } finally {
@@ -178,6 +204,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
       setEditingRecipe(full);
       setFormTitle(full.title || '');
       setFormCategoryId(String(full.categoryId || ''));
+      setFormServings(String(Math.max(1, Number(full.servings) || 1)));
       setFormStatus(full.status || 'draft');
       setFormImageUrl(full.imageUrl || '');
       setFormInstructions(full.instructions || '');
@@ -185,7 +212,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
         (Array.isArray(full.ingredients) ? full.ingredients : []).map((ri) => ({
           ingredientId: ri.ingredientId,
           ingredientName: ri.name || ri.ingredientName || `Nguyên liệu #${ri.ingredientId}`,
-          quantityG: Number((Number(ri.quantityG) / Math.max(1, full.servings || 1)).toFixed(2)),
+          quantityG: Number(Number(ri.quantityG).toFixed(2)),
         }))
       );
     } catch (err) {
@@ -207,6 +234,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
     setModalError('');
     setFormTitle('');
     setFormCategoryId('');
+    setFormServings('1');
     setFormStatus('draft');
     setFormImageUrl('');
     setFormInstructions('');
@@ -223,6 +251,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
     setModalError('');
     setFormTitle(recipe.title || '');
     setFormCategoryId(String(recipe.categoryId || ''));
+    setFormServings(String(Math.max(1, Number(recipe.servings) || 1)));
     setFormStatus(recipe.status || 'draft');
     setFormImageUrl(recipe.imageUrl || '');
     setFormInstructions(recipe.instructions || '');
@@ -359,7 +388,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
       const payload = {
         title: formTitle.trim(),
         categoryId: categoryIdInt,
-        servings: 1,
+        servings: Math.max(1, parseInt(formServings, 10) || 1),
         status: formStatus,
         imageUrl: formImageUrl.trim() || null,
         instructions: formInstructions.trim(),
@@ -386,12 +415,106 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
     }
   };
 
+  const extractIngredientLines = (instructions = '') => {
+    const match = instructions.match(/##\s*Nguyên liệu\s*\n([\s\S]*?)(?=\n##\s|$)/i);
+    if (!match) return [];
+    const results = [];
+    for (const raw of match[1].split('\n')) {
+      const clean = raw.replace(/^[-*•]\s*/, '').trim();
+      if (clean.length <= 1) continue;
+      if (/^gia vị\s*:/i.test(clean)) {
+        const parts = clean.replace(/^gia vị\s*:/i, '').split(',').map((s) => s.trim()).filter((s) => s.length > 1);
+        results.push(...parts);
+      } else {
+        results.push(clean);
+      }
+    }
+    return results;
+  };
+
+  const estimateNutritionWithAI = async (name) => {
+    try {
+      const token = getAuthToken();
+      const res = await fetch(`${API_BASE}/ai/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          message: `Ước lượng dinh dưỡng trên 100g cho nguyên liệu chay "${name}". Chỉ trả về duy nhất 1 JSON object hợp lệ (không markdown): {"kcalPer100g": number, "proteinPer100g": number, "carbPer100g": number, "fatPer100g": number, "fiberPer100g": number, "ironMg": number, "calciumMg": number, "zincMg": number}`,
+        }),
+      });
+      if (!res.ok) throw new Error('AI unavailable');
+      const data = await res.json();
+      const text = data?.data?.reply || data?.reply || data?.data?.message || data?.message || '';
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        const parsed = JSON.parse(jsonMatch[0]);
+        return {
+          kcalPer100g: Math.max(0, Number(parsed.kcalPer100g) || 40),
+          proteinPer100g: Math.max(0, Number(parsed.proteinPer100g) || 2),
+          carbPer100g: Math.max(0, Number(parsed.carbPer100g) || 8),
+          fatPer100g: Math.max(0, Number(parsed.fatPer100g) || 0.5),
+          fiberPer100g: Math.max(0, Number(parsed.fiberPer100g) || 1.5),
+          ironMg: Math.max(0, Number(parsed.ironMg) || 0),
+          calciumMg: Math.max(0, Number(parsed.calciumMg) || 0),
+          zincMg: Math.max(0, Number(parsed.zincMg) || 0),
+        };
+      }
+    } catch {
+      // Fallback if AI endpoint is unavailable
+    }
+    return { kcalPer100g: 40, proteinPer100g: 2, carbPer100g: 8, fatPer100g: 0.5 };
+  };
+
   const handleToggleStatus = async (recipe) => {
     if (!canPublish || statusBusy || !recipe) return;
-    const nextStatus = recipe.status === 'published' ? 'hidden' : 'published';
+    const nextStatus = recipe.nextStatus || (recipe.status === 'published' ? 'hidden' : 'published');
     try {
       setStatusBusy(true);
       setStatusError('');
+      if (nextStatus === 'published' && recipe.status === 'pending_verification') {
+        const lines = extractIngredientLines(recipe.instructions || '');
+        const existingNames = new Set(allIngredients.map((i) => i.name.trim().toLowerCase()));
+        const addedIngredients = [];
+        for (const line of lines) {
+          const qtyMatch = line.match(/^(\d+(?:[.,]\d+)?)\s*(g|gram|kg|ml)?\s+(.+)$/i);
+          const qtyG = qtyMatch ? Math.max(1, parseFloat(qtyMatch[1].replace(',', '.'))) : 100;
+          const ingName = (qtyMatch ? qtyMatch[3] : line).trim();
+          if (!ingName || existingNames.has(ingName.toLowerCase())) continue;
+          const nutrition = await estimateNutritionWithAI(ingName);
+          try {
+            const created = await ingredientsApi.createIngredient({
+              name: ingName,
+              ...nutrition,
+              isAllergen: false,
+            });
+            if (created?.id) {
+              existingNames.add(ingName.toLowerCase());
+              addedIngredients.push({ ingredientId: created.id, quantityG: qtyG });
+            }
+          } catch {
+            // Skip if duplicate or creation fails
+          }
+        }
+        if (addedIngredients.length > 0) {
+          const full = await recipesApi.getRecipeById(recipe.id).catch(() => recipe);
+          const currentIngs = (full?.ingredients || []).map((ri) => ({
+            ingredientId: ri.ingredientId,
+            quantityG: Number(ri.quantityG) || 100,
+          }));
+          await recipesApi.updateRecipe(recipe.id, {
+            title: full.title || recipe.title,
+            categoryId: full.categoryId || recipe.categoryId || 1,
+            servings: Math.max(1, Number(full.servings) || 1),
+            status: 'pending_verification',
+            imageUrl: full.imageUrl || null,
+            instructions: full.instructions || recipe.instructions || '',
+            ingredients: [...currentIngs, ...addedIngredients],
+          }).catch(() => {});
+        }
+      }
       await recipesApi.updateStatus(recipe.id, nextStatus);
       setStatusTarget(null);
       setToast(
@@ -556,7 +679,28 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
               onClick={() => openEditModal(recipe)}
             />
           )}
-          {canPublish && (
+          {canPublish && recipe.status === 'pending_verification' ? (
+            <>
+              <ActionIcon
+                icon={<CheckCircle2 className="w-4 h-4" aria-hidden="true" />}
+                label="Kiểm duyệt (Xuất bản)"
+                tone="primary"
+                onClick={() => {
+                  setStatusError('');
+                  setStatusTarget({ ...recipe, nextStatus: 'published' });
+                }}
+              />
+              <ActionIcon
+                icon={<EyeOff className="w-4 h-4" aria-hidden="true" />}
+                label="Huỷ công thức"
+                tone="danger"
+                onClick={() => {
+                  setStatusError('');
+                  setStatusTarget({ ...recipe, nextStatus: 'hidden' });
+                }}
+              />
+            </>
+          ) : canPublish && (
             <ActionIcon
               icon={
                 recipe.status === 'published' ? (
@@ -965,13 +1109,27 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="font-semibold text-on-surface block mb-1">
                 Danh mục <span className="text-error">*</span>
               </label>
               <SearchSelect label="Danh mục" value={formCategoryId} onChange={setFormCategoryId}
                 options={categories.map(c => ({ value: String(c.id), label: categoryLabel(c.name) }))} />
+            </div>
+            <div>
+              <label htmlFor="RecipeManagement-formServings" className="font-semibold text-on-surface block mb-1">
+                Định lượng (người)
+              </label>
+              <input
+                id="RecipeManagement-formServings"
+                type="number"
+                min={1}
+                step={1}
+                value={formServings}
+                onChange={(e) => setFormServings(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm font-mono text-on-surface focus:outline-none focus:border-primary"
+              />
             </div>
             <div>
               <label htmlFor="RecipeManagement-formStatus" className="font-semibold text-on-surface block mb-1">Trạng thái</label>
@@ -998,7 +1156,7 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
           <div className="p-3.5 rounded-xl bg-surface-container-low/70 border border-outline-variant space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="font-semibold text-primary">
-                Nguyên liệu cho 1 người ({formIngredients.length})
+                Nguyên liệu cho {Math.max(1, parseInt(formServings, 10) || 1)} người ({formIngredients.length})
               </label>
               {formIngredients.length > 0 && (
                 <span className="text-xs text-on-surface-variant tabular-nums">
@@ -1102,11 +1260,26 @@ export const RecipeManagementScreen = ({ readOnly = false }) => {
       {/* Confirm Delete Dialog */}
       <ConfirmDialog key={statusTarget?.id || 'status'}
         isOpen={Boolean(statusTarget)}
-        title={statusTarget?.status === 'published' ? 'Ẩn công thức?' : 'Xuất bản công thức?'}
-        description={statusTarget?.title + (statusTarget?.status === 'published'
-          ? ' sẽ không còn hiển thị trong kho công khai.' : ' sẽ hiển thị trong kho công khai.')}
-        confirmLabel={statusTarget?.status === 'published' ? 'Ẩn công thức' : 'Xuất bản'}
-        tone={statusTarget?.status === 'published' ? 'danger' : 'primary'}
+        title={
+          statusTarget?.nextStatus === 'hidden'
+            ? (statusTarget?.status === 'pending_verification' ? 'Huỷ công thức chờ duyệt?' : 'Ẩn công thức?')
+            : statusTarget?.status === 'published'
+            ? 'Ẩn công thức?'
+            : 'Xuất bản công thức?'
+        }
+        description={statusTarget?.title + (
+          statusTarget?.nextStatus === 'hidden' || statusTarget?.status === 'published'
+            ? ' sẽ không còn hiển thị trong kho công khai.'
+            : ' sẽ hiển thị trong kho công khai.'
+        )}
+        confirmLabel={
+          statusTarget?.nextStatus === 'hidden'
+            ? (statusTarget?.status === 'pending_verification' ? 'Huỷ công thức' : 'Ẩn công thức')
+            : statusTarget?.status === 'published'
+            ? 'Ẩn công thức'
+            : 'Xuất bản'
+        }
+        tone={statusTarget?.nextStatus === 'hidden' || statusTarget?.status === 'published' ? 'danger' : 'primary'}
         onClose={() => !statusBusy && setStatusTarget(null)} onConfirm={() => handleToggleStatus(statusTarget)}
         loading={statusBusy} error={statusError} />
       <ConfirmDialog

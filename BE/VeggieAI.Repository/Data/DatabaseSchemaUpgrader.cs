@@ -185,6 +185,16 @@ CREATE TABLE IF NOT EXISTS veggieai.""VideoRecipe"" (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ""IX_VideoRecipe_VideoId"" ON veggieai.""VideoRecipe"" (""VideoId"");";
 
+    /// <summary>22/12/2026: đếm lượt dùng AI theo tài khoản/ngày (database/migrations/20261222_ai_daily_usage.sql).</summary>
+    private const string Sql20261222AiUsage = @"
+CREATE TABLE IF NOT EXISTS veggieai.""AiDailyUsage"" (
+    ""UserId""    INT         NOT NULL REFERENCES veggieai.""User""(""Id"") ON DELETE CASCADE,
+    ""UsageDate"" DATE        NOT NULL,
+    ""Feature""   VARCHAR(30) NOT NULL,
+    ""Count""     INT         NOT NULL DEFAULT 0,
+    PRIMARY KEY (""UserId"", ""UsageDate"", ""Feature"")
+);";
+
     public static void Upgrade(VeggieAIDbContext db)
     {
         if (!db.Database.IsRelational()) return;
@@ -193,6 +203,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ""IX_VideoRecipe_VideoId"" ON veggieai.""Video
         db.Database.ExecuteSqlRaw(@"ALTER TABLE veggieai.""ChatMessage"" ADD COLUMN IF NOT EXISTS ""CitationsJson"" TEXT;");
         db.Database.ExecuteSqlRaw(Sql20261129);
         db.Database.ExecuteSqlRaw(Sql20261202Video);
+        db.Database.ExecuteSqlRaw(Sql20261222AiUsage);
         db.Database.ExecuteSqlRaw(@"
 ALTER TABLE veggieai.""AiModelLog"" ADD COLUMN IF NOT EXISTS ""Feature"" VARCHAR(50);
 ALTER TABLE veggieai.""AiModelLog"" ADD COLUMN IF NOT EXISTS ""QuerySummary"" VARCHAR(500);

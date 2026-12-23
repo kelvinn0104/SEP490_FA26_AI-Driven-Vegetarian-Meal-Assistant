@@ -132,6 +132,12 @@ public class VeganProductService : IVeganProductService
         };
 
         _unitOfWork.Context.VeganProductScans.Add(item);
+        var flagNote = detectedFlags.Count > 0 ? $" (phát hiện {detectedFlags.Count} thành phần nghi ngờ)" : string.Empty;
+        await Notifier.QueueForStaffAsync(
+            _unitOfWork.Context,
+            NotificationTypes.System,
+            $"Sản phẩm chờ thẩm định nhãn: {Notifier.Quote(item.ProductName)}{flagNote}.",
+            excludeUserId: userId);
         await _unitOfWork.CommitAsync();
 
         return (await GetProductByIdAsync(item.Id))!;

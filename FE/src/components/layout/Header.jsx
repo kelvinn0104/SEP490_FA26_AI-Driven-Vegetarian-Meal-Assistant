@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Bell,
+  CheckCheck,
   ChevronDown,
   ChevronRight,
   LogOut,
@@ -12,10 +13,96 @@ import {
   SlidersHorizontal,
   Sun,
 } from 'lucide-react';
-import { dashboardApi, getRoleDisplayLabel } from '../../api';
+import { dashboardApi, getRoleDisplayLabel, notificationService, recipesApi } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import { AvatarBadge } from '../admin/AdminPrimitives';
 import { cn } from '../../utils/adminHelpers';
+
+function extractQuotedTitle(text) {
+  const m = text.match(/"([^"]+)"/);
+  return m ? m[1].replace(/…$/, '').trim() : null;
+}
+
+function localizeNotificationContent(text) {
+  return String(text || '')
+    .replace(/rủi ro\s+high\b/gi, 'rủi ro cao')
+    .replace(/rủi ro\s+medium\b/gi, 'rủi ro trung bình')
+    .replace(/rủi ro\s+low\b/gi, 'rủi ro thấp')
+    .replace(/ưu tiên\s+high\b/gi, 'ưu tiên cao')
+    .replace(/ưu tiên\s+medium\b/gi, 'ưu tiên trung bình')
+    .replace(/ưu tiên\s+low\b/gi, 'ưu tiên thấp');
+}
+
+function classifyModNotification(notif) {
+  const text = localizeNotificationContent(notif?.content);
+  const lower = text.toLowerCase();
+  if (lower.startsWith('bài viết')) {
+    const idMatch = text.match(/#(\d+)/);
+    const itemId = idMatch ? `mod-${idMatch[1]}` : extractQuotedTitle(text);
+    return {
+      label: 'Kiểm duyệt',
+      screen: 'content-moderation',
+      navData: itemId ? { itemId } : null,
+      urgent: lower.includes('rủi ro cao'),
+    };
+  }
+  if (lower.startsWith('công thức')) {
+    const idMatch = text.match(/#r?(\d+)/i);
+    const itemId = idMatch ? `r${idMatch[1]}` : extractQuotedTitle(text);
+    return {
+      label: 'Công thức',
+      screen: 'recipe-management',
+      navData: itemId ? { itemId } : null,
+      urgent: false,
+    };
+  }
+  if (lower.startsWith('báo cáo') || lower.startsWith('nội dung (')) {
+    return {
+      label: 'Báo cáo',
+      screen: 'feedback-management',
+      navData: null,
+      urgent: lower.includes('tự động ẩn') || lower.includes('ưu tiên cao'),
+    };
+  }
+  if (lower.startsWith('sản phẩm')) {
+    return {
+      label: 'Thẩm định nhãn',
+      screen: 'product-scanner',
+      navData: { filter: 'queue' },
+      urgent: lower.includes('nghi ngờ'),
+    };
+  }
+  if (lower.startsWith('phản hồi ai')) {
+    return { label: 'Phản hồi AI', screen: 'feedback-management', navData: null, urgent: false };
+  }
+  if (lower.startsWith('check-in') || lower.includes('thử thách')) {
+    return {
+      label: 'Thử thách',
+      screen: 'challenge-management',
+      navData: { filter: 'checkins' },
+      urgent: false,
+    };
+  }
+  return { label: 'Hệ thống', screen: null, navData: null, urgent: false };
+}
+
+function formatNotifTime(value) {
+  if (!value) return '';
+  const raw = String(value).trim();
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(raw)
+    ? raw.replace(' ', 'T') + '+07:00'
+    : raw;
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return raw;
+  const diffMin = Math.floor((Date.now() - date.getTime()) / 60000);
+  if (diffMin < 1) return 'Vừa xong';
+  if (diffMin < 60) return `${diffMin} phút trước`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `${diffHours} giờ trước`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 7) return `${diffDays} ngày trước`;
+  return date.toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
 
 const SCREEN_NAMES = {
   dashboard: { admin: 'Tổng quan hệ thống', mod: 'Tổng quan công việc' },
@@ -38,6 +125,7 @@ const SCREEN_NAMES = {
 
 export const Header = ({
   currentScreen = 'dashboard',
+  pendingCount = 0,
   onNavigate,
   onOpenSearch,
   onOpenMobileSidebar,
@@ -49,6 +137,9 @@ export const Header = ({
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [activities, setActivities] = useState([]);
+  const [modNotifications, setModNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [markingAll, setMarkingAll] = useState(false);
   const [loadingNotifs, setLoadingNotifs] = useState(false);
   const notifRef = useRef(null);
   const profileRef = useRef(null);
@@ -80,23 +171,103 @@ export const Header = ({
     };
   }, [onOpenSearch]);
 
-  const fetchActivities = useCallback(async () => {
+  const fetchUnreadCount = useCallback(async () => {
+    if (isSuperAdmin) return;
+    try {
+      const count = await notificationService.getUnreadCount();
+      setUnreadCount(Number(count) || 0);
+    } catch {
+      // ignore transient errors
+    }
+  }, [isSuperAdmin]);
+
+  useEffect(() => {
+    if (isSuperAdmin) return;
+    fetchUnreadCount();
+    const timer = window.setInterval(fetchUnreadCount, 60000);
+    return () => window.clearInterval(timer);
+  }, [isSuperAdmin, fetchUnreadCount]);
+
+  const fetchBellData = useCallback(async () => {
     try {
       setLoadingNotifs(true);
-      const data = await dashboardApi.getActivities();
-      setActivities(Array.isArray(data) ? data.slice(0, 6) : []);
+      if (isSuperAdmin) {
+        const data = await dashboardApi.getActivities();
+        setActivities(Array.isArray(data) ? data.slice(0, 6) : []);
+      } else {
+        const [res, count, pendingRecs] = await Promise.all([
+          notificationService.getNotifications(false, 1, 15),
+          notificationService.getUnreadCount(),
+          recipesApi.getRecipes({ status: 'pending_verification' }).catch(() => []),
+        ]);
+        const dbItems = Array.isArray(res) ? res : (Array.isArray(res?.items) ? res.items : []);
+        const recipesOnly = Array.isArray(pendingRecs) ? pendingRecs : [];
+        const existingRecipeText = dbItems
+          .map((item) => String(item?.content || '').toLowerCase())
+          .join('\n');
+        const syntheticRecipes = recipesOnly
+          .filter((rec) => {
+            const idToken = `#${String(rec.id || '').toLowerCase()}`;
+            const titleToken = `"${String(rec.title || '').toLowerCase()}"`;
+            return !existingRecipeText.includes(idToken) && !existingRecipeText.includes(titleToken);
+          })
+          .map((rec) => ({
+            id: `pending-recipe-${rec.id}`,
+            _synthetic: true,
+            type: 'system',
+            content: `Công thức #${rec.id} mới chờ duyệt: "${rec.title}".`,
+            isRead: false,
+            createdAt: rec.publishedAt || rec.createdAt || null,
+          }));
+        setModNotifications([...syntheticRecipes, ...dbItems]);
+        setUnreadCount(Number(count) || 0);
+      }
     } catch {
-      setActivities([]);
+      if (isSuperAdmin) setActivities([]);
+      else setModNotifications([]);
     } finally {
       setLoadingNotifs(false);
     }
-  }, []);
+  }, [isSuperAdmin]);
 
   const handleToggleNotifications = () => {
     const next = !showNotifications;
     setShowNotifications(next);
     if (next) {
-      fetchActivities();
+      fetchBellData();
+    }
+  };
+
+  const handleClickModNotification = async (notif) => {
+    const meta = classifyModNotification(notif);
+    if (!notif.isRead && notif.id && !notif._synthetic) {
+      setModNotifications((prev) =>
+        prev.map((item) => (item.id === notif.id ? { ...item, isRead: true } : item))
+      );
+      setUnreadCount((prev) => Math.max(0, prev - 1));
+      try {
+        await notificationService.markAsRead(notif.id);
+      } catch {
+        // revert not needed; next refresh syncs state
+      }
+    }
+    setShowNotifications(false);
+    if (meta.screen && onNavigate) {
+      onNavigate(meta.screen, meta.navData);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    if (markingAll || unreadCount <= 0) return;
+    try {
+      setMarkingAll(true);
+      await notificationService.markAllAsRead();
+      setModNotifications((prev) => prev.map((item) => ({ ...item, isRead: true })));
+      setUnreadCount(0);
+    } catch {
+      // ignore
+    } finally {
+      setMarkingAll(false);
     }
   };
 
@@ -170,65 +341,147 @@ export const Header = ({
           </button>
         )}
 
-        {/* Live Activity Bell */}
+        {/* Notification / Live Activity Bell */}
         <div className="relative" ref={notifRef}>
           <button
             onClick={handleToggleNotifications}
-            className="h-9 w-9 rounded-xl border border-outline-variant bg-surface-container-lowest hover:bg-surface-container text-on-surface-variant hover:text-on-surface inline-flex items-center justify-center transition-colors cursor-pointer"
+            className="relative h-9 w-9 rounded-xl border border-outline-variant bg-surface-container-lowest hover:bg-surface-container text-on-surface-variant hover:text-on-surface inline-flex items-center justify-center transition-colors cursor-pointer"
             type="button"
-            aria-label="Hoạt động gần đây"
+            aria-label={isSuperAdmin ? 'Hoạt động gần đây' : 'Thông báo kiểm duyệt'}
           >
             <Bell className="w-4 h-4" aria-hidden="true" />
+            {!isSuperAdmin && unreadCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-error text-on-error text-[10px] font-bold flex items-center justify-center leading-none">
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
           </button>
 
           {showNotifications && (
             <div className="fixed inset-x-3 top-14 w-auto sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 rounded-2xl bg-surface shadow-xl border border-outline-variant z-50 p-3.5 flex flex-col gap-2.5">
-              <div className="flex items-center justify-between pb-2 border-b border-outline-variant">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-sm text-on-surface">
-                    Hoạt động mới nhất
+              <div className="flex items-center justify-between pb-2 border-b border-outline-variant gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-semibold text-sm text-on-surface truncate">
+                    {isSuperAdmin ? 'Hoạt động mới nhất' : 'Thông báo công việc'}
                   </span>
-                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container font-bold">
-                    Live DB
-                  </span>
+                  {isSuperAdmin ? (
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container font-bold shrink-0">
+                      Live DB
+                    </span>
+                  ) : (
+                    unreadCount > 0 && (
+                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-error/15 text-error font-bold shrink-0">
+                        {unreadCount} chưa đọc
+                      </span>
+                    )
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={fetchActivities}
-                  disabled={loadingNotifs}
-                  aria-label="Làm mới hoạt động"
-                  className="p-1 rounded-lg text-on-surface-variant hover:bg-surface-container cursor-pointer disabled:opacity-40"
-                >
-                  <RefreshCw
-                    className={cn('w-3.5 h-3.5', loadingNotifs && 'animate-spin')}
-                    aria-hidden="true"
-                  />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  {!isSuperAdmin && unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleMarkAllRead}
+                      disabled={markingAll}
+                      title="Đánh dấu tất cả đã đọc"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-primary hover:bg-surface-container cursor-pointer disabled:opacity-40"
+                    >
+                      <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Đọc tất cả</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={fetchBellData}
+                    disabled={loadingNotifs}
+                    aria-label="Làm mới thông báo"
+                    className="p-1 rounded-lg text-on-surface-variant hover:bg-surface-container cursor-pointer disabled:opacity-40"
+                  >
+                    <RefreshCw
+                      className={cn('w-3.5 h-3.5', loadingNotifs && 'animate-spin')}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
               </div>
 
               {loadingNotifs ? (
                 <div className="py-6 text-center text-xs text-on-surface-variant">
-                  Đang tải hoạt động...
+                  {isSuperAdmin ? 'Đang tải hoạt động...' : 'Đang tải thông báo...'}
                 </div>
-              ) : activities.length === 0 ? (
+              ) : isSuperAdmin ? (
+                activities.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-on-surface-variant">
+                    Chưa có sự kiện mới trong hệ thống.
+                  </div>
+                ) : (
+                  <div className="flex flex-col divide-y divide-outline-variant/60 max-h-72 overflow-y-auto">
+                    {activities.map((n, idx) => (
+                      <div
+                        key={n.id || idx}
+                        className="py-2 px-1.5 flex flex-col gap-0.5 hover:bg-surface-container-low rounded-lg transition-colors"
+                      >
+                        <span className="text-xs font-semibold text-on-surface">
+                          {n.action} {n.target ? `• ${n.target}` : ''}
+                        </span>
+                        <span className="text-[11px] text-on-surface-variant font-mono">
+                          {n.user} • {n.time}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )
+              ) : modNotifications.length === 0 ? (
                 <div className="py-6 text-center text-xs text-on-surface-variant">
-                  Chưa có sự kiện mới trong hệ thống.
+                  Chưa có thông báo công việc mới.
                 </div>
               ) : (
-                <div className="flex flex-col divide-y divide-outline-variant/60 max-h-72 overflow-y-auto">
-                  {activities.map((n, idx) => (
-                    <div
-                      key={n.id || idx}
-                      className="py-2 px-1.5 flex flex-col gap-0.5 hover:bg-surface-container-low rounded-lg transition-colors"
-                    >
-                      <span className="text-xs font-semibold text-on-surface">
-                        {n.action} {n.target ? `• ${n.target}` : ''}
-                      </span>
-                      <span className="text-[11px] text-on-surface-variant font-mono">
-                        {n.user} • {n.time}
-                      </span>
-                    </div>
-                  ))}
+                <div className="flex flex-col divide-y divide-outline-variant/60 max-h-80 overflow-y-auto">
+                  {modNotifications.map((n) => {
+                    const meta = classifyModNotification(n);
+                    return (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => handleClickModNotification(n)}
+                        className={cn(
+                          'w-full text-left py-2.5 px-2 flex flex-col gap-1 hover:bg-surface-container-low rounded-lg transition-colors cursor-pointer',
+                          !n.isRead && 'bg-primary/5'
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={cn(
+                              'text-[10px] font-bold px-1.5 py-0.5 rounded',
+                              meta.urgent
+                                ? 'bg-error/15 text-error'
+                                : 'bg-secondary-container text-on-secondary-container'
+                            )}
+                          >
+                            {meta.label}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[11px] text-on-surface-variant font-mono">
+                              {formatNotifTime(n.createdAt)}
+                            </span>
+                            {!n.isRead && (
+                              <span
+                                className="w-2 h-2 rounded-full bg-primary shrink-0"
+                                aria-label="Chưa đọc"
+                              />
+                            )}
+                          </div>
+                        </div>
+                        <span
+                          className={cn(
+                            'text-xs leading-snug text-on-surface',
+                            !n.isRead ? 'font-semibold' : 'font-normal text-on-surface-variant'
+                          )}
+                        >
+                          {localizeNotificationContent(n.content)}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 

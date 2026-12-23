@@ -170,6 +170,7 @@ builder.Services.Configure<VeggieAI.Model.DTOs.YouTubeOptions>(
     builder.Configuration.GetSection(VeggieAI.Model.DTOs.YouTubeOptions.Section));
 builder.Services.AddHttpClient<VeggieAI.Service.Services.AI.IYouTubeRecipeService, VeggieAI.Service.Services.AI.YouTubeRecipeService>(
     client => client.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddScoped<VeggieAI.Service.Services.AI.IAiUsageLimiter, VeggieAI.Service.Services.AI.AiUsageLimiter>();
 builder.Services.AddScoped<VeggieAI.Service.Services.AI.IChatService, VeggieAI.Service.Services.AI.ChatService>();
 builder.Services.AddScoped<VeggieAI.Service.Services.AI.IIngredientScanService, VeggieAI.Service.Services.AI.IngredientScanService>();
 

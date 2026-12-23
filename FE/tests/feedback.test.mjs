@@ -13,6 +13,8 @@ test('API failures do not expose infrastructure details, SQL or provider text', 
   assert.equal(displayMessage('Lỗi System.Exception: password', 'fallback'), 'fallback');
   assert.equal(displayMessage('Đã lưu bản nháp.', ''), 'Đã lưu bản nháp.');
   assert.match(requestMessage(401,null,'/Auth/login'),/mật khẩu/);
+  const limit = 'Bạn đã dùng hết 30 lượt quét ảnh của hôm nay. Lượt mới sẽ có vào ngày mai.';
+  assert.equal(requestMessage(429,{ message:limit, errors:['SCAN_DAILY_LIMIT'] },'/scans','POST'),limit);
   assert.match(requestMessage(504,null,'/recipes','PUT'),/kiểm tra/);
 });
 
@@ -39,6 +41,8 @@ test('settings guard thresholds, support Vietnamese decimals and keep unrelated 
   assert.ok(settingValue(high, '0.5', []).error);
   assert.ok(settingValue(medium, '0.7', [{key: high, value: '0.65'}]).error);
   assert.ok(settingValue('profile.reminder_days', '2.5', []).error);
+  assert.equal(settingValue('youtube.daily_limit_per_user', '10', []).value, '10');
+  assert.ok(settingValue('youtube.daily_limit_per_user', '1001', []).error);
   assert.equal(settingValue('custom', '1,2', []).value, '1,2');
 });
 

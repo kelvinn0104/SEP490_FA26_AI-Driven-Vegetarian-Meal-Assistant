@@ -22,6 +22,10 @@ public class FeedbackReportDto
     public string? HandledAt { get; set; }
     public string? HandlerName { get; set; }
     public string? ResolutionNote { get; set; }
+    public int? ReportCount { get; set; }
+    public double? TrustScore { get; set; }
+    public string? Priority { get; set; } // "high" | "medium" | "low"
+    public int? ReporterAgeDays { get; set; }
 }
 
 public class ResolveFeedbackRequest

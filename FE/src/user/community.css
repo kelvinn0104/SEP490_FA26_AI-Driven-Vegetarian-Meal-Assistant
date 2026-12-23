@@ -2238,3 +2238,10 @@
     min-height: 48px;
   }
 }
+
+.vp-recipe-inputs { display:grid; gap:10px; min-width:0; padding:0; margin:0; border:0; }
+.vp-recipe-inputs legend { padding:0 0 8px; font-weight:600; }
+.vp-recipe-inputs > div { display:flex; align-items:center; gap:8px; min-width:0; }
+.vp .vp-recipe-inputs select { min-width:0; width:100%; flex:1; }
+.vp .vp-recipe-inputs input { width:90px; }
+.vp-recipe-inputs button { min-height:40px; min-width:36px; justify-self:start; }
