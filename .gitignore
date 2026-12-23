@@ -52,3 +52,9 @@ FE-backup/
 
 # Local browser verification traces
 .playwright-cli/
+
+# Documentation
+/docs/
+/docs review/
+/docs_test/
+/docs_check/
