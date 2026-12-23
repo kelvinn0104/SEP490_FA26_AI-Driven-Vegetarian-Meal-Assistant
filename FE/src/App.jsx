@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { PortalBoundary } from './user/PortalBoundary';
 import { getAuthToken, getStoredUser, authApi, moderationApi, normalizeRole } from './api';
+import { normalizeModerationItem } from './utils/adminHelpers';
 import { useAuth } from './context/AuthContext.jsx';
 
 const AdminView = React.lazy(() => import('./AdminView.jsx'));
@@ -260,7 +261,7 @@ export default function App() {
 
   const canReadModeration = userRole === 'mod' && permissionsLoaded && isModScreenAllowed('content-moderation', hasPermission);
 
-  // The count endpoint only includes posts; the queue includes standalone recipes too.
+  // Only count community posts awaiting moderation (standalone recipes are managed in RecipeManagement).
   useEffect(() => {
     if (!isAuthenticated || !canReadModeration) {
       setPendingCount(null);
@@ -270,7 +271,12 @@ export default function App() {
     moderationApi
       .getPending()
       .then((items) => {
-        if (!cancelled && Array.isArray(items)) setPendingCount(items.length);
+        if (!cancelled && Array.isArray(items)) {
+          const communityItems = items
+            .map(normalizeModerationItem)
+            .filter((item) => !item.isUnlinkedRecipe);
+          setPendingCount(communityItems.length);
+        }
       })
       .catch(() => {});
     return () => {

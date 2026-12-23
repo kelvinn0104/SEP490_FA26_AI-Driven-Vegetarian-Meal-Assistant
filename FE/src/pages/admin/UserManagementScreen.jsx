@@ -91,6 +91,7 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
   useEffect(() => {
     setRoleFilter(isModManagement ? 'Mod' : 'all');
     setNewUserRole(isModManagement ? 'Mod' : 'User');
+    setStatusFilter('all');
   }, [isModManagement]);
 
   const fetchUsers = useCallback(async () => {
@@ -268,7 +269,9 @@ export const UserManagementScreen = ({ mode = 'users' }) => {
   const accountTabs = [
     { value: 'all', label: 'Tất cả', count: users.length },
     { value: 'active', label: 'Hoạt động', count: users.filter((u) => u.status === 'active').length },
-    { value: 'pending', label: 'Chờ OTP', count: users.filter((u) => u.status === 'pending').length },
+    ...(!isModManagement
+      ? [{ value: 'pending', label: 'Chờ OTP', count: users.filter((u) => u.status === 'pending').length }]
+      : []),
     { value: 'locked', label: 'Đã khóa', count: users.filter((u) => ['locked', 'suspended'].includes(u.status)).length },
   ];
   const visiblePage = Math.min(page, Math.max(1, Math.ceil(filteredUsers.length / ACCOUNT_PAGE_SIZE)));

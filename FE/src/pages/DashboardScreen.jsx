@@ -4,7 +4,7 @@ import { Activity, ScanBarcode, Trophy, ChevronRight, ClipboardCheck, Download, 
 import { dashboardApi, moderationApi, usersApi } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { exportToCsv, exportToHtmlReport } from '../utils/exportUtils';
-import { buildFallbackChartSeries, formatVnNumber, toVnDateKey } from '../utils/adminHelpers';
+import { buildFallbackChartSeries, formatVnNumber, normalizeModerationItem, toVnDateKey } from '../utils/adminHelpers';
 import {
   AdminPageHeader,
   ApiErrorBanner,
@@ -65,8 +65,11 @@ export const DashboardScreen = ({ onNavigate, onPendingChange }) => {
       setActivityError('Không tải được hoạt động gần đây.');
     }
     if (pending.status === 'fulfilled') {
-      setQueue(pending.value);
-      if (canModerate) onPendingChange?.(pending.value.length);
+      const communityQueue = (Array.isArray(pending.value) ? pending.value : [])
+        .map(normalizeModerationItem)
+        .filter((item) => !item.isUnlinkedRecipe);
+      setQueue(communityQueue);
+      if (canModerate) onPendingChange?.(communityQueue.length);
     } else {
       setQueue(null);
       setQueueError(true);
@@ -123,7 +126,7 @@ export const DashboardScreen = ({ onNavigate, onPendingChange }) => {
     ] : []),
     ...(canModerate ? [
       { label: 'Mục chờ duyệt', value: queue?.length, icon: ClipboardCheck, route: 'content-moderation' },
-      { label: 'Báo cáo đang mở', value: stats?.openFeedbacks, icon: Flag, route: 'content-moderation', itemId: 'reports' },
+      { label: 'Báo cáo đang mở', value: stats?.openFeedbacks, icon: Flag, route: 'feedback-management', filter: 'open' },
     ] : []),
     ...(canOperate ? [
       { label: 'Sản phẩm chờ xét', value: stats?.pendingProductScans, icon: ScanBarcode, route: 'product-scanner', filter: 'queue' },
